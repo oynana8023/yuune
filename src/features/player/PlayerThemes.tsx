@@ -410,7 +410,7 @@ function buildActions(props: PlayerLayoutProps): DockAction[] {
 
 function DockRow({
   items,
-  tint,
+  tint: _tint,
   muted,
   activeTint,
   glass = false,
@@ -483,7 +483,7 @@ function TopBar({
   props: PlayerLayoutProps;
   dark?: boolean;
 }) {
-  const { colors, mode } = useTheme();
+  const { colors } = useTheme();
   const glassStyle = dark
     ? {
         backgroundColor: 'rgba(12, 14, 28, 0.34)',
