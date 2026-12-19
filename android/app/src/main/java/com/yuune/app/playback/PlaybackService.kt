@@ -43,6 +43,7 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_ARTWORKS = "artworks"
         const val EXTRA_INDEX = "index"
         const val EXTRA_PLAY_WHEN_READY = "playWhenReady"
+        const val EXTRA_START_POSITION = "startPosition"
 
         private const val LYRIC_CHANNEL_ID = "yuune_lyric"
         private const val LYRIC_NOTIFICATION_ID = 4202
@@ -50,6 +51,23 @@ class PlaybackService : MediaSessionService() {
         @Volatile
         var instance: PlaybackService? = null
             private set
+
+        private val pendingActions = mutableListOf<(PlaybackService) -> Unit>()
+
+        /**
+         * 服务尚未创建时（首次拖进度 / 首次播放的配置调用）暂存动作，
+         * 待播放队列加载完成后按调用顺序补应用，避免配置被静默丢弃。
+         */
+        fun runWhenReady(action: (PlaybackService) -> Unit) {
+            val service = instance
+            if (service != null) {
+                action(service)
+            } else {
+                synchronized(pendingActions) {
+                    pendingActions.add(action)
+                }
+            }
+        }
 
         fun buildMediaItem(
             id: String,
@@ -154,9 +172,19 @@ class PlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_PLAY_QUEUE) {
             handlePlayQueue(intent)
+            flushPendingActions()
             return START_STICKY
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun flushPendingActions() {
+        val actions = synchronized(pendingActions) {
+            val copy = pendingActions.toList()
+            pendingActions.clear()
+            copy
+        }
+        actions.forEach { it(this) }
     }
 
     override fun onDestroy() {
@@ -209,9 +237,18 @@ class PlaybackService : MediaSessionService() {
         }
         val startIndex = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, items.size - 1)
         val playWhenReady = intent.getBooleanExtra(EXTRA_PLAY_WHEN_READY, true)
-        exo.setMediaItems(items, startIndex, 0L)
+        val startPosition = intent.getLongExtra(EXTRA_START_POSITION, 0L).coerceAtLeast(0L)
+        exo.setMediaItems(items, startIndex, startPosition)
         exo.prepare()
         exo.playWhenReady = playWhenReady
+        publishState()
+    }
+
+    /** 清空队列并停止播放（清空本地数据时调用，避免通知栏残留旧队列）。 */
+    fun clearQueue() {
+        val exo = player ?: return
+        exo.stop()
+        exo.clearMediaItems()
         publishState()
     }
 

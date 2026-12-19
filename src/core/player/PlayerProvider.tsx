@@ -7,8 +7,10 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 import {
   isNativeAvailable,
+  playerClearQueue,
   playerGetState,
   playerInsertNext,
   playerPause,
@@ -239,6 +241,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     persistSession();
   }, [sessionReady, status, persistSession]);
 
+  // 退到后台时立即落盘一次进度，降低进程被回收时的丢失概率
+  useEffect(() => {
+    if (!sessionReady) {
+      return;
+    }
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState !== 'active') {
+        persistSession();
+      }
+    });
+    return () => subscription.remove();
+  }, [sessionReady, persistSession]);
+
   const currentTrack = useMemo(
     () =>
       currentIndex >= 0 && currentIndex < queue.length
@@ -292,19 +307,32 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   );
 
   const playTracks = useCallback(
-    async (tracks: Track[], startIndex = 0) => {
+    async (tracks: Track[], startIndex = 0, startPositionMs = 0) => {
       if (tracks.length === 0) {
         return;
       }
       try {
         const prepared = await prepareQueue(tracks, startIndex);
         const startTrack = prepared.tracks[prepared.startIndex];
+        const maxStart =
+          startTrack.duration > 0
+            ? Math.max(startTrack.duration - 1000, 0)
+            : Number.MAX_SAFE_INTEGER;
+        const startPosition = Math.max(
+          0,
+          Math.min(Math.round(startPositionMs), maxStart),
+        );
         applyQueue(prepared.tracks, prepared.startIndex);
-        applyPosition(0);
+        applyPosition(startPosition);
         setDuration(startTrack.duration || 0);
         applyStatus('loading');
         nativeLoadedRef.current = true;
-        await playerPlayQueue(prepared.tracks, prepared.startIndex, true);
+        await playerPlayQueue(
+          prepared.tracks,
+          prepared.startIndex,
+          true,
+          startPosition,
+        );
         await playerSetRepeatMode(repeatRef.current);
         await playerSetShuffle(shuffleRef.current);
         await playerSetVolume(1);
@@ -343,12 +371,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     if (!nativeLoadedRef.current) {
-      const savedPosition = positionRef.current;
-      await playTracks(currentQueue, idx);
-      if (savedPosition > 0) {
-        applyPosition(savedPosition);
-        await playerSeek(savedPosition);
-      }
+      await playTracks(currentQueue, idx, positionRef.current);
       return;
     }
     if (currentStatus === 'ended') {
@@ -525,7 +548,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const nextQueue = currentQueue.map((item, i) =>
         i === idx ? track : item,
       );
-      await playTracks(nextQueue, idx);
+      await playTracks(nextQueue, idx, positionRef.current);
     },
     [playTracks],
   );
@@ -552,7 +575,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetPlayer = useCallback(async () => {
-    await playerPause();
+    await playerClearQueue();
     nativeLoadedRef.current = false;
     lastRecordedRef.current = null;
     setSleepTimer(null);

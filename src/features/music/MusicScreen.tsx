@@ -166,7 +166,9 @@ export function MusicScreen() {
             把喜欢的音乐放进来
           </Text>
           <Text style={[styles.emptyDesc, { color: colors.textMuted }]}>
-            授予读取音频权限后，予音会扫描出本机歌曲
+            {permissionGranted === false
+              ? '已拒绝读取音频权限。可再次授权；若系统不再弹出授权框，请到系统设置中为「予音」开启读取音频权限'
+              : '授予读取音频权限后，予音会扫描出本机歌曲'}
           </Text>
           <View style={styles.emptyAction}>
             {scanning ? (

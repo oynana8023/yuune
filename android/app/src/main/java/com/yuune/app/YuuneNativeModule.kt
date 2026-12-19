@@ -78,6 +78,13 @@ class YuuneNativeModule(
         }
     }
 
+    /** 播放器配置类调用：服务尚未创建时先暂存，待队列加载完成后补应用。 */
+    private fun configService(action: (PlaybackService) -> Unit) {
+        mainHandler.post {
+            PlaybackService.runWhenReady(action)
+        }
+    }
+
     private fun audioPermission(): String {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
@@ -276,7 +283,13 @@ class YuuneNativeModule(
     // ---------- 播放控制 ----------
 
     @ReactMethod
-    fun playQueue(items: ReadableArray, startIndex: Int, playWhenReady: Boolean, promise: Promise) {
+    fun playQueue(
+        items: ReadableArray,
+        startIndex: Int,
+        playWhenReady: Boolean,
+        startPositionMs: Double,
+        promise: Promise,
+    ) {
         try {
             val urls = ArrayList<String>()
             val ids = ArrayList<String>()
@@ -303,6 +316,10 @@ class YuuneNativeModule(
                 putStringArrayListExtra(PlaybackService.EXTRA_ARTWORKS, artworks)
                 putExtra(PlaybackService.EXTRA_INDEX, startIndex)
                 putExtra(PlaybackService.EXTRA_PLAY_WHEN_READY, playWhenReady)
+                putExtra(
+                    PlaybackService.EXTRA_START_POSITION,
+                    startPositionMs.toLong().coerceAtLeast(0L),
+                )
             }
             reactContext.startForegroundService(intent)
             promise.resolve(true)
@@ -348,19 +365,19 @@ class YuuneNativeModule(
             "all" -> Player.REPEAT_MODE_ALL
             else -> Player.REPEAT_MODE_OFF
         }
-        withService { it.setRepeatMode(mapped) }
+        configService { it.setRepeatMode(mapped) }
         promise.resolve(true)
     }
 
     @ReactMethod
     fun setShuffle(enabled: Boolean, promise: Promise) {
-        withService { it.setShuffleMode(enabled) }
+        configService { it.setShuffleMode(enabled) }
         promise.resolve(true)
     }
 
     @ReactMethod
     fun setVolume(volume: Double, promise: Promise) {
-        withService { it.setPlaybackVolume(volume.toFloat()) }
+        configService { it.setPlaybackVolume(volume.toFloat()) }
         promise.resolve(true)
     }
 
@@ -407,6 +424,12 @@ class YuuneNativeModule(
     @ReactMethod
     fun seekToIndex(index: Int, promise: Promise) {
         withService { it.seekToIndex(index) }
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun clearQueue(promise: Promise) {
+        withService { it.clearQueue() }
         promise.resolve(true)
     }
 }

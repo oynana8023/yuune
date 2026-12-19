@@ -238,7 +238,7 @@ export function LibraryScreen() {
             }
             description={
               permissionGranted === false
-                ? '予音只读取本机音频文件用于播放，不会上传任何内容'
+                ? '予音只读取本机音频文件用于播放，不会上传任何内容。若系统不再弹出授权框，请到系统设置中为「予音」开启读取音频权限'
                 : '把音频文件放进手机后，点击重新扫描'
             }
             actionLabel={

@@ -45,6 +45,7 @@ interface YuuneNativeModule {
     items: NativeQueueItem[],
     startIndex: number,
     playWhenReady: boolean,
+    startPositionMs: number,
   ): Promise<boolean>;
   pause(): Promise<boolean>;
   resume(): Promise<boolean>;
@@ -59,6 +60,7 @@ interface YuuneNativeModule {
   insertNext(item: NativeQueueItem): Promise<boolean>;
   removeAt(index: number): Promise<boolean>;
   seekToIndex(index: number): Promise<boolean>;
+  clearQueue(): Promise<boolean>;
 }
 
 export const PLAYBACK_EVENT = 'YuunePlaybackState';
@@ -194,14 +196,16 @@ export async function playerPlayQueue(
   tracks: Track[],
   startIndex: number,
   playWhenReady: boolean,
+  startPositionMs = 0,
 ): Promise<void> {
   const items = tracks.map(toNativeQueueItem);
+  const startPosition = Math.max(0, Math.round(startPositionMs));
   if (!native) {
     const track = tracks[startIndex];
     emitFallback({
       status: track ? (playWhenReady ? 'playing' : 'paused') : 'idle',
       index: track ? startIndex : -1,
-      position: 0,
+      position: startPosition,
       duration: track?.duration ?? 0,
       playing: Boolean(track) && playWhenReady,
       buffering: false,
@@ -209,7 +213,7 @@ export async function playerPlayQueue(
     return;
   }
   try {
-    await native.playQueue(items, startIndex, playWhenReady);
+    await native.playQueue(items, startIndex, playWhenReady, startPosition);
   } catch {
     emitFallback({ status: 'error' });
   }
@@ -366,6 +370,25 @@ export async function playerSeekToIndex(index: number): Promise<void> {
     await native.seekToIndex(index);
   } catch {
     // 忽略队列跳转异常
+  }
+}
+
+export async function playerClearQueue(): Promise<void> {
+  if (!native) {
+    emitFallback({
+      status: 'idle',
+      index: -1,
+      position: 0,
+      duration: 0,
+      playing: false,
+      buffering: false,
+    });
+    return;
+  }
+  try {
+    await native.clearQueue();
+  } catch {
+    // 忽略清空队列异常
   }
 }
 
