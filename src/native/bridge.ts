@@ -1,0 +1,379 @@
+import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
+import type { PlaybackStatus, RepeatMode, Track } from '../core/types';
+
+export interface NativeAudioFile {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  albumId?: string;
+  duration: number;
+  uri: string;
+  albumArtUri?: string;
+  dateAdded?: number;
+  trackNumber?: number;
+}
+
+export interface NativeQueueItem {
+  id: string;
+  url: string;
+  title: string;
+  artist: string;
+  album?: string;
+  artwork?: string;
+}
+
+export interface NativePlaybackEvent {
+  status: PlaybackStatus;
+  index: number;
+  position: number;
+  duration: number;
+  playing: boolean;
+  buffering: boolean;
+}
+
+interface YuuneNativeModule {
+  scanAudio(): Promise<NativeAudioFile[]>;
+  checkAudioPermission(): Promise<boolean>;
+  requestAudioPermission(): Promise<boolean>;
+  requestNotificationPermission(): Promise<boolean>;
+  getDominantColor(uri: string): Promise<string | null>;
+  storageGet(key: string): Promise<string | null>;
+  storageSet(key: string, value: string): Promise<boolean>;
+  storageRemove(key: string): Promise<boolean>;
+  playQueue(
+    items: NativeQueueItem[],
+    startIndex: number,
+    playWhenReady: boolean,
+  ): Promise<boolean>;
+  pause(): Promise<boolean>;
+  resume(): Promise<boolean>;
+  seekTo(positionMs: number): Promise<boolean>;
+  skipNext(): Promise<boolean>;
+  skipPrevious(): Promise<boolean>;
+  setRepeatMode(mode: RepeatMode): Promise<boolean>;
+  setShuffle(enabled: boolean): Promise<boolean>;
+  setVolume(volume: number): Promise<boolean>;
+  getPlaybackState(): Promise<NativePlaybackEvent>;
+  setLyricLine(line: string | null): Promise<boolean>;
+  insertNext(item: NativeQueueItem): Promise<boolean>;
+  removeAt(index: number): Promise<boolean>;
+  seekToIndex(index: number): Promise<boolean>;
+}
+
+export const PLAYBACK_EVENT = 'YuunePlaybackState';
+
+const native: YuuneNativeModule | undefined = (
+  NativeModules as { YuuneNative?: YuuneNativeModule }
+).YuuneNative;
+
+export const isNativeAvailable = Boolean(native);
+
+const IDLE_STATE: NativePlaybackEvent = {
+  status: 'idle',
+  index: -1,
+  position: 0,
+  duration: 0,
+  playing: false,
+  buffering: false,
+};
+
+let fallbackState: NativePlaybackEvent = { ...IDLE_STATE };
+const fallbackMemory = new Map<string, string>();
+
+function emitFallback(patch: Partial<NativePlaybackEvent>) {
+  fallbackState = { ...fallbackState, ...patch };
+  DeviceEventEmitter.emit(PLAYBACK_EVENT, fallbackState);
+}
+
+export async function scanAudio(): Promise<NativeAudioFile[]> {
+  if (!native) {
+    return [];
+  }
+  try {
+    return await native.scanAudio();
+  } catch {
+    return [];
+  }
+}
+
+export async function checkAudioPermission(): Promise<boolean> {
+  if (!native) {
+    return true;
+  }
+  try {
+    return await native.checkAudioPermission();
+  } catch {
+    return false;
+  }
+}
+
+export async function requestAudioPermission(): Promise<boolean> {
+  if (!native) {
+    return true;
+  }
+  try {
+    return await native.requestAudioPermission();
+  } catch {
+    return false;
+  }
+}
+
+export async function requestNotificationPermission(): Promise<boolean> {
+  if (!native) {
+    return true;
+  }
+  if (Platform.OS !== 'android') {
+    return true;
+  }
+  try {
+    return await native.requestNotificationPermission();
+  } catch {
+    return false;
+  }
+}
+
+export async function getDominantColor(uri: string): Promise<string | null> {
+  if (!native || !uri) {
+    return null;
+  }
+  try {
+    return await native.getDominantColor(uri);
+  } catch {
+    return null;
+  }
+}
+
+export async function storageGet(key: string): Promise<string | null> {
+  if (!native) {
+    return fallbackMemory.get(key) ?? null;
+  }
+  try {
+    return await native.storageGet(key);
+  } catch {
+    return fallbackMemory.get(key) ?? null;
+  }
+}
+
+export async function storageSet(key: string, value: string): Promise<void> {
+  fallbackMemory.set(key, value);
+  if (!native) {
+    return;
+  }
+  try {
+    await native.storageSet(key, value);
+  } catch {
+    // 本地存储失败时仍保留内存副本，不阻塞交互
+  }
+}
+
+export async function storageRemove(key: string): Promise<void> {
+  fallbackMemory.delete(key);
+  if (!native) {
+    return;
+  }
+  try {
+    await native.storageRemove(key);
+  } catch {
+    // 忽略清理异常
+  }
+}
+
+export function toNativeQueueItem(track: Track): NativeQueueItem {
+  return {
+    id: track.id,
+    url: track.uri,
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    artwork: track.artworkUri,
+  };
+}
+
+export async function playerPlayQueue(
+  tracks: Track[],
+  startIndex: number,
+  playWhenReady: boolean,
+): Promise<void> {
+  const items = tracks.map(toNativeQueueItem);
+  if (!native) {
+    const track = tracks[startIndex];
+    emitFallback({
+      status: track ? (playWhenReady ? 'playing' : 'paused') : 'idle',
+      index: track ? startIndex : -1,
+      position: 0,
+      duration: track?.duration ?? 0,
+      playing: Boolean(track) && playWhenReady,
+      buffering: false,
+    });
+    return;
+  }
+  try {
+    await native.playQueue(items, startIndex, playWhenReady);
+  } catch {
+    emitFallback({ status: 'error' });
+  }
+}
+
+export async function playerPause(): Promise<void> {
+  if (!native) {
+    emitFallback({ status: 'paused', playing: false });
+    return;
+  }
+  try {
+    await native.pause();
+  } catch {
+    // 忽略暂停异常
+  }
+}
+
+export async function playerResume(): Promise<void> {
+  if (!native) {
+    emitFallback({ status: 'playing', playing: true });
+    return;
+  }
+  try {
+    await native.resume();
+  } catch {
+    // 忽略恢复异常
+  }
+}
+
+export async function playerSeek(positionMs: number): Promise<void> {
+  if (!native) {
+    fallbackState = { ...fallbackState, position: positionMs };
+    return;
+  }
+  try {
+    await native.seekTo(Math.max(0, Math.round(positionMs)));
+  } catch {
+    // 忽略跳转异常
+  }
+}
+
+export async function playerSkipNext(): Promise<void> {
+  if (!native) {
+    emitFallback({ index: fallbackState.index + 1 });
+    return;
+  }
+  try {
+    await native.skipNext();
+  } catch {
+    // 忽略切歌异常
+  }
+}
+
+export async function playerSkipPrevious(): Promise<void> {
+  if (!native) {
+    emitFallback({ index: Math.max(0, fallbackState.index - 1) });
+    return;
+  }
+  try {
+    await native.skipPrevious();
+  } catch {
+    // 忽略切歌异常
+  }
+}
+
+export async function playerSetRepeatMode(mode: RepeatMode): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.setRepeatMode(mode);
+  } catch {
+    // 忽略模式设置异常
+  }
+}
+
+export async function playerSetShuffle(enabled: boolean): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.setShuffle(enabled);
+  } catch {
+    // 忽略随机模式异常
+  }
+}
+
+export async function playerSetVolume(volume: number): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.setVolume(Math.min(1, Math.max(0, volume)));
+  } catch {
+    // 忽略音量设置异常
+  }
+}
+
+export async function playerGetState(): Promise<NativePlaybackEvent> {
+  if (!native) {
+    return fallbackState;
+  }
+  try {
+    return await native.getPlaybackState();
+  } catch {
+    return fallbackState;
+  }
+}
+
+export async function playerSetLyricLine(line: string | null): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.setLyricLine(line);
+  } catch {
+    // 忽略歌词通知更新异常
+  }
+}
+
+export async function playerInsertNext(track: Track): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.insertNext(toNativeQueueItem(track));
+  } catch {
+    // 忽略队列插入异常
+  }
+}
+
+export async function playerRemoveAt(index: number): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.removeAt(index);
+  } catch {
+    // 忽略队列移除异常
+  }
+}
+
+export async function playerSeekToIndex(index: number): Promise<void> {
+  if (!native) {
+    emitFallback({
+      index,
+      position: 0,
+      status: 'playing',
+      playing: true,
+    });
+    return;
+  }
+  try {
+    await native.seekToIndex(index);
+  } catch {
+    // 忽略队列跳转异常
+  }
+}
+
+export function subscribePlaybackState(
+  listener: (event: NativePlaybackEvent) => void,
+): { remove: () => void } {
+  return DeviceEventEmitter.addListener(
+    PLAYBACK_EVENT,
+    (payload: NativePlaybackEvent) => listener(payload),
+  );
+}

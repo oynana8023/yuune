@@ -1,0 +1,373 @@
+package com.yuune.app.playback
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.yuune.app.MainActivity
+import com.yuune.app.R
+
+/**
+ * 前台媒体播放服务：基于 Media3 ExoPlayer + MediaSession，
+ * 负责后台播放、通知栏 / 锁屏控制、音频焦点和线控。
+ */
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaSessionService() {
+
+    companion object {
+        const val ACTION_PLAY_QUEUE = "com.yuune.app.action.PLAY_QUEUE"
+        const val EXTRA_URLS = "urls"
+        const val EXTRA_IDS = "ids"
+        const val EXTRA_TITLES = "titles"
+        const val EXTRA_ARTISTS = "artists"
+        const val EXTRA_ALBUMS = "albums"
+        const val EXTRA_ARTWORKS = "artworks"
+        const val EXTRA_INDEX = "index"
+        const val EXTRA_PLAY_WHEN_READY = "playWhenReady"
+
+        private const val LYRIC_CHANNEL_ID = "yuune_lyric"
+        private const val LYRIC_NOTIFICATION_ID = 4202
+
+        @Volatile
+        var instance: PlaybackService? = null
+            private set
+
+        fun buildMediaItem(
+            id: String,
+            url: String,
+            title: String,
+            artist: String,
+            album: String,
+            artwork: String?,
+        ): MediaItem {
+            val metadataBuilder = MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setAlbumTitle(album)
+                .setExtras(
+                    Bundle().apply {
+                        putString("originalTitle", title)
+                    },
+                )
+            if (!artwork.isNullOrBlank()) {
+                metadataBuilder.setArtworkUri(Uri.parse(artwork))
+            }
+            return MediaItem.Builder()
+                .setUri(Uri.parse(url))
+                .setMediaId(id)
+                .setMediaMetadata(metadataBuilder.build())
+                .build()
+        }
+    }
+
+    private var player: ExoPlayer? = null
+    private var mediaSession: MediaSession? = null
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                player?.pause()
+            }
+        }
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            publishState()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            publishState()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            publishState()
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            publishState()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            publishState()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        val exoPlayer = ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        exoPlayer.addListener(playerListener)
+        exoPlayer.repeatMode = Player.REPEAT_MODE_ALL
+        player = exoPlayer
+
+        val session = MediaSession.Builder(this, exoPlayer).build()
+        mediaSession = session
+        // 主动注册会话，保证未通过 MediaController 绑定时也能展示通知并进入前台
+        addSession(session)
+
+        val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(becomingNoisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(becomingNoisyReceiver, noisyFilter)
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        return mediaSession
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_PLAY_QUEUE) {
+            handlePlayQueue(intent)
+            return START_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onDestroy() {
+        if (instance === this) {
+            instance = null
+        }
+        try {
+            unregisterReceiver(becomingNoisyReceiver)
+        } catch (e: Exception) {
+            // 接收器可能尚未注册
+        }
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(LYRIC_NOTIFICATION_ID)
+        player?.removeListener(playerListener)
+        mediaSession?.release()
+        mediaSession = null
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
+
+    private fun handlePlayQueue(intent: Intent) {
+        val exo = player ?: return
+        val urls = intent.getStringArrayListExtra(EXTRA_URLS) ?: arrayListOf()
+        val ids = intent.getStringArrayListExtra(EXTRA_IDS) ?: arrayListOf()
+        val titles = intent.getStringArrayListExtra(EXTRA_TITLES) ?: arrayListOf()
+        val artists = intent.getStringArrayListExtra(EXTRA_ARTISTS) ?: arrayListOf()
+        val albums = intent.getStringArrayListExtra(EXTRA_ALBUMS) ?: arrayListOf()
+        val artworks = intent.getStringArrayListExtra(EXTRA_ARTWORKS) ?: arrayListOf()
+
+        val items = ArrayList<MediaItem>(urls.size)
+        for (index in urls.indices) {
+            val url = urls[index]
+            if (url.isBlank()) {
+                continue
+            }
+            items.add(
+                buildMediaItem(
+                    id = ids.getOrNull(index) ?: index.toString(),
+                    url = url,
+                    title = titles.getOrNull(index) ?: "",
+                    artist = artists.getOrNull(index) ?: "",
+                    album = albums.getOrNull(index) ?: "",
+                    artwork = artworks.getOrNull(index),
+                ),
+            )
+        }
+        if (items.isEmpty()) {
+            return
+        }
+        val startIndex = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, items.size - 1)
+        val playWhenReady = intent.getBooleanExtra(EXTRA_PLAY_WHEN_READY, true)
+        exo.setMediaItems(items, startIndex, 0L)
+        exo.prepare()
+        exo.playWhenReady = playWhenReady
+        publishState()
+    }
+
+    fun pausePlayback() {
+        player?.pause()
+    }
+
+    fun resumePlayback() {
+        player?.play()
+    }
+
+    fun seekTo(positionMs: Long) {
+        player?.seekTo(positionMs.coerceAtLeast(0L))
+    }
+
+    fun setRepeatMode(mode: Int) {
+        player?.repeatMode = mode
+    }
+
+    fun setShuffleMode(enabled: Boolean) {
+        player?.shuffleModeEnabled = enabled
+    }
+
+    fun setPlaybackVolume(volume: Float) {
+        player?.volume = volume.coerceIn(0f, 1f)
+    }
+
+    fun skipNextManual() {
+        val exo = player ?: return
+        val repeat = exo.repeatMode
+        val target = if (repeat == Player.REPEAT_MODE_ONE) {
+            exo.repeatMode = Player.REPEAT_MODE_OFF
+            val next = exo.nextMediaItemIndex
+            exo.repeatMode = repeat
+            next
+        } else {
+            exo.nextMediaItemIndex
+        }
+        if (target != C.INDEX_UNSET) {
+            exo.seekTo(target, 0L)
+            exo.play()
+        }
+    }
+
+    fun skipPreviousManual() {
+        val exo = player ?: return
+        val repeat = exo.repeatMode
+        val target = if (repeat == Player.REPEAT_MODE_ONE) {
+            exo.repeatMode = Player.REPEAT_MODE_OFF
+            val previous = exo.previousMediaItemIndex
+            exo.repeatMode = repeat
+            previous
+        } else {
+            exo.previousMediaItemIndex
+        }
+        if (target != C.INDEX_UNSET && target != exo.currentMediaItemIndex) {
+            exo.seekTo(target, 0L)
+        } else {
+            exo.seekTo(0L)
+        }
+        exo.play()
+    }
+
+    fun insertNext(
+        id: String,
+        url: String,
+        title: String,
+        artist: String,
+        album: String,
+        artwork: String?,
+    ) {
+        val exo = player ?: return
+        val insertIndex = (exo.currentMediaItemIndex + 1).coerceIn(0, exo.mediaItemCount)
+        exo.addMediaItem(
+            insertIndex,
+            buildMediaItem(id, url, title, artist, album, artwork),
+        )
+    }
+
+    fun removeAt(index: Int) {
+        val exo = player ?: return
+        if (index in 0 until exo.mediaItemCount) {
+            exo.removeMediaItem(index)
+        }
+    }
+
+    fun seekToIndex(index: Int) {
+        val exo = player ?: return
+        if (index in 0 until exo.mediaItemCount) {
+            exo.seekTo(index, 0L)
+            exo.play()
+        }
+    }
+
+    /** 状态栏歌词：通过独立的低优先级静音通知展示当前歌词行，不改动播放器元数据。 */
+    fun setLyricLine(line: String?) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (line.isNullOrBlank()) {
+            manager.cancel(LYRIC_NOTIFICATION_ID)
+            return
+        }
+        val channel = NotificationChannel(
+            LYRIC_CHANNEL_ID,
+            "状态栏歌词",
+            NotificationManager.IMPORTANCE_LOW,
+        )
+        channel.setShowBadge(false)
+        manager.createNotificationChannel(channel)
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val meta = player?.mediaMetadata
+        val subtitle = listOfNotNull(
+            meta?.title?.toString(),
+            meta?.artist?.toString(),
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+
+        val notification = Notification.Builder(this, LYRIC_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_note)
+            .setContentTitle(line)
+            .setContentText(subtitle)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        manager.notify(LYRIC_NOTIFICATION_ID, notification)
+    }
+
+    private fun publishState() {
+        val exo = player ?: return
+        val status = when {
+            exo.playerError != null -> "error"
+            exo.playbackState == Player.STATE_BUFFERING -> "buffering"
+            exo.playbackState == Player.STATE_ENDED -> "ended"
+            exo.playbackState == Player.STATE_IDLE -> "idle"
+            exo.isPlaying -> "playing"
+            else -> "paused"
+        }
+        val rawDuration = exo.duration
+        val duration = if (rawDuration == C.TIME_UNSET || rawDuration < 0) 0L else rawDuration
+        PlaybackBus.publish(
+            PlaybackBus.State(
+                status = status,
+                index = exo.currentMediaItemIndex,
+                position = exo.currentPosition.coerceAtLeast(0L),
+                duration = duration,
+                playing = exo.isPlaying,
+                buffering = exo.playbackState == Player.STATE_BUFFERING,
+            ),
+        )
+    }
+}

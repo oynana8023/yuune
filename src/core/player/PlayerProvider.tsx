@@ -1,0 +1,705 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  isNativeAvailable,
+  playerGetState,
+  playerInsertNext,
+  playerPause,
+  playerPlayQueue,
+  playerRemoveAt,
+  playerResume,
+  playerSeek,
+  playerSeekToIndex,
+  playerSetRepeatMode,
+  playerSetShuffle,
+  playerSetVolume,
+  playerSkipNext,
+  playerSkipPrevious,
+  subscribePlaybackState,
+} from '../../native/bridge';
+import { useLibrary } from '../library/LibraryProvider';
+import { usePlugins } from '../plugins/PluginProvider';
+import { useSettings } from '../settings/SettingsProvider';
+import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
+import type { PlaybackStatus, RepeatMode, Track } from '../types';
+import { nextRepeatMode, resolveNextIndex } from './queue';
+
+const MAX_PERSISTED_QUEUE = 200;
+const SLEEP_FADE_MS = 30000;
+
+export interface SleepTimerState {
+  minutes: number;
+  endsAt: number;
+}
+
+interface PlayerContextValue {
+  queue: Track[];
+  currentIndex: number;
+  currentTrack: Track | null;
+  status: PlaybackStatus;
+  position: number;
+  duration: number;
+  repeat: RepeatMode;
+  shuffle: boolean;
+  notice: string | null;
+  sleepTimer: SleepTimerState | null;
+  sleepRemainingMs: number;
+  playTracks: (tracks: Track[], startIndex?: number) => Promise<void>;
+  playTrack: (track: Track, contextTracks?: Track[]) => Promise<void>;
+  togglePlay: () => Promise<void>;
+  next: () => Promise<void>;
+  previous: () => Promise<void>;
+  seek: (positionMs: number) => Promise<void>;
+  cycleRepeat: () => void;
+  toggleShuffle: () => void;
+  playNext: (track: Track) => Promise<void>;
+  removeFromQueue: (index: number) => Promise<void>;
+  jumpTo: (index: number) => Promise<void>;
+  replaceCurrentTrack: (track: Track) => Promise<void>;
+  startSleepTimer: (minutes: number) => void;
+  cancelSleepTimer: () => void;
+  dismissNotice: () => void;
+  showNotice: (message: string) => void;
+  resetPlayer: () => Promise<void>;
+}
+
+const PlayerContext = createContext<PlayerContextValue | null>(null);
+
+function isDirectUri(uri: string): boolean {
+  return /^https?:\/\//i.test(uri) || uri.startsWith('content://');
+}
+
+interface SessionData {
+  queue?: Track[];
+  index?: number;
+}
+
+export function PlayerProvider({ children }: { children: React.ReactNode }) {
+  const { settings, loaded: settingsLoaded } = useSettings();
+  const { recordPlay } = useLibrary();
+  const { resolveTrack } = usePlugins();
+
+  const [sessionReady, setSessionReady] = useState(false);
+  const [queue, setQueue] = useState<Track[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(-1);
+  const [status, setStatus] = useState<PlaybackStatus>('idle');
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [repeat, setRepeat] = useState<RepeatMode>(
+    settings.playback.defaultRepeat,
+  );
+  const [shuffle, setShuffle] = useState<boolean>(
+    settings.playback.defaultShuffle,
+  );
+  const [notice, setNotice] = useState<string | null>(null);
+  const [sleepTimer, setSleepTimer] = useState<SleepTimerState | null>(null);
+  const [sleepRemainingMs, setSleepRemainingMs] = useState(0);
+
+  const queueRef = useRef<Track[]>([]);
+  const indexRef = useRef(-1);
+  const statusRef = useRef<PlaybackStatus>('idle');
+  const positionRef = useRef(0);
+  const repeatRef = useRef<RepeatMode>(settings.playback.defaultRepeat);
+  const shuffleRef = useRef<boolean>(settings.playback.defaultShuffle);
+  const nativeLoadedRef = useRef(false);
+  const defaultsAppliedRef = useRef(false);
+  const lastRecordedRef = useRef<string | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const applyStatus = useCallback((next: PlaybackStatus) => {
+    statusRef.current = next;
+    setStatus(next);
+  }, []);
+
+  const applyPosition = useCallback((next: number) => {
+    positionRef.current = next;
+    setPosition(next);
+  }, []);
+
+  const applyQueue = useCallback((next: Track[], nextIndex: number) => {
+    queueRef.current = next;
+    indexRef.current = nextIndex;
+    setQueue(next);
+    setCurrentIndex(nextIndex);
+  }, []);
+
+  const dismissNotice = useCallback(() => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setNotice(null);
+  }, []);
+
+  const showNotice = useCallback(
+    (message: string) => {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+      }
+      setNotice(message);
+      noticeTimerRef.current = setTimeout(() => {
+        setNotice(null);
+        noticeTimerRef.current = null;
+      }, 2800);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  // 应用播放默认设置（仅在设置首次加载后生效一次）
+  useEffect(() => {
+    if (!settingsLoaded || defaultsAppliedRef.current) {
+      return;
+    }
+    defaultsAppliedRef.current = true;
+    repeatRef.current = settings.playback.defaultRepeat;
+    shuffleRef.current = settings.playback.defaultShuffle;
+    setRepeat(settings.playback.defaultRepeat);
+    setShuffle(settings.playback.defaultShuffle);
+  }, [settingsLoaded, settings.playback.defaultRepeat, settings.playback.defaultShuffle]);
+
+  // 恢复上次未播完的队列（暂停状态，不自动出声）
+  useEffect(() => {
+    let alive = true;
+    loadJSON<SessionData>(STORAGE_KEYS.player, {}).then(session => {
+      if (!alive) {
+        return;
+      }
+      const storedQueue = Array.isArray(session.queue)
+        ? session.queue.slice(0, MAX_PERSISTED_QUEUE)
+        : [];
+      if (storedQueue.length > 0) {
+        const rawIndex =
+          typeof session.index === 'number' ? session.index : 0;
+        const idx = Math.min(
+          Math.max(rawIndex, 0),
+          storedQueue.length - 1,
+        );
+        applyQueue(storedQueue, idx);
+        setDuration(storedQueue[idx].duration || 0);
+        applyStatus('paused');
+      }
+      setSessionReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [applyQueue, applyStatus]);
+
+  useEffect(() => {
+    if (!sessionReady) {
+      return;
+    }
+    saveJSON(STORAGE_KEYS.player, {
+      queue: queue.slice(0, MAX_PERSISTED_QUEUE),
+      index: currentIndex,
+    });
+  }, [sessionReady, queue, currentIndex]);
+
+  const currentTrack = useMemo(
+    () =>
+      currentIndex >= 0 && currentIndex < queue.length
+        ? queue[currentIndex]
+        : null,
+    [queue, currentIndex],
+  );
+
+  const prepareQueue = useCallback(
+    async (tracks: Track[], startIndex: number) => {
+      const safeStart = Math.min(Math.max(startIndex, 0), tracks.length - 1);
+      const settled = await Promise.all(
+        tracks.map(async (track, index) => {
+          if (track.source !== 'plugin' || isDirectUri(track.uri)) {
+            return { index, track };
+          }
+          try {
+            const resolved = await resolveTrack(track);
+            if (!resolved.uri) {
+              if (index === safeStart) {
+                throw new Error('未解析到可播放地址');
+              }
+              return null;
+            }
+            return { index, track: resolved };
+          } catch (error) {
+            if (index === safeStart) {
+              throw error;
+            }
+            return null;
+          }
+        }),
+      );
+      const playable: Track[] = [];
+      let newStart = -1;
+      for (const item of settled) {
+        if (!item) {
+          continue;
+        }
+        if (item.index === safeStart) {
+          newStart = playable.length;
+        }
+        playable.push(item.track);
+      }
+      if (newStart < 0 || playable.length === 0) {
+        throw new Error('没有可播放的曲目');
+      }
+      return { tracks: playable, startIndex: newStart };
+    },
+    [resolveTrack],
+  );
+
+  const playTracks = useCallback(
+    async (tracks: Track[], startIndex = 0) => {
+      if (tracks.length === 0) {
+        return;
+      }
+      try {
+        const prepared = await prepareQueue(tracks, startIndex);
+        const startTrack = prepared.tracks[prepared.startIndex];
+        applyQueue(prepared.tracks, prepared.startIndex);
+        applyPosition(0);
+        setDuration(startTrack.duration || 0);
+        applyStatus('loading');
+        nativeLoadedRef.current = true;
+        await playerPlayQueue(prepared.tracks, prepared.startIndex, true);
+        await playerSetRepeatMode(repeatRef.current);
+        await playerSetShuffle(shuffleRef.current);
+        await playerSetVolume(1);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : '播放失败，请稍后重试';
+        applyStatus('error');
+        showNotice(message);
+      }
+    },
+    [applyPosition, applyQueue, applyStatus, prepareQueue, showNotice],
+  );
+
+  const playTrack = useCallback(
+    async (track: Track, contextTracks?: Track[]) => {
+      if (contextTracks && contextTracks.length > 0) {
+        const idx = contextTracks.findIndex(item => item.id === track.id);
+        await playTracks(contextTracks, idx >= 0 ? idx : 0);
+        return;
+      }
+      await playTracks([track], 0);
+    },
+    [playTracks],
+  );
+
+  const togglePlay = useCallback(async () => {
+    const currentQueue = queueRef.current;
+    const idx = indexRef.current;
+    if (currentQueue.length === 0 || idx < 0 || idx >= currentQueue.length) {
+      return;
+    }
+    const currentStatus = statusRef.current;
+    if (currentStatus === 'playing' || currentStatus === 'buffering') {
+      applyStatus('paused');
+      await playerPause();
+      return;
+    }
+    if (!nativeLoadedRef.current) {
+      const savedPosition = positionRef.current;
+      await playTracks(currentQueue, idx);
+      if (savedPosition > 0) {
+        await playerSeek(savedPosition);
+      }
+      return;
+    }
+    if (currentStatus === 'ended') {
+      applyPosition(0);
+      await playerSeek(0);
+    }
+    applyStatus('playing');
+    await playerResume();
+  }, [applyPosition, applyStatus, playTracks]);
+
+  const next = useCallback(async () => {
+    const length = queueRef.current.length;
+    if (length === 0) {
+      return;
+    }
+    if (!isNativeAvailable) {
+      const target = resolveNextIndex(
+        indexRef.current,
+        length,
+        repeatRef.current,
+      );
+      if (target >= 0) {
+        applyQueue(queueRef.current, target);
+        applyPosition(0);
+      }
+      return;
+    }
+    if (!nativeLoadedRef.current) {
+      const target = resolveNextIndex(
+        indexRef.current,
+        length,
+        repeatRef.current,
+      );
+      if (target >= 0) {
+        await playTracks(queueRef.current, target);
+      }
+      return;
+    }
+    await playerSkipNext();
+  }, [applyPosition, applyQueue, playTracks]);
+
+  const previous = useCallback(async () => {
+    if (queueRef.current.length === 0) {
+      return;
+    }
+    if (!isNativeAvailable) {
+      const target = Math.max(0, indexRef.current - 1);
+      applyQueue(queueRef.current, target);
+      applyPosition(0);
+      return;
+    }
+    if (!nativeLoadedRef.current) {
+      const target = Math.max(0, indexRef.current - 1);
+      await playTracks(queueRef.current, target);
+      return;
+    }
+    if (positionRef.current > 3000) {
+      applyPosition(0);
+      await playerSeek(0);
+      return;
+    }
+    await playerSkipPrevious();
+  }, [applyPosition, applyQueue, playTracks]);
+
+  const seek = useCallback(
+    async (positionMs: number) => {
+      const target = Math.max(0, Math.round(positionMs));
+      applyPosition(target);
+      await playerSeek(target);
+    },
+    [applyPosition],
+  );
+
+  const cycleRepeat = useCallback(() => {
+    const nextMode = nextRepeatMode(repeatRef.current);
+    repeatRef.current = nextMode;
+    setRepeat(nextMode);
+    void playerSetRepeatMode(nextMode);
+  }, []);
+
+  const toggleShuffle = useCallback(() => {
+    const nextValue = !shuffleRef.current;
+    shuffleRef.current = nextValue;
+    setShuffle(nextValue);
+    void playerSetShuffle(nextValue);
+  }, []);
+
+  const playNext = useCallback(
+    async (track: Track) => {
+      let playable = track;
+      if (track.source === 'plugin' && !isDirectUri(track.uri)) {
+        try {
+          playable = await resolveTrack(track);
+        } catch (error) {
+          showNotice(error instanceof Error ? error.message : '无法解析播放地址');
+          return;
+        }
+      }
+      const currentQueue = queueRef.current;
+      const idx = indexRef.current;
+      if (currentQueue.length === 0 || idx < 0) {
+        await playTracks([playable], 0);
+        return;
+      }
+      const insertAt = Math.min(idx + 1, currentQueue.length);
+      const nextQueue = [
+        ...currentQueue.slice(0, insertAt),
+        playable,
+        ...currentQueue.slice(insertAt),
+      ];
+      applyQueue(nextQueue, idx);
+      await playerInsertNext(playable);
+      showNotice('已加入下一首');
+    },
+    [applyQueue, playTracks, resolveTrack, showNotice],
+  );
+
+  const removeFromQueue = useCallback(
+    async (index: number) => {
+      const currentQueue = queueRef.current;
+      if (index < 0 || index >= currentQueue.length) {
+        return;
+      }
+      const currentIdx = indexRef.current;
+      const nextQueue = currentQueue.filter((_, i) => i !== index);
+      await playerRemoveAt(index);
+      if (nextQueue.length === 0) {
+        applyQueue([], -1);
+        applyStatus('idle');
+        applyPosition(0);
+        setDuration(0);
+        nativeLoadedRef.current = false;
+        await playerPause();
+        return;
+      }
+      let nextIndex = currentIdx;
+      if (index < currentIdx) {
+        nextIndex = currentIdx - 1;
+      } else if (index === currentIdx) {
+        nextIndex = Math.min(currentIdx, nextQueue.length - 1);
+      }
+      applyQueue(nextQueue, nextIndex);
+      setDuration(nextQueue[nextIndex]?.duration || 0);
+    },
+    [applyPosition, applyQueue, applyStatus],
+  );
+
+  const jumpTo = useCallback(
+    async (index: number) => {
+      const currentQueue = queueRef.current;
+      if (index < 0 || index >= currentQueue.length) {
+        return;
+      }
+      if (!nativeLoadedRef.current) {
+        await playTracks(currentQueue, index);
+        return;
+      }
+      applyPosition(0);
+      applyStatus('playing');
+      await playerSeekToIndex(index);
+    },
+    [applyPosition, applyStatus, playTracks],
+  );
+
+  const replaceCurrentTrack = useCallback(
+    async (track: Track) => {
+      const currentQueue = queueRef.current;
+      const idx = indexRef.current;
+      if (currentQueue.length === 0 || idx < 0 || idx >= currentQueue.length) {
+        await playTracks([track], 0);
+        return;
+      }
+      const nextQueue = currentQueue.map((item, i) =>
+        i === idx ? track : item,
+      );
+      await playTracks(nextQueue, idx);
+    },
+    [playTracks],
+  );
+
+  const startSleepTimer = useCallback(
+    (minutes: number) => {
+      if (minutes <= 0) {
+        setSleepTimer(null);
+        void playerSetVolume(1);
+        return;
+      }
+      const endsAt = Date.now() + minutes * 60000;
+      setSleepRemainingMs(minutes * 60000);
+      setSleepTimer({ minutes, endsAt });
+      showNotice(`已开启 ${minutes} 分钟睡眠定时`);
+    },
+    [showNotice],
+  );
+
+  const cancelSleepTimer = useCallback(() => {
+    setSleepTimer(null);
+    setSleepRemainingMs(0);
+    void playerSetVolume(1);
+  }, []);
+
+  const resetPlayer = useCallback(async () => {
+    await playerPause();
+    nativeLoadedRef.current = false;
+    lastRecordedRef.current = null;
+    setSleepTimer(null);
+    setSleepRemainingMs(0);
+    applyQueue([], -1);
+    applyStatus('idle');
+    applyPosition(0);
+    setDuration(0);
+  }, [applyPosition, applyQueue, applyStatus]);
+
+  // 同步原生播放状态
+  useEffect(() => {
+    const subscription = subscribePlaybackState(event => {
+      if (event.status) {
+        applyStatus(event.status);
+      }
+      if (typeof event.position === 'number') {
+        applyPosition(event.position);
+      }
+      if (typeof event.duration === 'number' && event.duration > 0) {
+        setDuration(event.duration);
+      }
+      if (
+        typeof event.index === 'number' &&
+        event.index >= 0 &&
+        event.index < queueRef.current.length &&
+        event.index !== indexRef.current
+      ) {
+        indexRef.current = event.index;
+        setCurrentIndex(event.index);
+        const track = queueRef.current[event.index];
+        if (track && track.duration > 0) {
+          setDuration(track.duration);
+        }
+      }
+    });
+    return () => subscription.remove();
+  }, [applyPosition, applyStatus]);
+
+  // 播放中轮询进度
+  useEffect(() => {
+    if (!isNativeAvailable) {
+      return;
+    }
+    if (status !== 'playing' && status !== 'buffering') {
+      return;
+    }
+    const timer = setInterval(async () => {
+      const state = await playerGetState();
+      if (typeof state.position === 'number') {
+        applyPosition(state.position);
+      }
+      if (typeof state.duration === 'number' && state.duration > 0) {
+        setDuration(state.duration);
+      }
+      if (state.status && state.status !== statusRef.current) {
+        applyStatus(state.status);
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [status, applyPosition, applyStatus]);
+
+  // 记录播放历史（每次切歌记录一次）
+  useEffect(() => {
+    if (!currentTrack) {
+      return;
+    }
+    if (status === 'playing' && lastRecordedRef.current !== currentTrack.id) {
+      lastRecordedRef.current = currentTrack.id;
+      recordPlay(currentTrack);
+    }
+  }, [currentTrack, status, recordPlay]);
+
+  // 睡眠定时：最后 30 秒渐弱并暂停
+  useEffect(() => {
+    if (!sleepTimer) {
+      setSleepRemainingMs(0);
+      return;
+    }
+    const tick = () => {
+      const remaining = sleepTimer.endsAt - Date.now();
+      if (remaining <= 0) {
+        setSleepTimer(null);
+        setSleepRemainingMs(0);
+        void playerSetVolume(1);
+        if (
+          statusRef.current === 'playing' ||
+          statusRef.current === 'buffering'
+        ) {
+          applyStatus('paused');
+          void playerPause();
+        }
+        showNotice('睡眠定时已结束');
+        return;
+      }
+      setSleepRemainingMs(remaining);
+      if (remaining <= SLEEP_FADE_MS) {
+        const volume = Math.max(0.05, remaining / SLEEP_FADE_MS);
+        void playerSetVolume(volume);
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [sleepTimer, applyStatus, showNotice]);
+
+  const value = useMemo<PlayerContextValue>(
+    () => ({
+      queue,
+      currentIndex,
+      currentTrack,
+      status,
+      position,
+      duration,
+      repeat,
+      shuffle,
+      notice,
+      sleepTimer,
+      sleepRemainingMs,
+      playTracks,
+      playTrack,
+      togglePlay,
+      next,
+      previous,
+      seek,
+      cycleRepeat,
+      toggleShuffle,
+      playNext,
+      removeFromQueue,
+      jumpTo,
+      replaceCurrentTrack,
+      startSleepTimer,
+      cancelSleepTimer,
+      dismissNotice,
+      showNotice,
+      resetPlayer,
+    }),
+    [
+      queue,
+      currentIndex,
+      currentTrack,
+      status,
+      position,
+      duration,
+      repeat,
+      shuffle,
+      notice,
+      sleepTimer,
+      sleepRemainingMs,
+      playTracks,
+      playTrack,
+      togglePlay,
+      next,
+      previous,
+      seek,
+      cycleRepeat,
+      toggleShuffle,
+      playNext,
+      removeFromQueue,
+      jumpTo,
+      replaceCurrentTrack,
+      startSleepTimer,
+      cancelSleepTimer,
+      dismissNotice,
+      showNotice,
+      resetPlayer,
+    ],
+  );
+
+  return (
+    <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>
+  );
+}
+
+export function usePlayer(): PlayerContextValue {
+  const context = useContext(PlayerContext);
+  if (!context) {
+    throw new Error('usePlayer 必须在 PlayerProvider 内使用');
+  }
+  return context;
+}

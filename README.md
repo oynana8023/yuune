@@ -4,12 +4,23 @@
 
 高颜值、轻量、响应快、简洁、可玩性高的移动端音乐播放器：本地音乐 + 外接音源播放。
 
-当前状态：`0.0.1` · M0 工程骨架
+当前状态：`0.0.1` · M0–M5 全部功能已落地，等待云端出包真机实测
+
+## 已实现能力
+
+- 本地曲库：权限引导、MediaStore 扫描、搜索、排序、专辑 / 歌手聚合
+- 播放核心：Media3 / ExoPlayer 前台服务 + MediaSession，队列、循环 / 随机、通知栏与锁屏控制、音频焦点、睡眠定时（末 30 秒渐弱）
+- 播放页：竖屏 / 横屏两套独立布局，留白 / 封面 / 歌词剧场三套样式，封面取色主题、歌词舞台、手势切歌与收放
+- 歌单与收藏、最近播放、听歌回顾（纯本地统计）
+- 插件音源：声明式 JSON 插件（搜索 / 解析 / 歌词能力），统一搜索、同歌换源，能力缺失自动隐藏入口
+- 设置四组：外观 / 播放 / 音源 / 隐私；状态栏歌词可选开启
+- 明暗双模式、减弱动效、极简无第三方 UI 图标依赖
 
 ## 技术栈
 
 - React Native 0.89.1 + React 19 + TypeScript（New Architecture）
 - Android 优先（`com.yuune.app`，minSdk 26），iOS 后置
+- 原生层：Kotlin + Media3 1.5.1（ExoPlayer / MediaSessionService）+ MediaStore + SharedPreferences
 - 开源协议：AGPL-3.0
 
 ## 开发方式
@@ -22,14 +33,17 @@
 
 ```
 src/
-  design/      设计令牌与主题
-  core/        业务核心（不含 React）
-  features/    业务 UI
-  native/      原生桥接
-  plugins/     插件类型与示例
-android/       原生工程（Media3 播放引擎、通知栏等）
+  design/      设计令牌、主题、封面取色算法、通用组件
+  core/        业务核心（播放、曲库、歌单/收藏、歌词、插件运行时、听歌回顾）
+  features/    业务 UI（音乐 / 搜索 / 我的 / 播放页 / 设置 / 插件 / 回顾）
+  native/      原生桥接（权限、扫描、播放控制、取色、本地存储）
+android/       原生工程（Media3 播放服务、通知栏、媒体库扫描、取色）
 .github/       GitHub Actions 工作流
 ```
+
+## 插件格式
+
+插件是声明式 JSON 清单，宿主不执行任意脚本；支持 `search` / `resolve` / `lyrics` 三种能力，通过 `{{keyword}}`、`{{id}}` 等占位符与路径映射对接 HTTP 接口。示例模板见 `src/core/plugins/examplePlugin.ts`，可在「我的 → 音源插件」中粘贴或从链接安装。插件未启用或未声明能力时，对应入口会自动隐藏。
 
 ## 文档
 

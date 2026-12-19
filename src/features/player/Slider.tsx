@@ -1,0 +1,126 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  PanResponder,
+  StyleSheet,
+  View,
+  type DimensionValue,
+} from 'react-native';
+
+interface SliderProps {
+  value: number;
+  max: number;
+  color: string;
+  trackColor: string;
+  onSlideEnd: (value: number) => void;
+}
+
+const THUMB_SIZE = 12;
+
+export function Slider({ value, max, color, trackColor, onSlideEnd }: SliderProps) {
+  const [width, setWidth] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [dragValue, setDragValue] = useState(0);
+  const widthRef = useRef(0);
+  const maxRef = useRef(max);
+  const dragValueRef = useRef(0);
+  const grantXRef = useRef(0);
+  maxRef.current = max;
+
+  const responder = useMemo(() => {
+    const calcFromX = (x: number) => {
+      const w = widthRef.current;
+      const m = maxRef.current;
+      if (w <= 0 || m <= 0) {
+        return 0;
+      }
+      return Math.min(1, Math.max(0, x / w)) * m;
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: event => {
+        grantXRef.current = event.nativeEvent.locationX;
+        const next = calcFromX(event.nativeEvent.locationX);
+        dragValueRef.current = next;
+        setDragValue(next);
+        setDragging(true);
+      },
+      onPanResponderMove: (_event, gesture) => {
+        const next = calcFromX(grantXRef.current + gesture.dx);
+        dragValueRef.current = next;
+        setDragValue(next);
+      },
+      onPanResponderRelease: () => {
+        setDragging(false);
+        onSlideEnd(dragValueRef.current);
+      },
+      onPanResponderTerminate: () => {
+        setDragging(false);
+        onSlideEnd(dragValueRef.current);
+      },
+    });
+  }, [onSlideEnd]);
+
+  const safeMax = max > 0 ? max : 1;
+  const shown = dragging ? dragValue : Math.min(Math.max(value, 0), safeMax);
+  const ratio = Math.min(1, Math.max(0, shown / safeMax));
+  const fillWidth = `${ratio * 100}%` as DimensionValue;
+
+  return (
+    <View
+      style={styles.wrap}
+      onLayout={event => {
+        const nextWidth = event.nativeEvent.layout.width;
+        widthRef.current = nextWidth;
+        setWidth(nextWidth);
+      }}
+      {...responder.panHandlers}
+    >
+      <View
+        pointerEvents="none"
+        style={[styles.track, { backgroundColor: trackColor }]}
+      />
+      <View
+        pointerEvents="none"
+        style={[styles.fill, { backgroundColor: color, width: fillWidth }]}
+      />
+      {width > 0 ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.thumb,
+            {
+              backgroundColor: color,
+              left: ratio * (width - THUMB_SIZE),
+            },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    height: 32,
+    justifyContent: 'center',
+  },
+  track: {
+    height: 4,
+    borderRadius: 2,
+    width: '100%',
+  },
+  fill: {
+    position: 'absolute',
+    left: 0,
+    height: 4,
+    borderRadius: 2,
+  },
+  thumb: {
+    position: 'absolute',
+    width: THUMB_SIZE,
+    height: THUMB_SIZE,
+    borderRadius: THUMB_SIZE / 2,
+  },
+});

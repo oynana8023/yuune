@@ -1,14 +1,40 @@
-import { StatusBar, useColorScheme } from 'react-native';
+import React from 'react';
+import { StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { HomeScreen } from './src/features/home/HomeScreen';
+import { LibraryProvider } from './src/core/library/LibraryProvider';
+import { PlayerProvider } from './src/core/player/PlayerProvider';
+import { PluginProvider } from './src/core/plugins/PluginProvider';
+import { SettingsProvider } from './src/core/settings/SettingsProvider';
+import { ThemeProvider, useTheme } from './src/design/theme';
+import { NavigationProvider } from './src/features/navigation/NavigationProvider';
+import { RootNavigator } from './src/features/navigation/RootNavigator';
+
+function AppShell() {
+  const { mode } = useTheme();
+  return (
+    <>
+      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
+      <LibraryProvider>
+        <PluginProvider>
+          <PlayerProvider>
+            <NavigationProvider>
+              <RootNavigator />
+            </NavigationProvider>
+          </PlayerProvider>
+        </PluginProvider>
+      </LibraryProvider>
+    </>
+  );
+}
 
 function App() {
-  const isDarkMode = useColorScheme() === 'dark';
-
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      <HomeScreen />
+      <SettingsProvider>
+        <ThemeProvider>
+          <AppShell />
+        </ThemeProvider>
+      </SettingsProvider>
     </SafeAreaProvider>
   );
 }

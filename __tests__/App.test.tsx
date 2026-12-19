@@ -15,16 +15,27 @@ jest.mock('react-native-safe-area-context', () => {
   };
 });
 
-test('renders brand name and slogan', async () => {
+async function flush() {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise<void>(resolve => {
+    setTimeout(resolve, 0);
+  });
+}
+
+test('renders app shell with brand, tabs and library entry', async () => {
   let tree: ReactTestRenderer.ReactTestRenderer | undefined;
 
-  await ReactTestRenderer.act(() => {
+  await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(<App />);
+    await flush();
   });
 
   const rendered = JSON.stringify(tree!.toJSON());
 
   expect(rendered).toContain('予音');
-  expect(rendered).toContain('YUUNE');
-  expect(rendered).toContain('你喜欢音乐，我喜欢你~');
+  expect(rendered).toContain('音乐');
+  expect(rendered).toContain('搜索');
+  expect(rendered).toContain('我的');
+  expect(rendered).toContain('本地曲库');
 });

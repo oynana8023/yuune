@@ -1,0 +1,36 @@
+package com.yuune.app.playback
+
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** 进程内播放状态总线：播放服务发布状态，JS 桥接模块转发给 React Native。 */
+object PlaybackBus {
+    data class State(
+        val status: String = "idle",
+        val index: Int = -1,
+        val position: Long = 0L,
+        val duration: Long = 0L,
+        val playing: Boolean = false,
+        val buffering: Boolean = false,
+    )
+
+    @Volatile
+    var lastState: State = State()
+        private set
+
+    private val listeners = CopyOnWriteArrayList<(State) -> Unit>()
+
+    fun addListener(listener: (State) -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun removeListener(listener: (State) -> Unit) {
+        listeners.remove(listener)
+    }
+
+    fun publish(state: State) {
+        lastState = state
+        for (listener in listeners) {
+            listener(state)
+        }
+    }
+}

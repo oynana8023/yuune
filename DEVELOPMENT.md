@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.3（2026-12-19）
+> 版本：v0.4（2026-12-19）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -257,11 +257,11 @@ android/       原生播放服务、通知栏、媒体库能力
 | 阶段 | 目标 | 验收 |
 |---|---|---|
 | M0 仓库地基（已完成） | 开源协议、README、GitHub Actions 最小工作流（检查 + 云端出包）、工程脚手架 | 云端能跑通并产出 APK 产物（CI 全绿；artifact `yuune-apk-1` 9 MB） |
-| M1 设计系统与外壳 | 设计令牌、主题与封面取色、3 Tab 导航、空态与加载态 | 视觉走查通过 |
-| M2 本地曲库与播放 | 权限引导、媒体库扫描、播放核心、队列、通知栏与锁屏控制、睡眠定时 | 本地曲库可播、可切、可后台 |
-| M3 播放页与可玩性 | 竖 / 横双态播放页、3 套布局、歌词舞台、手势与转场 | 首屏到出声 ≤ 2 次点击、60fps |
-| M4 插件音源 | 插件运行时、能力声明、统一搜索、换源链路 | 插件可装可用，缺省能力自动隐藏 |
-| M5 打磨发布 | 性能验收、无障碍、深浅色、安装包体积、发布说明 | 0.0.1 验收清单全过 |
+| M1 设计系统与外壳（代码完成，待真机走查） | 设计令牌、主题与封面取色、3 Tab 导航、空态与加载态 | 视觉走查通过 |
+| M2 本地曲库与播放（代码完成，待真机实测） | 权限引导、媒体库扫描、播放核心、队列、通知栏与锁屏控制、睡眠定时 | 本地曲库可播、可切、可后台 |
+| M3 播放页与可玩性（代码完成，待真机实测） | 竖 / 横双态播放页、3 套布局、歌词舞台、手势与转场 | 首屏到出声 ≤ 2 次点击、60fps |
+| M4 插件音源（代码完成，待真机实测） | 插件运行时、能力声明、统一搜索、换源链路 | 插件可装可用，缺省能力自动隐藏 |
+| M5 打磨发布（持续） | 性能验收、无障碍、深浅色、安装包体积、发布说明 | 0.0.1 验收清单全过 |
 
 ---
 
@@ -312,3 +312,50 @@ android/       原生播放服务、通知栏、媒体库能力
 | 2026-12-19 | v0.1 | 初版：确立予音 Yuune 0.0.1 定位、原则、范围、设计规范、开发流程与里程碑 |
 | 2026-12-19 | v0.2 | 拍板技术栈、AGPL-3.0 协议、平台范围、Actions 触发策略、应用 ID 与最低系统、听歌回顾保留轻量版 |
 | 2026-12-19 | v0.3 | M0 完成：RN 0.89.1 工程骨架、品牌启动屏、设计令牌雏形、CI 与 Android Build 云端工作流均验证通过（APK 9 MB） |
+| 2026-12-19 | v0.4 | M1–M5 代码全部落地：完整设计系统与取色主题、三 Tab 外壳、本地曲库与 Media3 播放服务（通知栏 / 锁屏 / 音频焦点 / 睡眠定时）、竖横双态播放页（3 布局、歌词舞台、手势）、声明式插件运行时与统一搜索 / 换源、歌单收藏与听歌回顾、四组设置、单元测试与文档。待云端 CI 通过后手动触发 Android Build 真机实测 |
+
+---
+
+## 12. 0.0.1 实现落地记录（v0.4）
+
+### 12.1 新增依赖与理由
+
+| 依赖 | 用途 | 说明 |
+|---|---|---|
+| `androidx.media3:media3-exoplayer:1.5.1` | 音频播放引擎 | Android 原生层唯一新增播放依赖，替代自研播放器 |
+| `androidx.media3:media3-session:1.5.1` | 媒体会话 / 通知栏 / 锁屏控制 | 前台服务 `PlaybackService` 驱动通知与媒体按键 |
+| `androidx.media3:media3-common:1.5.1` | 媒体公共模型 | MediaItem / MediaMetadata 等 |
+
+JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手势、图标（基础图形绘制）均为自研，保持包体轻量与可控。
+
+### 12.2 原生桥接（`YuuneNative`）
+
+- 权限：`checkAudioPermission` / `requestAudioPermission`（Android 13+ `READ_MEDIA_AUDIO`，低版本 `READ_EXTERNAL_STORAGE`）/ `requestNotificationPermission`
+- 曲库：`scanAudio` 通过 MediaStore 扫描本机音乐（标题 / 歌手 / 专辑 / 封面 / 时长 / 添加时间）
+- 播放：`playQueue` 启动前台服务播放；`pause` / `resume` / `seekTo` / `skipNext` / `skipPrevious` / `setRepeatMode` / `setShuffle` / `setVolume` / `insertNext` / `removeAt` / `seekToIndex` / `getPlaybackState`；事件 `YuunePlaybackState` 推送状态与进度
+- 取色：`getDominantColor` 纯本地解码封面缩略图并分桶取主色（失败时由 JS 按曲目标识生成稳定种子色）
+- 存储：`storageGet` / `storageSet` / `storageRemove` 使用 SharedPreferences（`yuune_store`）
+- 歌词：`setLyricLine` 通过独立的低优先级静音通知展示当前歌词行（不修改播放器元数据、不打断播放）
+
+### 12.3 关键设计决策
+
+| 事项 | 决策 |
+|---|---|
+| 插件沙箱 | 采用声明式 JSON 清单（HTTP 请求模板 + JSON 路径映射），宿主不执行任意脚本；能力 `search` / `resolve` / `lyrics`，能力缺失或未启用时入口自动隐藏 |
+| 播放核心与 UI 解耦 | `PlayerProvider` 统一封装解析阶梯（本地文件 → 插件直接地址 → 插件 resolve → 无源）与原生通道，UI 不直接调用桥接 |
+| 竖横双态 | `PlayerPortrait` 与 `PlayerLandscape` 为两个独立布局文件，互不共用布局逻辑，仅共享数据 props |
+| 睡眠定时 | JS 计时 + 原生 `setVolume` 末 30 秒渐弱后暂停，不新增常驻服务 |
+| 状态栏歌词 | 默认关闭；开启后由独立静音通知展示当前歌词行，避免改写播放器元数据造成卡顿 |
+| 权限红线 | 仅 INTERNET、READ_MEDIA_AUDIO（含低版本 READ_EXTERNAL_STORAGE）、POST_NOTIFICATIONS、FOREGROUND_SERVICE(_MEDIA_PLAYBACK)，未新增悬浮窗等权限 |
+
+### 12.4 目录落点
+
+- `src/design/`：`tokens.ts`、`color.ts`（色值 / 取色 / 明暗可读性）、`theme.tsx`、`components/`（Cover、TrackRow、BottomSheet、PageHeader、TransportIcon 等）
+- `src/core/`：`player/`（`PlayerProvider`、`queue`）、`library/`（`LibraryProvider`、`grouping`）、`plugins/`（`pluginRuntime`、`PluginProvider`、`examplePlugin`）、`search/searchAll`、`lyrics`、`stats/recap`、`settings/SettingsProvider`、`storage`
+- `src/features/`：`navigation/`、`music/`、`search/`、`me/`、`library/`、`playlist/`、`track/`、`player/`、`settings/`、`plugins/`、`recap/`
+- `android/.../yuune/app/`：`YuuneNativeModule.kt`、`YuunePackage.kt`、`media/ColorExtractor.kt`、`playback/PlaybackService.kt`、`playback/PlaybackBus.kt`
+
+### 12.5 质量门禁
+
+- 单测：`__tests__/` 覆盖 LRC 解析、颜色工具、队列规则、听歌回顾聚合、插件运行时（校验 / 搜索 / 解析 / 歌词）、统一搜索与换源候选、App 外壳渲染
+- 本地网络不可用，类型检查 / Lint / 单测与 APK 打包统一由 GitHub Actions 验证；全部开发完成后才手动触发 `Android Build` 出包真机实测

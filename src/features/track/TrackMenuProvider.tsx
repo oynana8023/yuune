@@ -1,0 +1,485 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useLibrary } from '../../core/library/LibraryProvider';
+import { usePlayer } from '../../core/player/PlayerProvider';
+import { usePlugins } from '../../core/plugins/PluginProvider';
+import type { Track } from '../../core/types';
+import { BottomSheet } from '../../design/components/BottomSheet';
+import { Cover } from '../../design/components/Cover';
+import { PrimaryButton } from '../../design/components/PrimaryButton';
+import { radius, space } from '../../design/tokens';
+import { useTheme } from '../../design/theme';
+import { useNavigation } from '../navigation/NavigationProvider';
+
+type Submenu = 'main' | 'playlist' | 'source';
+
+interface MenuOptions {
+  playlistId?: string;
+  onRemoved?: () => void;
+}
+
+interface MenuTarget {
+  track: Track;
+  playlistId?: string;
+  onRemoved?: () => void;
+}
+
+interface TrackMenuContextValue {
+  openTrackMenu: (track: Track, options?: MenuOptions) => void;
+}
+
+const TrackMenuContext = createContext<TrackMenuContextValue | null>(null);
+
+export function TrackMenuProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const { colors } = useTheme();
+  const navigation = useNavigation();
+  const {
+    favorites,
+    playlists,
+    toggleFavorite,
+    addToPlaylist,
+    removeFromPlaylist,
+    createPlaylist,
+  } = useLibrary();
+  const {
+    currentTrack,
+    playNext,
+    playTrack,
+    replaceCurrentTrack,
+    showNotice,
+  } = usePlayer();
+  const { findSourceCandidates, resolveTrack } = usePlugins();
+
+  const [target, setTarget] = useState<MenuTarget | null>(null);
+  const [visible, setVisible] = useState(false);
+  const [submenu, setSubmenu] = useState<Submenu>('main');
+  const [candidates, setCandidates] = useState<Track[] | null>(null);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const close = useCallback(() => {
+    setVisible(false);
+    setSubmenu('main');
+    setCandidates(null);
+    setSourceError(null);
+    setBusyId(null);
+  }, []);
+
+  const openTrackMenu = useCallback(
+    (track: Track, options?: MenuOptions) => {
+      setTarget({
+        track,
+        playlistId: options?.playlistId,
+        onRemoved: options?.onRemoved,
+      });
+      setSubmenu('main');
+      setCandidates(null);
+      setSourceError(null);
+      setSourceLoading(false);
+      setBusyId(null);
+      setNewPlaylistName('');
+      setVisible(true);
+    },
+    [],
+  );
+
+  const loadCandidates = useCallback(
+    async (track: Track) => {
+      setSourceLoading(true);
+      setSourceError(null);
+      setCandidates(null);
+      try {
+        const list = await findSourceCandidates(track);
+        setCandidates(list);
+      } catch (error) {
+        setSourceError(error instanceof Error ? error.message : '搜索音源失败');
+        setCandidates([]);
+      } finally {
+        setSourceLoading(false);
+      }
+    },
+    [findSourceCandidates],
+  );
+
+  const handleCreatePlaylist = useCallback(() => {
+    if (!target) {
+      return;
+    }
+    const name = newPlaylistName.trim();
+    if (!name) {
+      return;
+    }
+    const playlist = createPlaylist(name);
+    if (playlist) {
+      addToPlaylist(playlist.id, target.track);
+      showNotice(`已添加到「${name}」`);
+    }
+    close();
+  }, [target, newPlaylistName, createPlaylist, addToPlaylist, showNotice, close]);
+
+  const handleChooseCandidate = useCallback(
+    async (track: Track, candidate: Track) => {
+      setBusyId(candidate.id);
+      setSourceError(null);
+      try {
+        const resolved = await resolveTrack(candidate);
+        if (track.id === currentTrack?.id) {
+          await replaceCurrentTrack(resolved);
+        } else {
+          await playTrack(resolved);
+        }
+        showNotice('已切换音源');
+        close();
+      } catch (error) {
+        setSourceError(error instanceof Error ? error.message : '换源失败');
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [resolveTrack, currentTrack, replaceCurrentTrack, playTrack, showNotice, close],
+  );
+
+  const value = useMemo<TrackMenuContextValue>(
+    () => ({ openTrackMenu }),
+    [openTrackMenu],
+  );
+
+  const targetTrack = target?.track ?? null;
+  const activePlaylistId = target?.playlistId;
+  const activeOnRemoved = target?.onRemoved;
+  const isFavorite = targetTrack
+    ? favorites.some(item => item.id === targetTrack.id)
+    : false;
+
+  const sheetTitle =
+    submenu === 'main'
+      ? targetTrack?.title ?? '曲目操作'
+      : submenu === 'playlist'
+      ? '添加到歌单'
+      : '同歌换源';
+
+  const renderRow = (
+    label: string,
+    onPress: () => void,
+    options?: { hint?: string; danger?: boolean; first?: boolean },
+  ) => (
+    <Pressable
+      key={label}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.row,
+        {
+          borderTopWidth: options?.first ? 0 : StyleSheet.hairlineWidth,
+          borderTopColor: colors.border,
+          opacity: pressed ? 0.6 : 1,
+        },
+      ]}
+    >
+      <Text
+        style={[
+          styles.rowLabel,
+          { color: options?.danger ? colors.danger : colors.text },
+        ]}
+      >
+        {label}
+      </Text>
+      {options?.hint ? (
+        <Text style={[styles.rowHint, { color: colors.textMuted }]}>
+          {options.hint}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+
+  return (
+    <TrackMenuContext.Provider value={value}>
+      {children}
+      <BottomSheet visible={visible} title={sheetTitle} onClose={close}>
+        {targetTrack && submenu === 'main' ? (
+          <View style={styles.section}>
+            {renderRow(
+              '下一首播放',
+              () => {
+                close();
+                void playNext(targetTrack);
+              },
+              { first: true },
+            )}
+            {renderRow(isFavorite ? '取消收藏' : '收藏', () => {
+              close();
+              toggleFavorite(targetTrack);
+              showNotice(isFavorite ? '已取消收藏' : '已收藏');
+            })}
+            {renderRow('添加到歌单', () => {
+              setNewPlaylistName('');
+              setSubmenu('playlist');
+            })}
+            {renderRow('同歌换源', () => {
+              setSubmenu('source');
+              void loadCandidates(targetTrack);
+            })}
+            {targetTrack.source === 'local'
+              ? renderRow('查看歌手', () => {
+                  close();
+                  navigation.push({
+                    name: 'collection',
+                    kind: 'artist',
+                    value: targetTrack.artist,
+                  });
+                })
+              : null}
+            {targetTrack.source === 'local'
+              ? renderRow('查看专辑', () => {
+                  close();
+                  navigation.push({
+                    name: 'collection',
+                    kind: 'album',
+                    value: `${targetTrack.album}__${targetTrack.artist}`,
+                  });
+                })
+              : null}
+            {activePlaylistId
+              ? renderRow(
+                  '从歌单移除',
+                  () => {
+                    close();
+                    removeFromPlaylist(activePlaylistId, targetTrack.id);
+                    activeOnRemoved?.();
+                  },
+                  { danger: true },
+                )
+              : null}
+          </View>
+        ) : null}
+
+        {targetTrack && submenu === 'playlist' ? (
+          <View style={styles.section}>
+            <View style={styles.createRow}>
+              <TextInput
+                value={newPlaylistName}
+                onChangeText={setNewPlaylistName}
+                placeholder="新建歌单名称"
+                placeholderTextColor={colors.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.surfaceAlt,
+                    color: colors.text,
+                    borderColor: colors.border,
+                  },
+                ]}
+              />
+              <PrimaryButton
+                label="创建并添加"
+                compact
+                disabled={!newPlaylistName.trim()}
+                onPress={handleCreatePlaylist}
+              />
+            </View>
+            {playlists.length === 0 ? (
+              <Text style={[styles.blank, { color: colors.textMuted }]}>
+                还没有歌单，先在上方创建一个吧
+              </Text>
+            ) : (
+              playlists.map(playlist => (
+                <Pressable
+                  key={playlist.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`添加到 ${playlist.name}`}
+                  onPress={() => {
+                    addToPlaylist(playlist.id, targetTrack);
+                    showNotice(`已添加到「${playlist.name}」`);
+                    close();
+                  }}
+                  style={({ pressed }) => [
+                    styles.row,
+                    {
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: colors.border,
+                      opacity: pressed ? 0.6 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.rowLabel, { color: colors.text }]}>
+                    {playlist.name}
+                  </Text>
+                  <Text style={[styles.rowHint, { color: colors.textMuted }]}>
+                    {playlist.tracks.length} 首
+                  </Text>
+                </Pressable>
+              ))
+            )}
+          </View>
+        ) : null}
+
+        {targetTrack && submenu === 'source' ? (
+          <View style={styles.section}>
+            {sourceLoading ? (
+              <View style={styles.loadingBox}>
+                <ActivityIndicator color={colors.accent} />
+                <Text style={[styles.blank, { color: colors.textMuted }]}>
+                  正在搜索可用音源…
+                </Text>
+              </View>
+            ) : null}
+            {!sourceLoading && sourceError ? (
+              <View style={styles.loadingBox}>
+                <Text style={[styles.errorText, { color: colors.danger }]}>
+                  {sourceError}
+                </Text>
+                <PrimaryButton
+                  label="重试"
+                  compact
+                  variant="soft"
+                  onPress={() => {
+                    void loadCandidates(targetTrack);
+                  }}
+                />
+              </View>
+            ) : null}
+            {!sourceLoading && !sourceError && candidates && candidates.length === 0 ? (
+              <Text style={[styles.blank, { color: colors.textMuted }]}>
+                没有找到可替换的音源，请确认已安装并启用支持搜索的插件
+              </Text>
+            ) : null}
+            {!sourceLoading && candidates
+              ? candidates.map(candidate => (
+                  <Pressable
+                    key={candidate.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`使用 ${candidate.title}`}
+                    disabled={busyId !== null}
+                    onPress={() => {
+                      void handleChooseCandidate(targetTrack, candidate);
+                    }}
+                    style={({ pressed }) => [
+                      styles.sourceRow,
+                      {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: colors.border,
+                        opacity: pressed || busyId !== null ? 0.6 : 1,
+                      },
+                    ]}
+                  >
+                    <Cover
+                      uri={candidate.artworkUri}
+                      title={candidate.title}
+                      size={40}
+                      borderRadius={radius[8]}
+                    />
+                    <View style={styles.sourceInfo}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.rowLabel, { color: colors.text }]}
+                      >
+                        {candidate.title}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.rowHint, { color: colors.textMuted }]}
+                      >
+                        {candidate.artist} · {candidate.pluginId ?? '本地'}
+                      </Text>
+                    </View>
+                    {busyId === candidate.id ? (
+                      <ActivityIndicator size="small" color={colors.accent} />
+                    ) : null}
+                  </Pressable>
+                ))
+              : null}
+          </View>
+        ) : null}
+      </BottomSheet>
+    </TrackMenuContext.Provider>
+  );
+}
+
+export function useTrackMenu(): TrackMenuContextValue {
+  const context = useContext(TrackMenuContext);
+  if (!context) {
+    throw new Error('useTrackMenu 必须在 TrackMenuProvider 内使用');
+  }
+  return context;
+}
+
+const styles = StyleSheet.create({
+  section: {
+    paddingBottom: space[8],
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: space[16],
+    minHeight: 50,
+  },
+  rowLabel: {
+    fontSize: 15,
+    flexShrink: 1,
+  },
+  rowHint: {
+    fontSize: 12,
+    marginLeft: space[12],
+  },
+  createRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[12],
+    paddingBottom: space[12],
+  },
+  input: {
+    flex: 1,
+    borderRadius: radius[16],
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space[12],
+    paddingVertical: space[8],
+    fontSize: 14,
+    minHeight: 40,
+  },
+  blank: {
+    fontSize: 13,
+    lineHeight: 20,
+    textAlign: 'center',
+    paddingVertical: space[16],
+  },
+  loadingBox: {
+    alignItems: 'center',
+    gap: space[12],
+    paddingVertical: space[16],
+  },
+  errorText: {
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  sourceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: space[12],
+    minHeight: 56,
+  },
+  sourceInfo: {
+    flex: 1,
+    marginLeft: space[12],
+  },
+});
