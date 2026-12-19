@@ -1,7 +1,6 @@
 package com.yuune.app
 
 import android.Manifest
-import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -13,7 +12,6 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import com.facebook.react.bridge.Arguments
-import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -31,14 +29,10 @@ class YuuneNativeModule(
 
     companion object {
         private const val NAME = "YuuneNative"
-        private const val REQUEST_AUDIO_PERMISSION = 4201
-        private const val REQUEST_NOTIFICATION_PERMISSION = 4202
     }
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var pendingAudioPromise: Promise? = null
-    private var pendingNotificationPromise: Promise? = null
 
     private val prefs = reactContext.getSharedPreferences("yuune_store", Context.MODE_PRIVATE)
 
@@ -48,39 +42,15 @@ class YuuneNativeModule(
         }
     }
 
-    private val permissionListener = object : BaseActivityEventListener() {
-        override fun onRequestPermissionsResult(
-            activity: Activity,
-            requestCode: Int,
-            permissions: Array<out String>,
-            grantResults: IntArray,
-        ) {
-            val granted = grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED
-            if (requestCode == REQUEST_AUDIO_PERMISSION) {
-                pendingAudioPromise?.resolve(granted)
-                pendingAudioPromise = null
-            } else if (requestCode == REQUEST_NOTIFICATION_PERMISSION) {
-                pendingNotificationPromise?.resolve(granted)
-                pendingNotificationPromise = null
-            }
-        }
-    }
-
     init {
         PlaybackBus.addListener(busListener)
-        reactContext.addActivityEventListener(permissionListener)
     }
 
     override fun getName(): String = NAME
 
     override fun invalidate() {
         PlaybackBus.removeListener(busListener)
-        reactContext.removeActivityEventListener(permissionListener)
-        pendingAudioPromise?.resolve(false)
-        pendingAudioPromise = null
-        pendingNotificationPromise?.resolve(false)
-        pendingNotificationPromise = null
+        PermissionBridge.cancelPending()
         super.invalidate()
     }
 
@@ -155,14 +125,18 @@ class YuuneNativeModule(
             promise.resolve(true)
             return
         }
-        val activity = currentActivity
-        if (activity == null) {
+        val activity = reactContext.currentActivity
+        if (activity == null || activity.isFinishing) {
             promise.reject("E_NO_ACTIVITY", "当前没有可用的界面")
             return
         }
-        pendingAudioPromise?.resolve(false)
-        pendingAudioPromise = promise
-        activity.requestPermissions(arrayOf(permission), REQUEST_AUDIO_PERMISSION)
+        PermissionBridge.awaitAudio { granted ->
+            promise.resolve(granted)
+        }
+        activity.requestPermissions(
+            arrayOf(permission),
+            PermissionBridge.REQUEST_AUDIO,
+        )
     }
 
     @ReactMethod
@@ -176,14 +150,18 @@ class YuuneNativeModule(
             promise.resolve(true)
             return
         }
-        val activity = currentActivity
-        if (activity == null) {
+        val activity = reactContext.currentActivity
+        if (activity == null || activity.isFinishing) {
             promise.resolve(false)
             return
         }
-        pendingNotificationPromise?.resolve(false)
-        pendingNotificationPromise = promise
-        activity.requestPermissions(arrayOf(permission), REQUEST_NOTIFICATION_PERMISSION)
+        PermissionBridge.awaitNotification { granted ->
+            promise.resolve(granted)
+        }
+        activity.requestPermissions(
+            arrayOf(permission),
+            PermissionBridge.REQUEST_NOTIFICATION,
+        )
     }
 
     // ---------- 媒体库扫描 ----------
