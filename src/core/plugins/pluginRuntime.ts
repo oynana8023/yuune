@@ -391,7 +391,7 @@ export function validateManifest(input: unknown): PluginManifest {
 
   if (capabilities.includes('search')) {
     validateHttpSpec(input.search, '搜索能力');
-    const search = input.search as Record<string, unknown>;
+    const search = input.search as unknown as Record<string, unknown>;
     if (typeof search.listPath !== 'string') {
       throw new Error('搜索能力缺少 listPath');
     }
@@ -401,14 +401,14 @@ export function validateManifest(input: unknown): PluginManifest {
 
   if (capabilities.includes('resolve')) {
     validateHttpSpec(input.resolve, '解析能力');
-    const resolve = input.resolve as Record<string, unknown>;
+    const resolve = input.resolve as unknown as Record<string, unknown>;
     validateFieldMap(resolve.map, '解析能力', ['url']);
     manifest.resolve = resolve as unknown as PluginResolveSpec;
   }
 
   if (capabilities.includes('lyrics')) {
     validateHttpSpec(input.lyrics, '歌词能力');
-    const lyrics = input.lyrics as Record<string, unknown>;
+    const lyrics = input.lyrics as unknown as Record<string, unknown>;
     validateFieldMap(lyrics.map, '歌词能力', ['lrc']);
     manifest.lyrics = lyrics as unknown as PluginLyricsSpec;
   }
