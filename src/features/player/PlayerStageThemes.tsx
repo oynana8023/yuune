@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -27,6 +27,7 @@ import { Icon, type IconName } from '../../design/components/Icon';
 import { TransportIcon } from '../../design/components/TransportIcon';
 import { motionEnabled } from '../../design/motion';
 import { useTheme } from '../../design/theme';
+import { getDominantColor } from '../../native/bridge';
 import type { PlayerLayoutProps } from './playerTypes';
 import { Slider } from './Slider';
 
@@ -56,6 +57,33 @@ function VerticalGradient({
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
       {bands.map((color, index) => (
         <View key={index} style={{ flex: 1, backgroundColor: color }} />
+      ))}
+    </View>
+  );
+}
+
+/** 从全透明过渡到主题色的纵向渐变（颜色必须是 hex），用于封面柔化衔接。 */
+function AlphaFade({
+  color,
+  style,
+}: {
+  color: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const steps = 28;
+  return (
+    <View pointerEvents="none" style={style}>
+      {Array.from({ length: steps }).map((_, index) => (
+        <View
+          key={index}
+          style={{
+            flex: 1,
+            backgroundColor: withAlpha(
+              color,
+              Math.pow((index + 1) / steps, 1.65),
+            ),
+          }}
+        />
       ))}
     </View>
   );
@@ -693,25 +721,29 @@ function KineticLyrics({
   for (let index = start; index <= end; index += 1) {
     items.push({ line: lines[index], index });
   }
-  const offsets = [0.28, 0.04, 0.2, 0.1];
+  const offsets = [0.04, 0, 0.09, 0.02];
   return (
-    <View style={styles.lyricColumn}>
+    <View style={[styles.lyricColumn, styles.kinetic3d]}>
       {items.map(({ line, index }, position) => {
         const active = index === safe;
         const distance = Math.abs(index - safe);
-        const base = active ? (compact ? 24 : 28) : compact ? 22 : 26;
-        const fontSize = fitStageFont(line.text, base, maxWidth);
-        const offset = offsets[position % offsets.length] * width * 0.5;
+        const base = active ? (compact ? 23 : 27) : compact ? 21 : 25;
+        const offset = offsets[position % offsets.length] * width;
+        const fontSize = fitStageFont(
+          line.text,
+          base,
+          Math.max(120, maxWidth - offset - 10),
+        );
         return (
           <StageLine
             key={`${index}-${line.time}`}
             text={line.text}
             active={active}
             fontSize={fontSize}
-            lineHeight={Math.round(fontSize * 1.34)}
+            lineHeight={Math.round(fontSize * 1.36)}
             activeColor="#6C1B2F"
             idleColor="#C88D9C"
-            idleOpacity={distance === 1 ? 0.78 : 0.46}
+            idleOpacity={distance === 1 ? 0.8 : 0.48}
             idleWeight={position % 2 === 0 ? '500' : '700'}
             italic={position % 3 === 1}
             activeGlow
@@ -1282,29 +1314,55 @@ function EditorialTheme(props: PlayerLayoutProps) {
   const playing = props.status === 'playing' || props.status === 'buffering';
   const landscape = width > height;
 
-  const accent = colors.accent;
-  const panelBase =
-    relativeLuminance(accent) > 0.56
-      ? mixHex(accent, '#123A63', 0.48)
-      : mixHex(accent, '#0A1730', 0.22);
-  const panelDeep = mixHex(panelBase, '#07101F', 0.34);
+  // 直接读取当前封面主色，保证背景始终由封面颜色推导
+  const [coverColor, setCoverColor] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setCoverColor(null);
+    if (!track.artworkUri) {
+      return () => {
+        active = false;
+      };
+    }
+    getDominantColor(track.artworkUri)
+      .then(color => {
+        if (active && color && /^#[0-9a-fA-F]{6}$/.test(color)) {
+          setCoverColor(color);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [track.artworkUri]);
 
-  const zoom = useRef(new Animated.Value(1)).current;
+  const rawAccent = coverColor ?? colors.accent;
+  const accent = /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '#2F5F9E';
+  const accentLum = relativeLuminance(accent);
+  const panelBase =
+    accentLum > 0.56
+      ? mixHex(accent, '#143A63', 0.52)
+      : accentLum < 0.13
+      ? mixHex(accent, '#426392', 0.42)
+      : mixHex(accent, '#0D213C', 0.24);
+  const panelDeep = mixHex(panelBase, '#07101E', 0.36);
+
+  const zoom = useRef(new Animated.Value(1.06)).current;
   useEffect(() => {
     if (!playing || !motionEnabled(reducedMotion)) {
-      zoom.setValue(1);
+      zoom.setValue(1.06);
       return;
     }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(zoom, {
-          toValue: 1.055,
+          toValue: 1.12,
           duration: 9000,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(zoom, {
-          toValue: 1,
+          toValue: 1.06,
           duration: 9000,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
@@ -1315,7 +1373,7 @@ function EditorialTheme(props: PlayerLayoutProps) {
     return () => loop.stop();
   }, [playing, reducedMotion, zoom]);
 
-  const heroHeight = landscape ? height : Math.min(width * 1.08, height * 0.56);
+  const heroHeight = landscape ? height : Math.min(width * 1.16, height * 0.58);
   const artWidth = landscape
     ? Math.max(200, Math.min(height * 0.84, width * 0.4))
     : width;
@@ -1373,10 +1431,15 @@ function EditorialTheme(props: PlayerLayoutProps) {
             style={[styles.flex, styles.row, styles.editorialLandscapeBody]}
           >
             {!lyricsFocus ? (
-              <View style={[styles.editorialLandscapeArt, { width: artWidth }]}>
+              <View
+                style={[
+                  styles.editorialLandscapeArt,
+                  { width: artWidth, backgroundColor: panelBase },
+                ]}
+              >
                 <Animated.View
                   style={[
-                    StyleSheet.absoluteFill,
+                    styles.absoluteFill,
                     { transform: [{ scale: zoom }] },
                   ]}
                 >
@@ -1384,7 +1447,7 @@ function EditorialTheme(props: PlayerLayoutProps) {
                     <Image
                       source={{ uri: track.artworkUri }}
                       resizeMode="cover"
-                      style={StyleSheet.absoluteFill}
+                      style={styles.fillImage}
                     />
                   ) : (
                     <Cover
@@ -1395,13 +1458,10 @@ function EditorialTheme(props: PlayerLayoutProps) {
                     />
                   )}
                 </Animated.View>
-                <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                  <VerticalGradient
-                    from={withAlpha(panelBase, 0)}
-                    to={panelBase}
-                    style={{ top: '55%' }}
-                  />
-                </View>
+                <AlphaFade
+                  color={panelBase}
+                  style={styles.editorialLandscapeFade}
+                />
                 <View style={styles.editorialMetaRow}>
                   <View style={styles.trackInfo}>
                     <Text numberOfLines={1} style={styles.editorialTitle}>
@@ -1524,35 +1584,31 @@ function EditorialTheme(props: PlayerLayoutProps) {
         </View>
       ) : (
         <View style={styles.flex}>
-          <View style={{ width: artWidth, height: heroHeight }}>
+          <View
+            style={[
+              styles.editorialHero,
+              { height: heroHeight, backgroundColor: panelBase },
+            ]}
+          >
             <Animated.View
-              style={[
-                StyleSheet.absoluteFill,
-                { transform: [{ scale: zoom }] },
-              ]}
+              style={[styles.absoluteFill, { transform: [{ scale: zoom }] }]}
             >
               {track.artworkUri ? (
                 <Image
                   source={{ uri: track.artworkUri }}
                   resizeMode="cover"
-                  style={StyleSheet.absoluteFill}
+                  style={styles.fillImage}
                 />
               ) : (
                 <Cover
                   uri={undefined}
                   title={track.title}
-                  size={artWidth}
+                  size={width}
                   borderRadius={0}
                 />
               )}
             </Animated.View>
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              <VerticalGradient
-                from={withAlpha(panelBase, 0)}
-                to={panelBase}
-                style={{ top: '44%' }}
-              />
-            </View>
+            <AlphaFade color={panelBase} style={styles.editorialHeroFade} />
             <View
               style={[
                 styles.editorialTopBar,
@@ -2053,7 +2109,7 @@ function DiscTheme(props: PlayerLayoutProps) {
 
   const discSize = landscape
     ? Math.max(170, Math.min(height * 0.8, width * 0.34))
-    : Math.min(width * 0.96, 420);
+    : Math.min(width * 0.84, 350);
 
   const actions: {
     key: string;
@@ -2095,7 +2151,9 @@ function DiscTheme(props: PlayerLayoutProps) {
         <KineticLyrics
           lines={lines}
           activeIndex={activeLineIndex}
-          maxWidth={landscape ? width * 0.42 : width * 0.6}
+          maxWidth={
+            landscape ? width * 0.42 : lyricsFocus ? width * 0.82 : width * 0.66
+          }
           compact={compact}
           width={width}
           onPressLine={line => props.onSeek(line.time)}
@@ -2169,7 +2227,20 @@ function DiscTheme(props: PlayerLayoutProps) {
 
   return (
     <View style={styles.flex}>
-      <VerticalGradient from="#FFF9F8" to="#F5DEE6" />
+      {track.artworkUri ? (
+        <Image
+          source={{ uri: track.artworkUri }}
+          resizeMode="cover"
+          blurRadius={56}
+          style={[styles.fillImage, styles.absoluteFill, { opacity: 0.62 }]}
+        />
+      ) : null}
+      <VerticalGradient
+        from="#FFF9F8"
+        to="#F7E4E9"
+        style={{ opacity: track.artworkUri ? 0.74 : 1 }}
+      />
+      <AlphaFade color="#F2D3DC" style={styles.discBottomFade} />
       <GlowOrb
         color="#FFFFFF"
         size={width * 0.9}
@@ -2288,8 +2359,8 @@ function DiscTheme(props: PlayerLayoutProps) {
                   {
                     width: discSize,
                     height: discSize,
-                    top: 14,
-                    left: -discSize * 0.26,
+                    top: props.insetTop + 122,
+                    left: -discSize * 0.67,
                   },
                 ]}
               >
@@ -2327,7 +2398,7 @@ function DiscTheme(props: PlayerLayoutProps) {
               style={[
                 styles.flex,
                 styles.discLyricsWrap,
-                { paddingLeft: lyricsFocus ? 12 : width * 0.34 },
+                { paddingLeft: lyricsFocus ? 12 : width * 0.3 },
               ]}
             >
               {kinetic}
@@ -2360,6 +2431,50 @@ export function PlayerStageLandscapeView(props: PlayerLayoutProps) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center' },
+  absoluteFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  fillImage: {
+    width: '100%',
+    height: '100%',
+  },
+  editorialHero: {
+    width: '100%',
+    overflow: 'hidden',
+  },
+  editorialHeroFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '62%',
+  },
+  editorialLandscapeFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '58%',
+  },
+  discBottomFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '58%',
+  },
+  kinetic3d: {
+    paddingRight: 14,
+    transform: [
+      { perspective: 900 },
+      { rotateZ: '-4deg' },
+      { rotateY: '-6deg' },
+    ],
+  },
   trackInfo: {
     flex: 1,
     marginLeft: 14,
@@ -2871,7 +2986,7 @@ const styles = StyleSheet.create({
   },
   discHero: {
     position: 'absolute',
-    zIndex: 1,
+    zIndex: 0,
   },
   discHeader: {
     flexDirection: 'row',
@@ -2898,7 +3013,8 @@ const styles = StyleSheet.create({
   },
   discLyricsWrap: {
     paddingRight: 20,
-    paddingTop: 56,
+    paddingTop: 70,
+    zIndex: 2,
   },
   discFooter: {
     paddingHorizontal: 22,
