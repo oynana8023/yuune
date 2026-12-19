@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { findActiveLineIndex, formatTime } from '../../core/lyrics';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { nextLayout } from '../../core/player/queue';
-import { usePlayer } from '../../core/player/PlayerProvider';
+import { usePlayer, usePlayerProgress } from '../../core/player/PlayerProvider';
 import { useSettings } from '../../core/settings/SettingsProvider';
 import type { PlayerLayout } from '../../core/types';
 import { BottomSheet } from '../../design/components/BottomSheet';
@@ -52,8 +52,6 @@ export function PlayerScreen() {
     queue,
     currentIndex,
     status,
-    position,
-    duration,
     repeat,
     shuffle,
     sleepTimer,
@@ -69,6 +67,7 @@ export function PlayerScreen() {
     startSleepTimer,
     cancelSleepTimer,
   } = usePlayer();
+  const { position, duration } = usePlayerProgress();
   const { lines, loading: lyricsLoading } = useCurrentLyrics();
 
   const [layout, setLayout] = useState<PlayerLayout>(

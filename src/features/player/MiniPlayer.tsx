@@ -6,7 +6,7 @@ import {
   View,
   type DimensionValue,
 } from 'react-native';
-import { usePlayer } from '../../core/player/PlayerProvider';
+import { usePlayer, usePlayerProgress } from '../../core/player/PlayerProvider';
 import { Cover } from '../../design/components/Cover';
 import { EqualizerBars } from '../../design/components/EqualizerBars';
 import { TransportIcon } from '../../design/components/TransportIcon';
@@ -15,8 +15,8 @@ import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 
 export function MiniPlayer() {
-  const { currentTrack, status, position, duration, togglePlay, next } =
-    usePlayer();
+  const { currentTrack, status, togglePlay, next } = usePlayer();
+  const { position, duration } = usePlayerProgress();
   const { colors, mode } = useTheme();
   const navigation = useNavigation();
 

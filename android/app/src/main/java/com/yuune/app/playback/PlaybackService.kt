@@ -99,6 +99,7 @@ class PlaybackService : MediaSessionService() {
 
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
+    private var lyricChannelReady = false
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -249,6 +250,8 @@ class PlaybackService : MediaSessionService() {
         val exo = player ?: return
         exo.stop()
         exo.clearMediaItems()
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(LYRIC_NOTIFICATION_ID)
         publishState()
     }
 
@@ -350,13 +353,16 @@ class PlaybackService : MediaSessionService() {
             manager.cancel(LYRIC_NOTIFICATION_ID)
             return
         }
-        val channel = NotificationChannel(
-            LYRIC_CHANNEL_ID,
-            "状态栏歌词",
-            NotificationManager.IMPORTANCE_LOW,
-        )
-        channel.setShowBadge(false)
-        manager.createNotificationChannel(channel)
+        if (!lyricChannelReady) {
+            val channel = NotificationChannel(
+                LYRIC_CHANNEL_ID,
+                "状态栏歌词",
+                NotificationManager.IMPORTANCE_LOW,
+            )
+            channel.setShowBadge(false)
+            manager.createNotificationChannel(channel)
+            lyricChannelReady = true
+        }
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP

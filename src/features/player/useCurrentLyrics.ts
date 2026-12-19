@@ -15,7 +15,7 @@ export interface CurrentLyricsState {
 /** 获取当前曲目的歌词（来自插件能力，带内存缓存）。 */
 export function useCurrentLyrics(): CurrentLyricsState {
   const { currentTrack } = usePlayer();
-  const { fetchLyrics } = usePlugins();
+  const { fetchLyrics, cacheRevision } = usePlugins();
   const [lines, setLines] = useState<LyricLine[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -27,7 +27,8 @@ export function useCurrentLyrics(): CurrentLyricsState {
       setLoading(false);
       return;
     }
-    const cached = lyricCache.get(track.id);
+    const cacheKey = `${cacheRevision}:${track.id}`;
+    const cached = lyricCache.get(cacheKey);
     if (cached) {
       setLines(cached);
       setLoading(false);
@@ -38,22 +39,25 @@ export function useCurrentLyrics(): CurrentLyricsState {
     fetchLyrics(track)
       .then(lrc => {
         const parsed = parseLrc(lrc);
-        lyricCache.set(track.id, parsed);
+        if (lyricCache.size > 240) {
+          lyricCache.clear();
+        }
+        lyricCache.set(cacheKey, parsed);
         if (alive) {
           setLines(parsed);
           setLoading(false);
         }
       })
       .catch(() => {
-        lyricCache.set(track.id, []);
         if (alive) {
+          setLines([]);
           setLoading(false);
         }
       });
     return () => {
       alive = false;
     };
-  }, [currentTrack, fetchLyrics]);
+  }, [currentTrack, fetchLyrics, cacheRevision]);
 
   return { lines, loading, hasLyrics: lines.length > 0 };
 }

@@ -1,4 +1,4 @@
-import { parsePluginManifestText } from './pluginRuntime';
+import { parsePluginManifestText, withTimeout } from './pluginRuntime';
 
 export interface PluginSourceResponse {
   ok: boolean;
@@ -227,15 +227,22 @@ async function requestText(
 ): Promise<{ ok: boolean; status: number; text: string }> {
   let response: PluginSourceResponse;
   try {
-    response = await fetchImpl(url, {
-      headers: { Accept: 'application/json, text/plain, */*' },
-    });
-  } catch {
+    response = await withTimeout(
+      fetchImpl(url, {
+        headers: { Accept: 'application/json, text/plain, */*' },
+      }),
+      15000,
+      '网络请求超时，请检查网络或链接是否可访问',
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('超时')) {
+      throw error;
+    }
     throw new Error('网络请求失败，请检查网络或链接是否可访问');
   }
   let text = '';
   try {
-    text = await response.text();
+    text = await withTimeout(response.text());
   } catch {
     text = '';
   }
@@ -247,13 +254,15 @@ async function requestJson(
   fetchImpl: PluginSourceFetch,
 ): Promise<unknown | null> {
   try {
-    const response = await fetchImpl(url, {
-      headers: { Accept: 'application/json' },
-    });
+    const response = await withTimeout(
+      fetchImpl(url, {
+        headers: { Accept: 'application/json' },
+      }),
+    );
     if (!response.ok) {
       return null;
     }
-    const text = await response.text();
+    const text = await withTimeout(response.text());
     return JSON.parse(text) as unknown;
   } catch {
     return null;

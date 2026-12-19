@@ -296,7 +296,7 @@ export function SettingsScreen() {
         >
           <Text style={[styles.note, { color: colors.textMuted }]}>
             歌单、收藏、播放记录和设置全部只保存在本机，不联网上报，不接入统计或广告
-            SDK，不采集任何隐私数据。网络仅用于插件取源。
+            SDK，不采集任何隐私数据。网络仅用于插件取源、在线补齐本地歌曲信息与加载封面。
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -314,7 +314,7 @@ export function SettingsScreen() {
               清空本地数据
             </Text>
             <Text style={[styles.entryHint, { color: colors.textMuted }]}>
-              歌单 · 收藏 · 记录 · 插件 · 设置
+              歌单 · 收藏 · 记录 · 插件 · 设置 · 识别缓存
             </Text>
           </Pressable>
         </View>

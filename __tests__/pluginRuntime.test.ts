@@ -7,6 +7,7 @@ import {
   resolveWithPlugin,
   searchWithPlugin,
   validateManifest,
+  withTimeout,
   type FetchLike,
   type PluginManifest,
 } from '../src/core/plugins/pluginRuntime';
@@ -53,9 +54,9 @@ function createFetch(routes: Record<string, unknown>): FetchLike {
 
 describe('plugin helpers', () => {
   it('interpolates placeholders with fallback to empty string', () => {
-    expect(interpolate('a?q={{keyword}}&id={{missing}}', { keyword: '晴天' })).toBe(
-      'a?q=晴天&id=',
-    );
+    expect(
+      interpolate('a?q={{keyword}}&id={{missing}}', { keyword: '晴天' }),
+    ).toBe('a?q=晴天&id=');
   });
 
   it('reads nested paths including array indexes', () => {
@@ -71,6 +72,13 @@ describe('plugin helpers', () => {
     expect(parseDurationValue(245)).toBe(245000);
     expect(parseDurationValue('4:29')).toBe(269000);
     expect(parseDurationValue('invalid')).toBe(0);
+  });
+
+  it('times out hanging source requests', async () => {
+    await expect(
+      withTimeout(new Promise(() => {}), 10, '请求超时'),
+    ).rejects.toThrow('请求超时');
+    await expect(withTimeout(Promise.resolve('ok'), 500)).resolves.toBe('ok');
   });
 });
 
@@ -98,7 +106,11 @@ describe('manifest validation', () => {
         name: 'N',
         version: '1.0.0',
         capabilities: ['search'],
-        search: { url: 'https://example.test', listPath: 'data', map: { id: 'id' } },
+        search: {
+          url: 'https://example.test',
+          listPath: 'data',
+          map: { id: 'id' },
+        },
       }),
     ).toThrow('title');
   });
@@ -142,7 +154,10 @@ describe('plugin runtime requests', () => {
   it('resolves a playable url and updates cover', async () => {
     const fetchImpl = createFetch({
       '/resolve?id=s1': {
-        data: { url: 'https://cdn.test/s1.mp3', cover: 'https://img.test/new.jpg' },
+        data: {
+          url: 'https://cdn.test/s1.mp3',
+          cover: 'https://img.test/new.jpg',
+        },
       },
     });
     const resolved = await resolveWithPlugin(

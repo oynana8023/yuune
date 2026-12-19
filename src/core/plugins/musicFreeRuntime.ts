@@ -9,7 +9,7 @@ import {
 } from './pluginRuntime';
 
 const ENV_JSON = JSON.stringify({
-  appVersion: '0.9.0',
+  appVersion: '0.11.0',
   os: 'android',
   lang: 'zh-CN',
   userVariables: {},

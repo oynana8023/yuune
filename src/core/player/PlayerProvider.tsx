@@ -46,8 +46,6 @@ interface PlayerContextValue {
   currentIndex: number;
   currentTrack: Track | null;
   status: PlaybackStatus;
-  position: number;
-  duration: number;
   repeat: RepeatMode;
   shuffle: boolean;
   notice: string | null;
@@ -72,7 +70,13 @@ interface PlayerContextValue {
   resetPlayer: () => Promise<void>;
 }
 
+interface PlayerProgressValue {
+  position: number;
+  duration: number;
+}
+
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+const PlayerProgressContext = createContext<PlayerProgressValue | null>(null);
 
 function isDirectUri(uri: string): boolean {
   return /^https?:\/\//i.test(uri) || uri.startsWith('content://');
@@ -142,19 +146,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setNotice(null);
   }, []);
 
-  const showNotice = useCallback(
-    (message: string) => {
-      if (noticeTimerRef.current) {
-        clearTimeout(noticeTimerRef.current);
-      }
-      setNotice(message);
-      noticeTimerRef.current = setTimeout(() => {
-        setNotice(null);
-        noticeTimerRef.current = null;
-      }, 2800);
-    },
-    [],
-  );
+  const showNotice = useCallback((message: string) => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current);
+    }
+    setNotice(message);
+    noticeTimerRef.current = setTimeout(() => {
+      setNotice(null);
+      noticeTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   const persistSession = useCallback(() => {
     lastPositionSaveRef.current = Date.now();
@@ -183,7 +184,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     shuffleRef.current = settings.playback.defaultShuffle;
     setRepeat(settings.playback.defaultRepeat);
     setShuffle(settings.playback.defaultShuffle);
-  }, [settingsLoaded, settings.playback.defaultRepeat, settings.playback.defaultShuffle]);
+  }, [
+    settingsLoaded,
+    settings.playback.defaultRepeat,
+    settings.playback.defaultShuffle,
+  ]);
 
   // 恢复上次未播完的队列（暂停状态，不自动出声）
   useEffect(() => {
@@ -196,12 +201,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         ? session.queue.slice(0, MAX_PERSISTED_QUEUE)
         : [];
       if (storedQueue.length > 0) {
-        const rawIndex =
-          typeof session.index === 'number' ? session.index : 0;
-        const idx = Math.min(
-          Math.max(rawIndex, 0),
-          storedQueue.length - 1,
-        );
+        const rawIndex = typeof session.index === 'number' ? session.index : 0;
+        const idx = Math.min(Math.max(rawIndex, 0), storedQueue.length - 1);
         const storedDuration = storedQueue[idx].duration || 0;
         const rawPosition =
           typeof session.position === 'number' &&
@@ -467,7 +468,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         try {
           playable = await resolveTrack(track);
         } catch (error) {
-          showNotice(error instanceof Error ? error.message : '无法解析播放地址');
+          showNotice(
+            error instanceof Error ? error.message : '无法解析播放地址',
+          );
           return;
         }
       }
@@ -589,6 +592,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // 同步原生播放状态
   useEffect(() => {
     const subscription = subscribePlaybackState(event => {
+      if (event.status === 'error' && statusRef.current !== 'error') {
+        showNotice('播放失败，请检查网络或音源');
+      }
       if (event.status) {
         applyStatus(event.status);
       }
@@ -613,7 +619,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
     });
     return () => subscription.remove();
-  }, [applyPosition, applyStatus]);
+  }, [applyPosition, applyStatus, showNotice]);
 
   // 播放中轮询进度
   useEffect(() => {
@@ -685,14 +691,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [sleepTimer, applyStatus, showNotice]);
 
+  const progress = useMemo<PlayerProgressValue>(
+    () => ({ position, duration }),
+    [position, duration],
+  );
+
   const value = useMemo<PlayerContextValue>(
     () => ({
       queue,
       currentIndex,
       currentTrack,
       status,
-      position,
-      duration,
       repeat,
       shuffle,
       notice,
@@ -721,8 +730,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       currentIndex,
       currentTrack,
       status,
-      position,
-      duration,
       repeat,
       shuffle,
       notice,
@@ -749,7 +756,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>
+    <PlayerContext.Provider value={value}>
+      <PlayerProgressContext.Provider value={progress}>
+        {children}
+      </PlayerProgressContext.Provider>
+    </PlayerContext.Provider>
   );
 }
 
@@ -757,6 +768,15 @@ export function usePlayer(): PlayerContextValue {
   const context = useContext(PlayerContext);
   if (!context) {
     throw new Error('usePlayer 必须在 PlayerProvider 内使用');
+  }
+  return context;
+}
+
+/** 单独订阅播放进度，避免 500ms 进度刷新触发整个页面树重渲染。 */
+export function usePlayerProgress(): PlayerProgressValue {
+  const context = useContext(PlayerProgressContext);
+  if (!context) {
+    throw new Error('usePlayerProgress 必须在 PlayerProvider 内使用');
   }
   return context;
 }

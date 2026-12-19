@@ -4,37 +4,112 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.LruCache
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
-/** 纯本地封面取色：缩略取样 + 量化分桶，挑选出现频率和饱和度综合最高的颜色。 */
+/** 封面取色：支持本地 content:// 与在线 http(s) 封面，缩略取样 + 量化分桶，内存缓存结果。 */
 object ColorExtractor {
+    private const val MAX_REMOTE_BYTES = 6 * 1024 * 1024
+    private const val REMOTE_TIMEOUT_MS = 4000
+    private val cache = LruCache<String, String>(64)
+
     fun extract(context: Context, uriString: String): String? {
-        return try {
-            val uri = Uri.parse(uriString)
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = 4
-            }
-            val stream = try {
-                context.contentResolver.openInputStream(uri)
-            } catch (e: Exception) {
-                null
-            } ?: return null
-            val decoded = stream.use { BitmapFactory.decodeStream(it, null, options) }
-            val bitmap = decoded ?: return null
-            val width = min(bitmap.width, 36).coerceAtLeast(1)
-            val height = min(bitmap.height, 36).coerceAtLeast(1)
-            val scaled = Bitmap.createScaledBitmap(bitmap, width, height, false)
-            if (scaled !== bitmap) {
-                bitmap.recycle()
-            }
-            val pixels = IntArray(width * height)
-            scaled.getPixels(pixels, 0, width, 0, 0, width, height)
-            scaled.recycle()
-            pickColor(pixels)
+        val key = uriString.trim()
+        if (key.isEmpty()) {
+            return null
+        }
+        cache.get(key)?.let { return it }
+        val hex = try {
+            val bitmap = decodeBitmap(context, key) ?: return null
+            analyze(bitmap)
         } catch (e: Exception) {
             null
+        }
+        if (hex != null) {
+            cache.put(key, hex)
+        }
+        return hex
+    }
+
+    private fun decodeBitmap(context: Context, uriString: String): Bitmap? {
+        if (uriString.startsWith("http://", true) || uriString.startsWith("https://", true)) {
+            return decodeRemote(uriString)
+        }
+        val uri = Uri.parse(uriString)
+        val stream = try {
+            context.contentResolver.openInputStream(uri)
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        return stream.use { BitmapFactory.decodeStream(it, null, sampleOptions()) }
+    }
+
+    private fun sampleOptions(): BitmapFactory.Options {
+        return BitmapFactory.Options().apply { inSampleSize = 4 }
+    }
+
+    private fun decodeRemote(urlString: String): Bitmap? {
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = REMOTE_TIMEOUT_MS
+            readTimeout = REMOTE_TIMEOUT_MS
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "image/*")
+        }
+        return try {
+            if (conn.responseCode !in 200..299) {
+                return null
+            }
+            val length = conn.contentLengthLong
+            if (length > MAX_REMOTE_BYTES) {
+                return null
+            }
+            val bytes = conn.inputStream.use { readLimited(it, MAX_REMOTE_BYTES) } ?: return null
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sampleOptions())
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun readLimited(input: InputStream, maxBytes: Int): ByteArray? {
+        val output = ByteArrayOutputStream()
+        val chunk = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(chunk)
+            if (read < 0) {
+                break
+            }
+            total += read
+            if (total > maxBytes) {
+                return null
+            }
+            output.write(chunk, 0, read)
+        }
+        return output.toByteArray()
+    }
+
+    private fun analyze(bitmap: Bitmap): String? {
+        val width = min(bitmap.width, 36).coerceAtLeast(1)
+        val height = min(bitmap.height, 36).coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(bitmap, width, height, false)
+        if (scaled !== bitmap) {
+            bitmap.recycle()
+        }
+        return try {
+            val pixels = IntArray(width * height)
+            scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+            pickColor(pixels)
+        } finally {
+            scaled.recycle()
         }
     }
 

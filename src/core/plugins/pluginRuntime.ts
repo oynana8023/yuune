@@ -86,6 +86,30 @@ export type FetchLike = (
 ) => Promise<FetchResponseLike>;
 
 const defaultFetch: FetchLike = (input, init) => fetch(input, init);
+const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+
+/** 为第三方音源请求加超时，避免网络异常时搜索 / 解析一直挂起。 */
+export function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  message = '请求超时，请检查网络',
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(message));
+    }, timeoutMs);
+    promise.then(
+      value => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      error => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 export const CAPABILITY_LABELS: Record<PluginCapability, string> = {
   search: '搜索',
@@ -217,11 +241,11 @@ async function requestJson(
       headers['Content-Type'] = 'application/json';
     }
   }
-  const response = await fetchImpl(url, init);
+  const response = await withTimeout(fetchImpl(url, init));
   if (!response.ok) {
     throw new Error(`接口请求失败（${response.status}）`);
   }
-  return response.json();
+  return withTimeout(response.json());
 }
 
 export async function searchWithPlugin(

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { usePlayer } from '../../core/player/PlayerProvider';
+import { usePlayer, usePlayerProgress } from '../../core/player/PlayerProvider';
 import { useSettings } from '../../core/settings/SettingsProvider';
 import { findActiveLineIndex } from '../../core/lyrics';
 import { seedAccent } from '../../design/color';
@@ -7,9 +7,22 @@ import { useTheme } from '../../design/theme';
 import { getDominantColor, playerSetLyricLine } from '../../native/bridge';
 import { useCurrentLyrics } from './useCurrentLyrics';
 
+const colorCache = new Map<string, string | null>();
+
+function rememberColor(uri: string, hex: string | null) {
+  colorCache.set(uri, hex);
+  if (colorCache.size > 120) {
+    const oldest = colorCache.keys().next().value;
+    if (oldest) {
+      colorCache.delete(oldest);
+    }
+  }
+}
+
 /** 监听全局播放状态，驱动封面取色主题与状态栏歌词。 */
 export function PlayerEnhancements() {
-  const { currentTrack, status, position } = usePlayer();
+  const { currentTrack, status } = usePlayer();
+  const { position } = usePlayerProgress();
   const { setDynamicAccent, mode, dynamicColorEnabled } = useTheme();
   const { settings } = useSettings();
   const { lines } = useCurrentLyrics();
@@ -27,20 +40,25 @@ export function PlayerEnhancements() {
       return;
     }
     const fallback = seedAccent(track.id, mode);
-    if (track.artworkUri) {
-      getDominantColor(track.artworkUri)
+    const artworkUri = track.artworkUri;
+    if (!artworkUri) {
+      setDynamicAccent(fallback);
+    } else if (colorCache.has(artworkUri)) {
+      setDynamicAccent(colorCache.get(artworkUri) ?? fallback);
+    } else {
+      getDominantColor(artworkUri)
         .then(hex => {
+          rememberColor(artworkUri, hex);
           if (alive) {
             setDynamicAccent(hex ?? fallback);
           }
         })
         .catch(() => {
+          rememberColor(artworkUri, null);
           if (alive) {
             setDynamicAccent(fallback);
           }
         });
-    } else {
-      setDynamicAccent(fallback);
     }
     return () => {
       alive = false;

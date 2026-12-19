@@ -41,6 +41,14 @@ export function MusicScreen() {
     () => currentTrack ?? recentTracks[0] ?? null,
     [currentTrack, recentTracks],
   );
+  const heroContext = useMemo(() => {
+    if (!heroTrack) {
+      return [];
+    }
+    return recentTracks.some(item => item.id === heroTrack.id)
+      ? recentTracks
+      : [heroTrack, ...recentTracks];
+  }, [heroTrack, recentTracks]);
   const isCurrent = Boolean(
     currentTrack && heroTrack && currentTrack.id === heroTrack.id,
   );
@@ -53,10 +61,7 @@ export function MusicScreen() {
       return;
     }
     if (heroTrack) {
-      void playTrack(
-        heroTrack,
-        recentTracks.length > 0 ? recentTracks : [heroTrack],
-      );
+      void playTrack(heroTrack, heroContext);
       navigation.push({ name: 'player' });
     }
   };
@@ -67,10 +72,7 @@ export function MusicScreen() {
       return;
     }
     if (heroTrack) {
-      void playTrack(
-        heroTrack,
-        recentTracks.length > 0 ? recentTracks : [heroTrack],
-      );
+      void playTrack(heroTrack, heroContext);
     }
   };
 

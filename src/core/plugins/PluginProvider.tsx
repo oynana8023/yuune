@@ -67,7 +67,8 @@ interface PluginContextValue {
   searchPlugins: (keyword: string) => Promise<PluginSearchGroup[]>;
   resolveTrack: (track: Track) => Promise<Track>;
   fetchLyrics: (track: Track) => Promise<string>;
-  findBestMatch: (track: Track) => Promise<Track | null>;
+  findBestMatch: (track: Track) => Promise<Track | null | undefined>;
+  cacheRevision: number;
   findSourceCandidates: (track: Track) => Promise<Track[]>;
   getCapabilityPlugins: (capability: PluginCapability) => InstalledPlugin[];
   resetPlugins: () => void;
@@ -81,10 +82,17 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   const pluginsRef = useRef<InstalledPlugin[]>([]);
   const lyricsCacheRef = useRef<Map<string, string>>(new Map());
   const localMatchCacheRef = useRef<Map<string, Track | null>>(new Map());
+  const [cacheRevision, setCacheRevision] = useState(0);
 
   const commitPlugins = useCallback((next: InstalledPlugin[]) => {
     pluginsRef.current = next;
     setPlugins(next);
+  }, []);
+
+  const clearPluginCaches = useCallback(() => {
+    lyricsCacheRef.current.clear();
+    localMatchCacheRef.current.clear();
+    setCacheRevision(revision => revision + 1);
   }, []);
 
   useEffect(() => {
@@ -169,12 +177,11 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         };
         next = [...current, installed];
       }
-      lyricsCacheRef.current.clear();
-      localMatchCacheRef.current.clear();
+      clearPluginCaches();
       commitPlugins(next);
       return installed;
     },
-    [commitPlugins],
+    [commitPlugins, clearPluginCaches],
   );
 
   const installFromUrl = useCallback(
@@ -205,24 +212,22 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
 
   const removePlugin = useCallback(
     (id: string) => {
-      lyricsCacheRef.current.clear();
-      localMatchCacheRef.current.clear();
+      clearPluginCaches();
       commitPlugins(pluginsRef.current.filter(item => item.manifest.id !== id));
     },
-    [commitPlugins],
+    [commitPlugins, clearPluginCaches],
   );
 
   const setPluginEnabled = useCallback(
     (id: string, enabled: boolean) => {
-      lyricsCacheRef.current.clear();
-      localMatchCacheRef.current.clear();
+      clearPluginCaches();
       commitPlugins(
         pluginsRef.current.map(item =>
           item.manifest.id === id ? { ...item, enabled } : item,
         ),
       );
     },
-    [commitPlugins],
+    [commitPlugins, clearPluginCaches],
   );
 
   const searchPlugins = useCallback(
@@ -274,7 +279,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const findBestMatch = useCallback(
-    async (track: Track): Promise<Track | null> => {
+    async (track: Track): Promise<Track | null | undefined> => {
       if (track.source !== 'local') {
         return null;
       }
@@ -283,6 +288,10 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         return cache.get(track.id) ?? null;
       }
       const keywords = buildSearchKeywords(track);
+      if (keywords.length === 0) {
+        cache.set(track.id, null);
+        return null;
+      }
       let sawSuccessfulSearch = false;
       for (const keyword of keywords) {
         const groups = await searchPlugins(keyword);
@@ -302,10 +311,12 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
           return match;
         }
       }
-      if (sawSuccessfulSearch || keywords.length === 0) {
+      if (sawSuccessfulSearch) {
         cache.set(track.id, null);
+        return null;
       }
-      return null;
+      // 所有音源都请求失败时返回 undefined，不写入缓存，留给下次重试
+      return undefined;
     },
     [searchPlugins],
   );
@@ -397,10 +408,9 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetPlugins = useCallback(() => {
-    lyricsCacheRef.current.clear();
-    localMatchCacheRef.current.clear();
+    clearPluginCaches();
     commitPlugins([]);
-  }, [commitPlugins]);
+  }, [commitPlugins, clearPluginCaches]);
 
   const value = useMemo<PluginContextValue>(
     () => ({
@@ -415,6 +425,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       resolveTrack,
       fetchLyrics,
       findBestMatch,
+      cacheRevision,
       findSourceCandidates,
       getCapabilityPlugins,
       resetPlugins,
@@ -431,6 +442,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       resolveTrack,
       fetchLyrics,
       findBestMatch,
+      cacheRevision,
       findSourceCandidates,
       getCapabilityPlugins,
       resetPlugins,

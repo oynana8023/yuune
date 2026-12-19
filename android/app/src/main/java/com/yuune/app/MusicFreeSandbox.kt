@@ -259,10 +259,10 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
         if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
             return httpError("仅支持 http(s) 网络请求")
         }
-        val method = req.optString("method", "GET").uppercase().ifBlank { "GET" }
+        var currentMethod = req.optString("method", "GET").uppercase().ifBlank { "GET" }
         val timeout = req.optInt("timeout", 15000).coerceIn(1000, 30000)
         val headers = req.optJSONObject("headers")
-        val body = if (req.has("body") && !req.isNull("body")) {
+        var currentBody = if (req.has("body") && !req.isNull("body")) {
             req.optString("body", "")
         } else {
             null
@@ -272,7 +272,7 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
         var finalResult: String? = null
         while (finalResult == null) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
+                requestMethod = currentMethod
                 instanceFollowRedirects = false
                 connectTimeout = timeout
                 readTimeout = timeout
@@ -304,9 +304,9 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                 if (!hasAcceptEncoding) {
                     conn.setRequestProperty("Accept-Encoding", "identity")
                 }
-                if (body != null && method != "GET" && method != "HEAD") {
+                if (currentBody != null && currentMethod != "GET" && currentMethod != "HEAD") {
                     conn.doOutput = true
-                    val bytes = body.toByteArray(Charsets.UTF_8)
+                    val bytes = currentBody.toByteArray(Charsets.UTF_8)
                     conn.setFixedLengthStreamingMode(bytes.size)
                     conn.outputStream.use { it.write(bytes) }
                 }
@@ -314,6 +314,13 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                 if (code in 301..308 && redirects < 5) {
                     val location = conn.getHeaderField("Location")
                     if (!location.isNullOrBlank()) {
+                        if (
+                            code == 303 ||
+                            ((code == 301 || code == 302) && currentMethod == "POST")
+                        ) {
+                            currentMethod = "GET"
+                            currentBody = null
+                        }
                         currentUrl = URL(URL(currentUrl), location).toString()
                         redirects += 1
                         continue

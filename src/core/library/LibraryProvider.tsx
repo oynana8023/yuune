@@ -309,6 +309,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     const runId = enrichRunRef.current + 1;
     enrichRunRef.current = runId;
     let cancelled = false;
+    let aborted = false;
     let nextIndex = 0;
     let lyricBudget = MAX_BACKGROUND_LYRICS;
     let enriched = 0;
@@ -316,7 +317,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     setEnrichedCount(0);
 
     const worker = async () => {
-      while (!cancelled) {
+      while (!cancelled && !aborted && enrichRunRef.current === runId) {
         const track = candidates[nextIndex];
         nextIndex += 1;
         if (!track) {
@@ -324,7 +325,15 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         }
         try {
           const candidate = await findBestMatch(track);
-          if (cancelled) {
+          if (cancelled || enrichRunRef.current !== runId) {
+            return;
+          }
+          if (candidate === undefined) {
+            // 所有音源都请求失败，停止本轮且不标记已尝试，避免网络恢复前误判为无匹配
+            aborted = true;
+            return;
+          }
+          if (aborted) {
             return;
           }
           let patch: LocalEnrichment;
@@ -361,7 +370,8 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
           }
           schedulePersistEnrichment();
         } catch {
-          // 网络或插件异常时保留原样，下次启动或换源后再试
+          aborted = true;
+          return;
         }
       }
     };
@@ -512,6 +522,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const resetUserData = useCallback(async () => {
     await clearStoredData();
     enrichRunRef.current += 1;
+    setScanVersion(version => version + 1);
     enrichmentRef.current = {};
     if (enrichTimerRef.current) {
       clearTimeout(enrichTimerRef.current);
