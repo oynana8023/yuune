@@ -5,6 +5,7 @@ import { groupAlbums } from '../../core/library/grouping';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
 import { PageHeader } from '../../design/components/PageHeader';
@@ -20,13 +21,23 @@ interface CollectionScreenProps {
   value?: string;
 }
 
+const KICKERS: Record<CollectionScreenProps['kind'], string> = {
+  favorites: '我的收藏',
+  recent: '最近播放',
+  album: '专辑',
+  artist: '歌手',
+};
+
 export function CollectionScreen({ kind, value }: CollectionScreenProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { tracks, favorites, recentTracks } = useLibrary();
-  const { playTrack, currentTrack } = usePlayer();
+  const { playTrack, currentTrack, status } = usePlayer();
   const { openTrackMenu } = useTrackMenu();
+  const playing = status === 'playing' || status === 'buffering';
+  const shadowStyle =
+    mode === 'dark' ? { shadowOpacity: 0.42 } : { shadowOpacity: 0.1 };
 
   const { title, subtitle, list, emptyTitle, emptyDesc } = useMemo(() => {
     if (kind === 'favorites') {
@@ -84,10 +95,15 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
         { backgroundColor: colors.background, paddingTop: insets.top },
       ]}
     >
+      <AmbientBackdrop intensity={0.65} />
       <PageHeader title={title} subtitle={subtitle} onBack={navigation.pop} />
       {list.length === 0 ? (
         <View style={styles.emptyWrap}>
-          <EmptyState title={emptyTitle} description={emptyDesc} />
+          <EmptyState
+            icon={kind === 'favorites' ? 'heart' : 'music'}
+            title={emptyTitle}
+            description={emptyDesc}
+          />
         </View>
       ) : (
         <FlatList
@@ -97,14 +113,46 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
           contentContainerStyle={styles.content}
           extraData={currentTrack?.id ?? null}
           ListHeaderComponent={
-            <View style={styles.hero}>
-              <Cover
-                uri={coverTrack?.artworkUri}
-                title={title}
-                size={92}
-                borderRadius={kind === 'album' ? radius[8] : radius[16]}
-              />
+            <View
+              style={[
+                styles.heroCard,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  shadowColor: colors.shadow,
+                  ...shadowStyle,
+                },
+              ]}
+            >
+              <View pointerEvents="none" style={styles.heroDecor}>
+                <View
+                  style={[
+                    styles.heroBlob,
+                    { backgroundColor: colors.accentSoft },
+                  ]}
+                />
+              </View>
+              <View
+                style={[
+                  styles.heroCoverWrap,
+                  {
+                    backgroundColor: colors.surface,
+                    shadowColor: colors.shadow,
+                    shadowOpacity: mode === 'dark' ? 0.45 : 0.16,
+                  },
+                ]}
+              >
+                <Cover
+                  uri={coverTrack?.artworkUri}
+                  title={title}
+                  size={104}
+                  borderRadius={kind === 'album' ? radius[20] : radius[28]}
+                />
+              </View>
               <View style={styles.heroInfo}>
+                <Text style={[styles.heroKicker, { color: colors.accent }]}>
+                  {KICKERS[kind]}
+                </Text>
                 <Text
                   numberOfLines={2}
                   style={[styles.heroTitle, { color: colors.text }]}
@@ -132,6 +180,7 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
               track={track}
               index={index}
               active={currentTrack?.id === track.id}
+              playing={playing}
               onPress={() => {
                 void playTrack(track, list);
               }}
@@ -156,18 +205,55 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[20],
     paddingBottom: space[32],
   },
-  hero: {
+  heroCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: space[16],
+    marginTop: space[8],
+    marginBottom: space[12],
+    padding: space[16],
+    borderRadius: radius[28],
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 9 },
+    elevation: 8,
+  },
+  heroDecor: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: radius[28],
+    overflow: 'hidden',
+  },
+  heroBlob: {
+    position: 'absolute',
+    width: 190,
+    height: 190,
+    borderRadius: 95,
+    top: -110,
+    right: -60,
+  },
+  heroCoverWrap: {
+    borderRadius: radius[28],
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
   },
   heroInfo: {
     flex: 1,
     marginLeft: space[16],
   },
-  heroTitle: {
-    fontSize: 20,
+  heroKicker: {
+    fontSize: 10,
     fontWeight: '700',
+    letterSpacing: 1.4,
+    marginBottom: space[4],
+  },
+  heroTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
   heroSub: {
     marginTop: space[4],

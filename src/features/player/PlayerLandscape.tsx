@@ -8,17 +8,20 @@ import {
 } from 'react-native';
 import { formatDurationLabel, formatTime } from '../../core/lyrics';
 import { LAYOUT_LABELS } from '../../core/player/queue';
-import { Cover } from '../../design/components/Cover';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { Icon } from '../../design/components/Icon';
+import { VinylCover } from '../../design/components/VinylCover';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { LyricsView } from './LyricsView';
+import { PlayerActions, type PlayerActionItem } from './PlayerActions';
 import type { PlayerLayoutProps } from './playerTypes';
 import { Slider } from './Slider';
 import { TransportControls } from './TransportControls';
 
 /** 横屏播放页：左右分栏独立布局，与竖屏互不复用布局逻辑。 */
 export function PlayerLandscape(props: PlayerLayoutProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const { width, height } = useWindowDimensions();
   const {
     track,
@@ -34,8 +37,8 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
 
   const playing = props.status === 'playing' || props.status === 'buffering';
   const coverSize = Math.max(
-    100,
-    Math.min(height - 170, (width - 72) / 2, 260),
+    96,
+    Math.min(height - 200, (width - 120) / 2, 240),
   );
   const activeText =
     activeLineIndex >= 0 && lines[activeLineIndex]
@@ -44,6 +47,41 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   const sleepLabel = props.sleepTimer
     ? `定时 ${formatTime(props.sleepRemainingMs)}`
     : '定时';
+  const glassShadow = {
+    shadowColor: colors.shadow,
+    shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
+  };
+
+  const actions: PlayerActionItem[] = [
+    {
+      key: 'lyrics',
+      icon: 'lyrics',
+      label: '歌词舞台',
+      onPress: props.onOpenLyrics,
+    },
+    {
+      key: 'queue',
+      icon: 'queue',
+      label: '队列',
+      onPress: props.onOpenQueue,
+    },
+    {
+      key: 'sleep',
+      icon: 'timer',
+      label: sleepLabel,
+      active: Boolean(props.sleepTimer),
+      onPress: props.onOpenSleep,
+    },
+    {
+      key: 'source',
+      icon: 'swap',
+      label: '换源',
+      onPress: props.onOpenSource,
+    },
+  ];
 
   return (
     <View
@@ -56,30 +94,43 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         },
       ]}
     >
+      <AmbientBackdrop />
       <View style={styles.topBar}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="收起播放页"
           hitSlop={8}
           onPress={props.onClose}
-          style={styles.headerButton}
+          style={({ pressed }) => [
+            styles.headerButton,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              transform: [{ scale: pressed ? 0.92 : 1 }],
+            },
+            glassShadow,
+          ]}
         >
-          <Text style={[styles.chevron, { color: colors.text }]}>⌄</Text>
+          <Icon name="chevronDown" size={18} color={colors.text} />
         </Pressable>
-        <Text
-          numberOfLines={1}
-          style={[styles.headerLabel, { color: colors.textMuted }]}
-        >
-          {track.album || '正在播放'}
-        </Text>
+        <View style={styles.headerCenter}>
+          <Text style={[styles.headerLabel, { color: colors.textMuted }]}>
+            {track.album || '正在播放'}
+          </Text>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`切换播放页布局，当前为${LAYOUT_LABELS[layout]}`}
           hitSlop={8}
           onPress={props.onCycleLayout}
-          style={[
+          style={({ pressed }) => [
             styles.layoutPill,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              opacity: pressed ? 0.8 : 1,
+            },
+            glassShadow,
           ]}
         >
           <Text style={[styles.layoutText, { color: colors.text }]}>
@@ -100,15 +151,28 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
                   onPressLine={line => props.onSeek(line.time)}
                 />
               ) : (
-                <Text
-                  style={[styles.emptyLyrics, { color: colors.textMuted }]}
-                >
-                  {lyricsLoading ? '正在寻找歌词…' : '暂无歌词'}
-                </Text>
+                <View style={styles.emptyLyricsBox}>
+                  <View
+                    style={[
+                      styles.emptyOrb,
+                      { backgroundColor: colors.accentSoft },
+                    ]}
+                  >
+                    <Icon name="lyrics" size={20} color={colors.accent} />
+                  </View>
+                  <Text
+                    style={[styles.emptyLyrics, { color: colors.textMuted }]}
+                  >
+                    {lyricsLoading ? '正在寻找歌词…' : '暂无歌词'}
+                  </Text>
+                </View>
               )}
             </View>
           ) : layout === 'minimal' ? (
             <View style={styles.leftMinimal}>
+              <Text style={[styles.minimalKicker, { color: colors.accent }]}>
+                予音 · 正在播放
+              </Text>
               <Text
                 numberOfLines={2}
                 style={[styles.minimalTitle, { color: colors.text }]}
@@ -132,11 +196,12 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
               </Text>
             </View>
           ) : (
-            <Cover
+            <VinylCover
               uri={track.artworkUri}
               title={track.title}
               size={coverSize}
-              borderRadius={radius[16]}
+              playing={playing}
+              borderRadius={radius[24]}
             />
           )}
           {layout !== 'minimal' ? (
@@ -160,20 +225,21 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
                 accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
                 hitSlop={8}
                 onPress={props.onToggleFavorite}
-                style={styles.favoriteButton}
+                style={({ pressed }) => [
+                  styles.favoriteButton,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    transform: [{ scale: pressed ? 0.88 : 1 }],
+                  },
+                  glassShadow,
+                ]}
               >
-                <Text
-                  style={[
-                    styles.favoriteText,
-                    {
-                      color: props.isFavorite
-                        ? colors.accent
-                        : colors.textMuted,
-                    },
-                  ]}
-                >
-                  {props.isFavorite ? '♥' : '♡'}
-                </Text>
+                <Icon
+                  name="heart"
+                  size={18}
+                  color={props.isFavorite ? colors.accent : colors.textMuted}
+                />
               </Pressable>
             </View>
           ) : null}
@@ -182,9 +248,17 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         <View style={styles.rightCol}>
           {layout !== 'theater' ? (
             <View style={styles.lyricLineBox}>
+              {activeText ? (
+                <View
+                  style={[styles.lyricDot, { backgroundColor: colors.accent }]}
+                />
+              ) : null}
               <Text
                 numberOfLines={2}
-                style={[styles.lyricLine, { color: colors.textMuted }]}
+                style={[
+                  styles.lyricLine,
+                  { color: activeText ? colors.text : colors.textMuted },
+                ]}
               >
                 {activeText ||
                   (lyricsLoading
@@ -221,33 +295,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
             onCycleRepeat={props.onCycleRepeat}
             onToggleShuffle={props.onToggleShuffle}
           />
-          <View style={styles.actionsRow}>
-            {[
-              { label: '歌词舞台', onPress: props.onOpenLyrics },
-              { label: '队列', onPress: props.onOpenQueue },
-              { label: sleepLabel, onPress: props.onOpenSleep },
-              { label: '换源', onPress: props.onOpenSource },
-            ].map(action => (
-              <Pressable
-                key={action.label}
-                accessibilityRole="button"
-                accessibilityLabel={action.label}
-                onPress={action.onPress}
-                style={({ pressed }) => [
-                  styles.actionPill,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                    opacity: pressed ? 0.6 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.actionText, { color: colors.textMuted }]}>
-                  {action.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          <PlayerActions items={actions} compact />
         </View>
       </View>
     </View>
@@ -262,43 +310,43 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: space[8],
+    marginBottom: space[6],
   },
   headerButton: {
-    width: 44,
-    height: 40,
+    width: 38,
+    height: 38,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chevron: {
-    fontSize: 26,
-    lineHeight: 28,
-    fontWeight: '300',
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
+    marginHorizontal: space[8],
   },
   headerLabel: {
-    flex: 1,
     fontSize: 12,
-    textAlign: 'center',
+    fontWeight: '600',
     letterSpacing: 0.5,
-    marginHorizontal: space[8],
   },
   layoutPill: {
     paddingHorizontal: space[12],
-    paddingVertical: space[8],
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 36,
+    minHeight: 34,
     justifyContent: 'center',
+    alignItems: 'center',
   },
   layoutText: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   columns: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space[24],
+    gap: space[16],
   },
   leftCol: {
     flex: 1,
@@ -310,27 +358,47 @@ const styles = StyleSheet.create({
     width: '100%',
     justifyContent: 'center',
   },
+  emptyLyricsBox: {
+    alignItems: 'center',
+    gap: space[12],
+  },
+  emptyOrb: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   leftMinimal: {
     alignItems: 'center',
     paddingHorizontal: space[12],
   },
-  minimalTitle: {
-    fontSize: 26,
+  minimalKicker: {
+    fontSize: 10,
     fontWeight: '700',
+    letterSpacing: 1.6,
+    marginBottom: space[10],
+  },
+  minimalTitle: {
+    fontSize: 28,
+    fontWeight: '800',
     textAlign: 'center',
+    lineHeight: 36,
   },
   minimalArtist: {
     marginTop: space[8],
-    fontSize: 14,
+    fontSize: 13,
+    letterSpacing: 1.2,
   },
   minimalRule: {
-    width: 20,
+    width: 22,
     height: 3,
     borderRadius: radius.full,
-    marginVertical: space[16],
+    marginVertical: space[14],
   },
   minimalLyric: {
     fontSize: 13,
+    lineHeight: 20,
     textAlign: 'center',
   },
   emptyLyrics: {
@@ -341,67 +409,60 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'stretch',
-    marginTop: space[12],
+    marginTop: space[6],
+    paddingHorizontal: space[8],
   },
   trackInfoCol: {
     flex: 1,
     marginRight: space[8],
   },
   title: {
-    fontSize: 17,
-    fontWeight: '600',
+    fontSize: 18,
+    fontWeight: '800',
   },
   artist: {
     marginTop: 2,
     fontSize: 12,
   },
   favoriteButton: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  favoriteText: {
-    fontSize: 22,
   },
   rightCol: {
     flex: 1.15,
   },
   lyricLineBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[8],
     minHeight: 44,
-    justifyContent: 'center',
-    marginBottom: space[4],
+    marginBottom: space[2],
+    paddingHorizontal: space[4],
+  },
+  lyricDot: {
+    width: 5,
+    height: 5,
+    borderRadius: radius.full,
   },
   lyricLine: {
+    flex: 1,
     fontSize: 14,
+    fontWeight: '600',
     lineHeight: 21,
   },
   timeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: -space[4],
-    marginBottom: space[8],
+    marginBottom: space[4],
   },
   timeText: {
     fontSize: 11,
+    fontWeight: '500',
     fontVariant: ['tabular-nums'],
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: space[8],
-    marginTop: space[12],
-  },
-  actionPill: {
-    paddingHorizontal: space[12],
-    paddingVertical: space[8],
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 36,
-    justifyContent: 'center',
-  },
-  actionText: {
-    fontSize: 12,
   },
 });

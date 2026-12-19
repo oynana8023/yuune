@@ -27,7 +27,7 @@ export function BottomSheet({
   scrollable = true,
   children,
 }: BottomSheetProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
 
   return (
@@ -50,10 +50,14 @@ export function BottomSheet({
               backgroundColor: colors.surface,
               paddingBottom: insets.bottom + space[16],
               borderColor: colors.border,
+              shadowColor: colors.shadow,
+              shadowOpacity: mode === 'dark' ? 0.5 : 0.16,
             },
           ]}
         >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
+          <View
+            style={[styles.handle, { backgroundColor: colors.borderStrong }]}
+          />
           {title ? (
             <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
           ) : null}
@@ -82,21 +86,24 @@ const styles = StyleSheet.create({
   panel: {
     paddingHorizontal: space[20],
     paddingTop: space[12],
-    borderTopLeftRadius: radius[24],
-    borderTopRightRadius: radius[24],
+    borderTopLeftRadius: radius[32],
+    borderTopRightRadius: radius[32],
     borderWidth: StyleSheet.hairlineWidth,
     maxHeight: '82%',
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: -8 },
+    elevation: 18,
   },
   handle: {
     alignSelf: 'center',
-    width: 36,
+    width: 40,
     height: 4,
     borderRadius: radius.full,
-    marginBottom: space[12],
+    marginBottom: space[16],
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 18,
+    fontWeight: '700',
     marginBottom: space[12],
   },
   body: {

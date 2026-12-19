@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Animated,
   FlatList,
@@ -19,6 +25,7 @@ import type { PlayerLayout } from '../../core/types';
 import { BottomSheet } from '../../design/components/BottomSheet';
 import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
+import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -264,7 +271,14 @@ export function PlayerScreen() {
           extraData={currentIndex}
           initialNumToRender={12}
           renderItem={({ item: track, index }) => (
-            <View style={styles.queueRow}>
+            <View
+              style={[
+                styles.queueRow,
+                index === currentIndex
+                  ? { backgroundColor: colors.accentSoft }
+                  : null,
+              ]}
+            >
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`播放 ${track.title}`}
@@ -274,14 +288,14 @@ export function PlayerScreen() {
                 }}
                 style={({ pressed }) => [
                   styles.queueMain,
-                  { opacity: pressed ? 0.65 : 1 },
+                  { opacity: pressed ? 0.7 : 1 },
                 ]}
               >
                 <Cover
                   uri={track.artworkUri}
                   title={track.title}
-                  size={40}
-                  borderRadius={radius[8]}
+                  size={44}
+                  borderRadius={radius[12]}
                 />
                 <View style={styles.queueInfo}>
                   <Text
@@ -291,6 +305,7 @@ export function PlayerScreen() {
                       {
                         color:
                           index === currentIndex ? colors.accent : colors.text,
+                        fontWeight: index === currentIndex ? '700' : '600',
                       },
                     ]}
                   >
@@ -313,11 +328,7 @@ export function PlayerScreen() {
                 }}
                 style={styles.queueRemove}
               >
-                <Text
-                  style={[styles.queueRemoveText, { color: colors.textMuted }]}
-                >
-                  ×
-                </Text>
+                <Icon name="close" size={16} color={colors.textMuted} />
               </Pressable>
             </View>
           )}
@@ -351,6 +362,7 @@ export function PlayerScreen() {
               },
             ]}
           >
+            <Icon name="timer" size={18} color={colors.accent} />
             <Text style={[styles.sleepLabel, { color: colors.text }]}>
               {minutes} 分钟后暂停
             </Text>
@@ -372,6 +384,7 @@ export function PlayerScreen() {
               },
             ]}
           >
+            <Icon name="close" size={16} color={colors.danger} />
             <Text style={[styles.sleepLabel, { color: colors.danger }]}>
               关闭定时
             </Text>
@@ -397,7 +410,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: space[8],
-    minHeight: 56,
+    paddingHorizontal: space[8],
+    marginHorizontal: -space[8],
+    borderRadius: radius[18],
+    minHeight: 60,
   },
   queueMain: {
     flex: 1,
@@ -431,13 +447,16 @@ const styles = StyleSheet.create({
     marginBottom: space[8],
   },
   sleepRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[12],
     paddingVertical: space[16],
     borderTopWidth: StyleSheet.hairlineWidth,
     minHeight: 52,
-    justifyContent: 'center',
   },
   sleepLabel: {
     fontSize: 15,
+    fontWeight: '500',
   },
   sleepNote: {
     marginTop: space[12],

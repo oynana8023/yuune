@@ -1,7 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { space } from '../tokens';
+import { radius, space } from '../tokens';
 import { useTheme } from '../theme';
+import { Icon } from './Icon';
 
 interface PageHeaderProps {
   title: string;
@@ -10,8 +11,13 @@ interface PageHeaderProps {
   right?: React.ReactNode;
 }
 
-export function PageHeader({ title, subtitle, onBack, right }: PageHeaderProps) {
-  const { colors } = useTheme();
+export function PageHeader({
+  title,
+  subtitle,
+  onBack,
+  right,
+}: PageHeaderProps) {
+  const { colors, mode } = useTheme();
   return (
     <View style={styles.root}>
       <Pressable
@@ -19,15 +25,24 @@ export function PageHeader({ title, subtitle, onBack, right }: PageHeaderProps) 
         accessibilityLabel="返回"
         hitSlop={8}
         onPress={onBack}
-        style={styles.back}
+        style={({ pressed }) => [
+          styles.back,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            shadowColor: colors.shadow,
+            shadowOpacity: mode === 'dark' ? 0.35 : 0.08,
+            shadowRadius: 8,
+            shadowOffset: { width: 0, height: 4 },
+            elevation: 3,
+            transform: [{ scale: pressed ? 0.92 : 1 }],
+          },
+        ]}
       >
-        <Text style={[styles.backText, { color: colors.text }]}>‹</Text>
+        <Icon name="back" size={20} color={colors.text} />
       </Pressable>
       <View style={styles.titleCol}>
-        <Text
-          numberOfLines={1}
-          style={[styles.title, { color: colors.text }]}
-        >
+        <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
           {title}
         </Text>
         {subtitle ? (
@@ -50,33 +65,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space[16],
     paddingVertical: space[8],
-    minHeight: 52,
+    minHeight: 60,
   },
   back: {
-    width: 40,
-    height: 44,
-    alignItems: 'flex-start',
+    width: 42,
+    height: 42,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
     justifyContent: 'center',
-  },
-  backText: {
-    fontSize: 32,
-    lineHeight: 34,
-    fontWeight: '300',
   },
   titleCol: {
     flex: 1,
-    marginLeft: space[4],
+    marginLeft: space[12],
   },
   title: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
   subtitle: {
-    marginTop: 2,
+    marginTop: 1,
     fontSize: 12,
   },
   right: {
-    minWidth: 40,
+    minWidth: 42,
     alignItems: 'flex-end',
   },
 });

@@ -5,6 +5,8 @@ import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import { useSettings } from '../../core/settings/SettingsProvider';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { Icon, type IconName } from '../../design/components/Icon';
 import { Toast } from '../../design/components/Toast';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -23,14 +25,14 @@ import { SettingsScreen } from '../settings/SettingsScreen';
 import { TrackMenuProvider } from '../track/TrackMenuProvider';
 import { useNavigation, type Route, type TabName } from './NavigationProvider';
 
-const TABS: { key: TabName; label: string }[] = [
-  { key: 'music', label: '音乐' },
-  { key: 'search', label: '搜索' },
-  { key: 'me', label: '我的' },
+const TABS: { key: TabName; label: string; icon: IconName }[] = [
+  { key: 'music', label: '音乐', icon: 'music' },
+  { key: 'search', label: '搜索', icon: 'search' },
+  { key: 'me', label: '我的', icon: 'user' },
 ];
 
 export function RootNavigator() {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { loaded: settingsLoaded } = useSettings();
@@ -52,13 +54,23 @@ export function RootNavigator() {
           },
         ]}
       >
+        <AmbientBackdrop />
+        <View
+          style={[
+            styles.splashLogo,
+            {
+              backgroundColor: colors.accentSoft,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <Icon name="music" size={30} color={colors.accent} />
+        </View>
         <Text style={[styles.splashName, { color: colors.text }]}>予音</Text>
-        <Text style={[styles.splashLatin, { color: colors.textMuted }]}>
+        <Text style={[styles.splashLatin, { color: colors.accent }]}>
           YUUNE
         </Text>
-        <View
-          style={[styles.splashRule, { backgroundColor: colors.accent }]}
-        />
+        <View style={[styles.splashRule, { backgroundColor: colors.accent }]} />
         <Text style={[styles.splashSlogan, { color: colors.text }]}>
           你喜欢音乐，我喜欢你~
         </Text>
@@ -113,58 +125,69 @@ export function RootNavigator() {
             <MiniPlayer />
             <View
               style={[
-                styles.tabBar,
+                styles.tabBarWrap,
                 {
-                  backgroundColor: colors.background,
-                  borderTopColor: colors.border,
-                  paddingBottom: insets.bottom > 0 ? insets.bottom : space[8],
+                  paddingBottom: insets.bottom > 0 ? insets.bottom : space[12],
                 },
               ]}
             >
-              {TABS.map(item => {
-                const active = tab === item.key;
-                return (
-                  <Pressable
-                    key={item.key}
-                    accessibilityRole="button"
-                    accessibilityLabel={item.label}
-                    accessibilityState={{ selected: active }}
-                    onPress={() => navigation.setTab(item.key)}
-                    style={styles.tabItem}
-                  >
-                    <View
-                      style={[
-                        styles.tabDot,
+              <View
+                style={[
+                  styles.tabBar,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    shadowColor: colors.shadow,
+                    shadowOpacity: mode === 'dark' ? 0.5 : 0.14,
+                  },
+                ]}
+              >
+                {TABS.map(item => {
+                  const active = tab === item.key;
+                  return (
+                    <Pressable
+                      key={item.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.label}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => navigation.setTab(item.key)}
+                      style={({ pressed }) => [
+                        styles.tabItem,
                         {
                           backgroundColor: active
-                            ? colors.accent
+                            ? colors.accentSoft
                             : 'transparent',
-                        },
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        styles.tabLabel,
-                        {
-                          color: active ? colors.text : colors.textMuted,
-                          fontWeight: active ? '600' : '400',
+                          transform: [{ scale: pressed ? 0.95 : 1 }],
                         },
                       ]}
                     >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+                      <Icon
+                        name={item.icon}
+                        size={20}
+                        color={active ? colors.accent : colors.textMuted}
+                      />
+                      <Text
+                        style={[
+                          styles.tabLabel,
+                          {
+                            color: active ? colors.accent : colors.textMuted,
+                            fontWeight: active ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
           </View>
         )}
         <Toast
           message={notice}
           onDismiss={dismissNotice}
-          bottomOffset={
-            current ? (current.name === 'player' ? 48 : 32) : 128
-          }
+          bottomOffset={current ? (current.name === 'player' ? 48 : 32) : 140}
         />
       </TrackMenuProvider>
     </View>
@@ -180,19 +203,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  splashLogo: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space[24],
+  },
   splashName: {
-    fontSize: 40,
-    fontWeight: '600',
+    fontSize: 38,
+    fontWeight: '800',
     letterSpacing: 8,
   },
   splashLatin: {
     marginTop: space[4],
-    fontSize: 12,
-    fontWeight: '500',
-    letterSpacing: 6,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 8,
   },
   splashRule: {
-    width: 24,
+    width: 28,
     height: 3,
     marginVertical: space[20],
     borderRadius: radius.full,
@@ -201,25 +233,30 @@ const styles = StyleSheet.create({
     fontSize: 15,
     letterSpacing: 1,
   },
+  tabBarWrap: {
+    paddingHorizontal: space[20],
+    paddingTop: space[8],
+  },
   tabBar: {
     flexDirection: 'row',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: space[8],
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: space[6],
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 12,
   },
   tabItem: {
     flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 44,
-  },
-  tabDot: {
-    width: 4,
-    height: 4,
+    gap: space[6],
+    minHeight: 46,
     borderRadius: radius.full,
-    marginBottom: space[4],
   },
   tabLabel: {
     fontSize: 12,
-    letterSpacing: 1,
+    letterSpacing: 0.6,
   },
 });

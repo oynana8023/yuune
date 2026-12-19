@@ -1,17 +1,13 @@
 import React, { useState } from 'react';
-import {
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { ActionSheet } from '../../design/components/ActionSheet';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
+import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
 import { PromptModal } from '../../design/components/PromptModal';
@@ -26,14 +22,17 @@ interface PlaylistScreenProps {
 }
 
 export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { playlists, renamePlaylist, deletePlaylist } = useLibrary();
-  const { playTrack, currentTrack } = usePlayer();
+  const { playTrack, currentTrack, status } = usePlayer();
   const { openTrackMenu } = useTrackMenu();
   const [menuVisible, setMenuVisible] = useState(false);
   const [renameVisible, setRenameVisible] = useState(false);
+  const playing = status === 'playing' || status === 'buffering';
+  const shadowStyle =
+    mode === 'dark' ? { shadowOpacity: 0.42 } : { shadowOpacity: 0.1 };
 
   const playlist = playlists.find(item => item.id === playlistId);
 
@@ -48,6 +47,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
         <PageHeader title="歌单" onBack={navigation.pop} />
         <View style={styles.emptyWrap}>
           <EmptyState
+            icon="disc"
             title="歌单不存在"
             description="它可能已经被删除"
             actionLabel="返回"
@@ -68,6 +68,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
         { backgroundColor: colors.background, paddingTop: insets.top },
       ]}
     >
+      <AmbientBackdrop intensity={0.65} />
       <PageHeader
         title={playlist.name}
         subtitle={`${list.length} 首歌曲`}
@@ -78,8 +79,18 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
             accessibilityLabel="歌单操作"
             hitSlop={8}
             onPress={() => setMenuVisible(true)}
+            style={({ pressed }) => [
+              styles.moreButton,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                shadowColor: colors.shadow,
+                ...shadowStyle,
+                transform: [{ scale: pressed ? 0.9 : 1 }],
+              },
+            ]}
           >
-            <Text style={[styles.moreButton, { color: colors.text }]}>⋯</Text>
+            <Icon name="more" size={18} color={colors.text} />
           </Pressable>
         }
       />
@@ -87,6 +98,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
       {list.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
+            icon="disc"
             title="歌单还是空的"
             description="在任意曲目的菜单里选择「添加到歌单」，把喜欢的歌放进来"
           />
@@ -99,14 +111,46 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
           contentContainerStyle={styles.content}
           extraData={currentTrack?.id ?? null}
           ListHeaderComponent={
-            <View style={styles.hero}>
-              <Cover
-                uri={coverTrack?.artworkUri}
-                title={playlist.name}
-                size={92}
-                borderRadius={radius[8]}
-              />
+            <View
+              style={[
+                styles.heroCard,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  shadowColor: colors.shadow,
+                  ...shadowStyle,
+                },
+              ]}
+            >
+              <View pointerEvents="none" style={styles.heroDecor}>
+                <View
+                  style={[
+                    styles.heroBlob,
+                    { backgroundColor: colors.accentSoft },
+                  ]}
+                />
+              </View>
+              <View
+                style={[
+                  styles.heroCoverWrap,
+                  {
+                    backgroundColor: colors.surface,
+                    shadowColor: colors.shadow,
+                    shadowOpacity: mode === 'dark' ? 0.45 : 0.16,
+                  },
+                ]}
+              >
+                <Cover
+                  uri={coverTrack?.artworkUri}
+                  title={playlist.name}
+                  size={104}
+                  borderRadius={radius[28]}
+                />
+              </View>
               <View style={styles.heroInfo}>
+                <Text style={[styles.heroKicker, { color: colors.accent }]}>
+                  歌单
+                </Text>
                 <Text
                   numberOfLines={2}
                   style={[styles.heroTitle, { color: colors.text }]}
@@ -136,12 +180,11 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
               track={track}
               index={index}
               active={currentTrack?.id === track.id}
+              playing={playing}
               onPress={() => {
                 void playTrack(track, list);
               }}
-              onMore={() =>
-                openTrackMenu(track, { playlistId: playlist.id })
-              }
+              onMore={() => openTrackMenu(track, { playlistId: playlist.id })}
             />
           )}
         />
@@ -190,26 +233,69 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   moreButton: {
-    fontSize: 22,
-    lineHeight: 24,
-    paddingHorizontal: space[4],
+    width: 38,
+    height: 38,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
   content: {
     paddingHorizontal: space[20],
     paddingBottom: space[32],
   },
-  hero: {
+  heroCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: space[16],
+    marginTop: space[8],
+    marginBottom: space[12],
+    padding: space[16],
+    borderRadius: radius[28],
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 9 },
+    elevation: 8,
+  },
+  heroDecor: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: radius[28],
+    overflow: 'hidden',
+  },
+  heroBlob: {
+    position: 'absolute',
+    width: 190,
+    height: 190,
+    borderRadius: 95,
+    top: -110,
+    right: -60,
+  },
+  heroCoverWrap: {
+    borderRadius: radius[28],
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
   },
   heroInfo: {
     flex: 1,
     marginLeft: space[16],
   },
-  heroTitle: {
-    fontSize: 20,
+  heroKicker: {
+    fontSize: 10,
     fontWeight: '700',
+    letterSpacing: 1.4,
+    marginBottom: space[4],
+  },
+  heroTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
   heroSub: {
     marginTop: space[4],

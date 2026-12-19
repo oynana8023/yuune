@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { radius, space } from '../tokens';
 import { useTheme } from '../theme';
+import { Icon } from './Icon';
 
 interface ToastProps {
   message: string | null;
@@ -23,8 +24,15 @@ export function Toast({ message, onDismiss, bottomOffset = 120 }: ToastProps) {
         accessibilityRole="alert"
         accessibilityLabel={message}
         onPress={onDismiss}
-        style={[styles.pill, { backgroundColor: colors.text }]}
+        style={[
+          styles.pill,
+          {
+            backgroundColor: colors.text,
+            shadowColor: colors.shadow,
+          },
+        ]}
       >
+        <Icon name="check" size={14} color={colors.background} />
         <Text style={[styles.text, { color: colors.background }]}>
           {message}
         </Text>
@@ -44,11 +52,19 @@ const styles = StyleSheet.create({
   pill: {
     maxWidth: 360,
     borderRadius: radius.full,
-    paddingVertical: space[8],
+    paddingVertical: space[12],
     paddingHorizontal: space[16],
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[8],
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
   },
   text: {
     fontSize: 13,
+    fontWeight: '500',
     textAlign: 'center',
   },
 });

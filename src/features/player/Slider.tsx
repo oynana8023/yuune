@@ -5,6 +5,7 @@ import {
   View,
   type DimensionValue,
 } from 'react-native';
+import { useTheme } from '../../design/theme';
 
 interface SliderProps {
   value: number;
@@ -14,9 +15,16 @@ interface SliderProps {
   onSlideEnd: (value: number) => void;
 }
 
-const THUMB_SIZE = 12;
+const THUMB_SIZE = 14;
 
-export function Slider({ value, max, color, trackColor, onSlideEnd }: SliderProps) {
+export function Slider({
+  value,
+  max,
+  color,
+  trackColor,
+  onSlideEnd,
+}: SliderProps) {
+  const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [dragValue, setDragValue] = useState(0);
@@ -68,6 +76,7 @@ export function Slider({ value, max, color, trackColor, onSlideEnd }: SliderProp
   const fillWidth = `${ratio * 100}%` as DimensionValue;
   const clampedShown = Math.min(Math.max(shown, 0), safeMax);
   const step = 5000;
+  const thumbScale = dragging ? 1.2 : 1;
 
   return (
     <View
@@ -104,19 +113,43 @@ export function Slider({ value, max, color, trackColor, onSlideEnd }: SliderProp
       />
       <View
         pointerEvents="none"
-        style={[styles.fill, { backgroundColor: color, width: fillWidth }]}
+        style={[
+          styles.fill,
+          {
+            backgroundColor: color,
+            width: fillWidth,
+            opacity: dragging ? 1 : 0.9,
+          },
+        ]}
       />
       {width > 0 ? (
         <View
           pointerEvents="none"
           style={[
-            styles.thumb,
+            styles.thumbWrap,
             {
-              backgroundColor: color,
               left: ratio * (width - THUMB_SIZE),
+              transform: [{ scale: thumbScale }],
             },
           ]}
-        />
+        >
+          <View
+            style={[
+              styles.thumbHalo,
+              { backgroundColor: color, opacity: dragging ? 0.35 : 0 },
+            ]}
+          />
+          <View
+            style={[
+              styles.thumb,
+              {
+                backgroundColor: color,
+                borderColor: colors.surface,
+                shadowColor: colors.shadow,
+              },
+            ]}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -124,24 +157,42 @@ export function Slider({ value, max, color, trackColor, onSlideEnd }: SliderProp
 
 const styles = StyleSheet.create({
   wrap: {
-    height: 32,
+    height: 36,
     justifyContent: 'center',
   },
   track: {
-    height: 4,
-    borderRadius: 2,
+    height: 5,
+    borderRadius: 5,
     width: '100%',
+    opacity: 0.8,
   },
   fill: {
     position: 'absolute',
     left: 0,
-    height: 4,
-    borderRadius: 2,
+    height: 5,
+    borderRadius: 5,
   },
-  thumb: {
+  thumbWrap: {
     position: 'absolute',
     width: THUMB_SIZE,
     height: THUMB_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbHalo: {
+    position: 'absolute',
+    width: THUMB_SIZE * 2.1,
+    height: THUMB_SIZE * 2.1,
+    borderRadius: THUMB_SIZE,
+  },
+  thumb: {
+    width: THUMB_SIZE,
+    height: THUMB_SIZE,
     borderRadius: THUMB_SIZE / 2,
+    borderWidth: 2,
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
 });

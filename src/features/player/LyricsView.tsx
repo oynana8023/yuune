@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LyricLine } from '../../core/types';
-import { space } from '../../design/tokens';
+import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 
 interface LyricsViewProps {
@@ -11,7 +11,7 @@ interface LyricsViewProps {
   onPressLine?: (line: LyricLine) => void;
 }
 
-/** 以当前位置为中心展示歌词窗口，当前行高亮放大，其余行渐隐。 */
+/** 以当前位置为中心展示歌词窗口，当前行放大加粗并用主色标记，其余行渐隐。 */
 export function LyricsView({
   lines,
   activeIndex,
@@ -34,9 +34,9 @@ export function LyricsView({
   }
 
   const activeFontSize =
-    variant === 'stage' ? 26 : variant === 'landscape' ? 20 : 19;
+    variant === 'stage' ? 30 : variant === 'landscape' ? 21 : 20;
   const idleFontSize =
-    variant === 'stage' ? 16 : variant === 'landscape' ? 14 : 14;
+    variant === 'stage' ? 17 : variant === 'landscape' ? 14 : 14;
 
   return (
     <View
@@ -49,39 +49,41 @@ export function LyricsView({
       {visible.map(({ line, index }) => {
         const isActive = index === safeIndex;
         const distance = Math.abs(index - safeIndex);
-        const content = (
-          <Text
-            numberOfLines={2}
+        const fontSize = isActive ? activeFontSize : idleFontSize;
+        return (
+          <Pressable
+            key={`${index}-${line.time}`}
+            accessibilityRole={onPressLine ? 'button' : undefined}
+            accessibilityLabel={line.text}
+            disabled={!onPressLine}
+            onPress={() => onPressLine?.(line)}
             style={[
-              styles.line,
-              {
-                fontSize: isActive ? activeFontSize : idleFontSize,
-                fontWeight: isActive ? '700' : '400',
-                color: isActive ? colors.text : colors.textMuted,
-                opacity: isActive ? 1 : distance === 1 ? 0.7 : 0.38,
-              },
+              styles.lineWrap,
+              variant === 'stage' ? styles.stageLineWrap : null,
+              isActive ? styles.activeWrap : null,
             ]}
           >
-            {line.text}
-          </Text>
-        );
-        if (onPressLine) {
-          return (
-            <Pressable
-              key={`${index}-${line.time}`}
-              accessibilityRole="button"
-              accessibilityLabel={line.text}
-              onPress={() => onPressLine(line)}
-              style={styles.lineWrap}
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.line,
+                {
+                  fontSize,
+                  lineHeight: isActive ? fontSize * 1.36 : fontSize * 1.55,
+                  fontWeight: isActive ? '800' : '500',
+                  color: isActive ? colors.text : colors.textMuted,
+                  opacity: isActive ? 1 : distance === 1 ? 0.62 : 0.32,
+                },
+              ]}
             >
-              {content}
-            </Pressable>
-          );
-        }
-        return (
-          <View key={`${index}-${line.time}`} style={styles.lineWrap}>
-            {content}
-          </View>
+              {line.text}
+            </Text>
+            {isActive ? (
+              <View
+                style={[styles.activeBar, { backgroundColor: colors.accent }]}
+              />
+            ) : null}
+          </Pressable>
         );
       })}
     </View>
@@ -103,9 +105,22 @@ const styles = StyleSheet.create({
   lineWrap: {
     paddingVertical: space[8],
     alignItems: 'center',
+    alignSelf: 'stretch',
+  },
+  stageLineWrap: {
+    paddingVertical: space[12],
+  },
+  activeWrap: {
+    paddingVertical: space[10],
   },
   line: {
     textAlign: 'center',
-    lineHeight: 30,
+    letterSpacing: 0.3,
+  },
+  activeBar: {
+    width: 22,
+    height: 3,
+    borderRadius: radius.full,
+    marginTop: space[10],
   },
 });

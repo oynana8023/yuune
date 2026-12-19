@@ -17,6 +17,7 @@ import {
 } from '../../core/settings/SettingsProvider';
 import type { PlayerLayout, RepeatMode } from '../../core/types';
 import { ActionSheet } from '../../design/components/ActionSheet';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { PageHeader } from '../../design/components/PageHeader';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -115,6 +116,7 @@ export function SettingsScreen() {
         { backgroundColor: colors.background, paddingTop: insets.top },
       ]}
     >
+      <AmbientBackdrop intensity={0.55} />
       <PageHeader title="设置" onBack={navigation.pop} />
       <ScrollView
         contentContainerStyle={styles.content}
@@ -278,7 +280,8 @@ export function SettingsScreen() {
             </Text>
           </Pressable>
           <Text style={[styles.note, { color: colors.textMuted }]}>
-            予音本体不内置任何音源。插件通过声明式请求模板取源，只负责搜索与解析，不破解 VIP、不提供下载。
+            予音本体不内置任何音源。插件通过声明式请求模板取源，只负责搜索与解析，不破解
+            VIP、不提供下载。
           </Text>
         </View>
 
@@ -292,7 +295,8 @@ export function SettingsScreen() {
           ]}
         >
           <Text style={[styles.note, { color: colors.textMuted }]}>
-            歌单、收藏、播放记录和设置全部只保存在本机，不联网上报，不接入统计或广告 SDK，不采集任何隐私数据。网络仅用于插件取源。
+            歌单、收藏、播放记录和设置全部只保存在本机，不联网上报，不接入统计或广告
+            SDK，不采集任何隐私数据。网络仅用于插件取源。
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -351,20 +355,26 @@ const styles = StyleSheet.create({
   },
   groupTitle: {
     fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 1,
-    marginTop: space[20],
-    marginBottom: space[8],
-    marginLeft: space[4],
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    marginTop: space[24],
+    marginBottom: space[10],
+    marginLeft: space[6],
   },
   card: {
-    borderRadius: radius[16],
+    borderRadius: radius[24],
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space[16],
-    paddingVertical: space[12],
+    paddingHorizontal: space[18],
+    paddingVertical: space[14],
+    shadowColor: '#000000',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
   rowLabel: {
     fontSize: 15,
+    fontWeight: '600',
   },
   rowDesc: {
     marginTop: 4,
@@ -381,20 +391,20 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   pill: {
-    paddingHorizontal: space[12],
+    paddingHorizontal: space[14],
     paddingVertical: space[8],
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
   },
   pillText: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: space[12],
+    paddingVertical: space[14],
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'transparent',
     gap: space[12],

@@ -21,7 +21,10 @@ export interface ThemeValue {
 
 const ThemeContext = createContext<ThemeValue | null>(null);
 
-function buildColors(mode: ThemeMode, dynamicAccent: string | null): ThemeColors {
+function buildColors(
+  mode: ThemeMode,
+  dynamicAccent: string | null,
+): ThemeColors {
   const base = palette[mode];
   if (!dynamicAccent) {
     return { ...base };
@@ -31,6 +34,7 @@ function buildColors(mode: ThemeMode, dynamicAccent: string | null): ThemeColors
     ...base,
     accent,
     accentSoft: withAlpha(accent, mode === 'dark' ? 0.2 : 0.16),
+    accentGlow: withAlpha(accent, mode === 'dark' ? 0.36 : 0.3),
     onAccent: pickOnColor(accent),
   };
 }
@@ -71,7 +75,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       dynamicAccent,
       setDynamicAccent,
     }),
-    [mode, colors, reducedMotion, dynamicColorEnabled, dynamicAccent, setDynamicAccent],
+    [
+      mode,
+      colors,
+      reducedMotion,
+      dynamicColorEnabled,
+      dynamicAccent,
+      setDynamicAccent,
+    ],
   );
 
   return (

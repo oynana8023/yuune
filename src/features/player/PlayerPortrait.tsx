@@ -8,17 +8,21 @@ import {
 } from 'react-native';
 import { formatDurationLabel, formatTime } from '../../core/lyrics';
 import { LAYOUT_LABELS } from '../../core/player/queue';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { Cover } from '../../design/components/Cover';
+import { Icon } from '../../design/components/Icon';
+import { VinylCover } from '../../design/components/VinylCover';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { LyricsView } from './LyricsView';
+import { PlayerActions, type PlayerActionItem } from './PlayerActions';
 import type { PlayerLayoutProps } from './playerTypes';
 import { Slider } from './Slider';
 import { TransportControls } from './TransportControls';
 
 /** 竖屏播放页：三套布局（留白 / 封面 / 歌词剧场）共用底部控制区。 */
 export function PlayerPortrait(props: PlayerLayoutProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const { width, height } = useWindowDimensions();
   const {
     track,
@@ -33,7 +37,7 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
   } = props;
 
   const playing = props.status === 'playing' || props.status === 'buffering';
-  const coverSize = Math.max(120, Math.min(width - 72, height * 0.34, 320));
+  const coverSize = Math.max(120, Math.min(width - 104, height * 0.28, 280));
   const activeText =
     activeLineIndex >= 0 && lines[activeLineIndex]
       ? lines[activeLineIndex].text
@@ -41,6 +45,13 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
   const sleepLabel = props.sleepTimer
     ? `定时 ${formatTime(props.sleepRemainingMs)}`
     : '定时';
+  const glassShadow = {
+    shadowColor: colors.shadow,
+    shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
+  };
 
   const header = (
     <View style={[styles.header, { paddingTop: insetTop + space[8] }]}>
@@ -49,24 +60,42 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
         accessibilityLabel="收起播放页"
         hitSlop={8}
         onPress={props.onClose}
-        style={styles.headerButton}
+        style={({ pressed }) => [
+          styles.headerButton,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            transform: [{ scale: pressed ? 0.92 : 1 }],
+          },
+          glassShadow,
+        ]}
       >
-        <Text style={[styles.chevron, { color: colors.text }]}>⌄</Text>
+        <Icon name="chevronDown" size={20} color={colors.text} />
       </Pressable>
-      <Text
-        numberOfLines={1}
-        style={[styles.headerLabel, { color: colors.textMuted }]}
-      >
-        {track.album || '正在播放'}
-      </Text>
+      <View style={styles.headerCenter}>
+        <Text style={[styles.headerKicker, { color: colors.textMuted }]}>
+          正在播放
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={[styles.headerLabel, { color: colors.text }]}
+        >
+          {track.album || '予音'}
+        </Text>
+      </View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`切换播放页布局，当前为${LAYOUT_LABELS[layout]}`}
         hitSlop={8}
         onPress={props.onCycleLayout}
-        style={[
+        style={({ pressed }) => [
           styles.layoutPill,
-          { backgroundColor: colors.surface, borderColor: colors.border },
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            opacity: pressed ? 0.8 : 1,
+          },
+          glassShadow,
         ]}
       >
         <Text style={[styles.layoutText, { color: colors.text }]}>
@@ -75,6 +104,34 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
       </Pressable>
     </View>
   );
+
+  const actions: PlayerActionItem[] = [
+    {
+      key: 'lyrics',
+      icon: 'lyrics',
+      label: '歌词',
+      onPress: props.onOpenLyrics,
+    },
+    {
+      key: 'queue',
+      icon: 'queue',
+      label: '队列',
+      onPress: props.onOpenQueue,
+    },
+    {
+      key: 'sleep',
+      icon: 'timer',
+      label: sleepLabel,
+      active: Boolean(props.sleepTimer),
+      onPress: props.onOpenSleep,
+    },
+    {
+      key: 'source',
+      icon: 'swap',
+      label: '换源',
+      onPress: props.onOpenSource,
+    },
+  ];
 
   const footer = (
     <View style={styles.footer}>
@@ -103,33 +160,7 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
         onCycleRepeat={props.onCycleRepeat}
         onToggleShuffle={props.onToggleShuffle}
       />
-      <View style={styles.actionsRow}>
-        {[
-          { label: '歌词', onPress: props.onOpenLyrics },
-          { label: '队列', onPress: props.onOpenQueue },
-          { label: sleepLabel, onPress: props.onOpenSleep },
-          { label: '换源', onPress: props.onOpenSource },
-        ].map(action => (
-          <Pressable
-            key={action.label}
-            accessibilityRole="button"
-            accessibilityLabel={action.label}
-            onPress={action.onPress}
-            style={({ pressed }) => [
-              styles.actionPill,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                opacity: pressed ? 0.6 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.actionText, { color: colors.textMuted }]}>
-              {action.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <PlayerActions items={actions} />
     </View>
   );
 
@@ -137,6 +168,9 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
     if (layout === 'minimal') {
       return (
         <View style={styles.minimalBox}>
+          <Text style={[styles.minimalKicker, { color: colors.accent }]}>
+            予音 · 正在播放
+          </Text>
           <Text
             numberOfLines={2}
             style={[styles.minimalTitle, { color: colors.text }]}
@@ -152,17 +186,31 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
           <View
             style={[styles.minimalRule, { backgroundColor: colors.accent }]}
           />
-          <Text
-            numberOfLines={2}
-            style={[styles.minimalLyric, { color: colors.textMuted }]}
+          <View
+            style={[
+              styles.minimalLyricBox,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+              glassShadow,
+            ]}
           >
-            {activeText ||
-              (lyricsLoading
-                ? '正在寻找歌词…'
-                : lines.length === 0
-                ? track.album || '予音 · 你喜欢音乐，我喜欢你~'
-                : '')}
-          </Text>
+            <Text
+              numberOfLines={3}
+              style={[
+                styles.minimalLyric,
+                { color: activeText ? colors.text : colors.textMuted },
+              ]}
+            >
+              {activeText ||
+                (lyricsLoading
+                  ? '正在寻找歌词…'
+                  : lines.length === 0
+                  ? track.album || '予音 · 你喜欢音乐，我喜欢你~'
+                  : '')}
+            </Text>
+          </View>
         </View>
       );
     }
@@ -170,12 +218,21 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
     if (layout === 'theater') {
       return (
         <View style={styles.theaterBox}>
-          <View style={styles.theaterTrackRow}>
+          <View
+            style={[
+              styles.theaterPill,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+              glassShadow,
+            ]}
+          >
             <Cover
               uri={track.artworkUri}
               title={track.title}
-              size={40}
-              borderRadius={radius[8]}
+              size={36}
+              borderRadius={radius[12]}
             />
             <View style={styles.theaterTrackInfo}>
               <Text
@@ -202,6 +259,14 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
               />
             ) : (
               <View style={styles.lyricsEmpty}>
+                <View
+                  style={[
+                    styles.lyricsOrb,
+                    { backgroundColor: colors.accentSoft },
+                  ]}
+                >
+                  <Icon name="lyrics" size={22} color={colors.accent} />
+                </View>
                 <Text style={[styles.lyricsEmptyTitle, { color: colors.text }]}>
                   {lyricsLoading ? '正在寻找歌词…' : '暂无歌词'}
                 </Text>
@@ -221,11 +286,12 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
 
     return (
       <View style={styles.coverBox}>
-        <Cover
+        <VinylCover
           uri={track.artworkUri}
           title={track.title}
           size={coverSize}
-          borderRadius={radius[24]}
+          playing={playing}
+          borderRadius={radius[28]}
         />
         <View style={styles.coverInfoRow}>
           <View style={styles.coverInfoCol}>
@@ -247,29 +313,44 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
             accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
             hitSlop={8}
             onPress={props.onToggleFavorite}
-            style={styles.favoriteButton}
+            style={({ pressed }) => [
+              styles.favoriteButton,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                transform: [{ scale: pressed ? 0.88 : 1 }],
+              },
+              glassShadow,
+            ]}
           >
-            <Text
-              style={[
-                styles.favoriteText,
-                { color: props.isFavorite ? colors.accent : colors.textMuted },
-              ]}
-            >
-              {props.isFavorite ? '♥' : '♡'}
-            </Text>
+            <Icon
+              name="heart"
+              size={20}
+              color={props.isFavorite ? colors.accent : colors.textMuted}
+            />
           </Pressable>
         </View>
-        <Text
-          numberOfLines={1}
-          style={[styles.coverLyric, { color: colors.textMuted }]}
-        >
-          {activeText ||
-            (lyricsLoading
-              ? '正在寻找歌词…'
-              : lines.length > 0
-              ? '· · ·'
-              : '暂无歌词')}
-        </Text>
+        <View style={styles.coverLyricRow}>
+          {activeText ? (
+            <View
+              style={[styles.lyricDot, { backgroundColor: colors.accent }]}
+            />
+          ) : null}
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.coverLyric,
+              { color: activeText ? colors.text : colors.textMuted },
+            ]}
+          >
+            {activeText ||
+              (lyricsLoading
+                ? '正在寻找歌词…'
+                : lines.length > 0
+                ? '· · ·'
+                : '暂无歌词')}
+          </Text>
+        </View>
       </View>
     );
   };
@@ -284,6 +365,7 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
         },
       ]}
     >
+      <AmbientBackdrop />
       {header}
       <View style={styles.body}>{renderContent()}</View>
       {footer}
@@ -302,34 +384,41 @@ const styles = StyleSheet.create({
     paddingBottom: space[8],
   },
   headerButton: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chevron: {
-    fontSize: 28,
-    lineHeight: 30,
-    fontWeight: '300',
-  },
-  headerLabel: {
+  headerCenter: {
     flex: 1,
-    fontSize: 12,
-    textAlign: 'center',
-    letterSpacing: 0.5,
+    alignItems: 'center',
     marginHorizontal: space[8],
   },
+  headerKicker: {
+    fontSize: 9,
+    fontWeight: '600',
+    letterSpacing: 1.4,
+    opacity: 0.8,
+  },
+  headerLabel: {
+    marginTop: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+  },
   layoutPill: {
-    paddingHorizontal: space[12],
-    paddingVertical: space[8],
+    paddingHorizontal: space[14],
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
     minHeight: 36,
     justifyContent: 'center',
+    alignItems: 'center',
   },
   layoutText: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   body: {
     flex: 1,
@@ -339,46 +428,64 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space[24],
   },
-  minimalTitle: {
-    fontSize: 30,
+  minimalKicker: {
+    fontSize: 11,
     fontWeight: '700',
+    letterSpacing: 2,
+    marginBottom: space[16],
+  },
+  minimalTitle: {
+    fontSize: 34,
+    fontWeight: '800',
     textAlign: 'center',
-    lineHeight: 40,
+    lineHeight: 45,
+    letterSpacing: 0.5,
   },
   minimalArtist: {
     marginTop: space[12],
-    fontSize: 15,
-    letterSpacing: 1,
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: 1.5,
   },
   minimalRule: {
-    width: 24,
+    width: 28,
     height: 3,
     borderRadius: radius.full,
-    marginVertical: space[24],
+    marginVertical: space[22],
+  },
+  minimalLyricBox: {
+    alignSelf: 'stretch',
+    borderRadius: radius[24],
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space[20],
+    paddingVertical: space[14],
+    marginTop: space[4],
   },
   minimalLyric: {
     fontSize: 14,
-    lineHeight: 22,
+    lineHeight: 24,
     textAlign: 'center',
-    minHeight: 24,
+    letterSpacing: 0.3,
   },
   coverBox: {
     alignItems: 'center',
-    paddingHorizontal: space[24],
+    paddingHorizontal: space[16],
   },
   coverInfoRow: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'stretch',
-    marginTop: space[20],
+    marginTop: space[4],
+    paddingHorizontal: space[4],
   },
   coverInfoCol: {
     flex: 1,
     marginRight: space[12],
   },
   coverTitle: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: 23,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
   coverArtist: {
     marginTop: space[4],
@@ -387,58 +494,85 @@ const styles = StyleSheet.create({
   favoriteButton: {
     width: 44,
     height: 44,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  favoriteText: {
-    fontSize: 24,
+  coverLyricRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    marginTop: space[10],
+    paddingHorizontal: space[4],
+    minHeight: 22,
+    gap: space[8],
+  },
+  lyricDot: {
+    width: 5,
+    height: 5,
+    borderRadius: radius.full,
   },
   coverLyric: {
-    alignSelf: 'stretch',
-    marginTop: space[8],
+    flex: 1,
     fontSize: 13,
-    minHeight: 20,
+    letterSpacing: 0.2,
   },
   theaterBox: {
     flex: 1,
     justifyContent: 'center',
-    paddingHorizontal: space[20],
+    paddingHorizontal: space[16],
   },
-  theaterTrackRow: {
+  theaterPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space[12],
+    alignSelf: 'center',
+    maxWidth: '100%',
+    paddingLeft: space[8],
+    paddingRight: space[20],
+    paddingVertical: space[6],
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: space[16],
   },
   theaterTrackInfo: {
-    marginLeft: space[12],
-    maxWidth: '70%',
+    marginLeft: space[10],
+    maxWidth: 230,
   },
   theaterTitle: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '700',
   },
   theaterArtist: {
-    marginTop: 2,
-    fontSize: 12,
+    marginTop: 1,
+    fontSize: 11,
   },
   theaterLyrics: {
     justifyContent: 'center',
-    minHeight: 180,
+    minHeight: 200,
   },
   lyricsEmpty: {
     alignItems: 'center',
     paddingVertical: space[24],
   },
+  lyricsOrb: {
+    width: 60,
+    height: 60,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space[16],
+  },
   lyricsEmptyTitle: {
-    fontSize: 17,
-    fontWeight: '600',
+    fontSize: 18,
+    fontWeight: '700',
   },
   lyricsEmptyDesc: {
     marginTop: space[8],
     fontSize: 13,
-    lineHeight: 20,
+    lineHeight: 21,
     textAlign: 'center',
+    maxWidth: 280,
   },
   footer: {
     paddingHorizontal: space[20],
@@ -447,27 +581,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: -space[4],
-    marginBottom: space[8],
+    marginBottom: space[6],
+    paddingHorizontal: space[2],
   },
   timeText: {
     fontSize: 11,
+    fontWeight: '500',
     fontVariant: ['tabular-nums'],
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: space[8],
-    marginTop: space[12],
-  },
-  actionPill: {
-    paddingHorizontal: space[12],
-    paddingVertical: space[8],
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 36,
-    justifyContent: 'center',
-  },
-  actionText: {
-    fontSize: 12,
   },
 });

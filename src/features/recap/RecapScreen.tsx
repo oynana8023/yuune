@@ -2,7 +2,9 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { EmptyState } from '../../design/components/EmptyState';
+import { Icon, type IconName } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -25,6 +27,7 @@ export function RecapScreen() {
         { backgroundColor: colors.background, paddingTop: insets.top },
       ]}
     >
+      <AmbientBackdrop intensity={0.6} />
       <PageHeader
         title="听歌回顾"
         subtitle="仅保存在本机的播放统计"
@@ -43,32 +46,48 @@ export function RecapScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.overviewRow}>
-            <View
-              style={[
-                styles.overviewCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.overviewValue, { color: colors.accent }]}>
-                {recap.totalPlays}
-              </Text>
-              <Text style={[styles.overviewLabel, { color: colors.textMuted }]}>
-                累计播放次数
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.overviewCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.overviewValue, { color: colors.accent }]}>
-                {recap.totalMinutes}
-              </Text>
-              <Text style={[styles.overviewLabel, { color: colors.textMuted }]}>
-                累计分钟
-              </Text>
-            </View>
+            {[
+              {
+                value: recap.totalPlays,
+                label: '累计播放次数',
+                icon: 'music' as IconName,
+              },
+              {
+                value: recap.totalMinutes,
+                label: '累计分钟',
+                icon: 'timer' as IconName,
+              },
+            ].map(item => (
+              <View
+                key={item.label}
+                style={[
+                  styles.overviewCard,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.overviewTop}>
+                  <Text style={[styles.overviewValue, { color: colors.text }]}>
+                    {item.value}
+                  </Text>
+                  <View
+                    style={[
+                      styles.overviewIcon,
+                      { backgroundColor: colors.accentSoft },
+                    ]}
+                  >
+                    <Icon name={item.icon} size={18} color={colors.accent} />
+                  </View>
+                </View>
+                <Text
+                  style={[styles.overviewLabel, { color: colors.textMuted }]}
+                >
+                  {item.label}
+                </Text>
+              </View>
+            ))}
           </View>
 
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
@@ -108,9 +127,7 @@ export function RecapScreen() {
                           {
                             height,
                             backgroundColor:
-                              day.count > 0
-                                ? colors.accent
-                                : colors.border,
+                              day.count > 0 ? colors.accent : colors.border,
                           },
                         ]}
                       />
@@ -144,9 +161,24 @@ export function RecapScreen() {
                   index === 0 ? styles.firstRow : styles.borderedRow,
                 ]}
               >
-                <Text style={[styles.rankIndex, { color: colors.accent }]}>
-                  {index + 1}
-                </Text>
+                <View
+                  style={[
+                    styles.rankBadge,
+                    {
+                      backgroundColor:
+                        index === 0 ? colors.accent : colors.accentSoft,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.rankIndex,
+                      { color: index === 0 ? colors.onAccent : colors.accent },
+                    ]}
+                  >
+                    {index + 1}
+                  </Text>
+                </View>
                 <View style={styles.rankInfo}>
                   <Text
                     numberOfLines={1}
@@ -186,9 +218,24 @@ export function RecapScreen() {
                   index === 0 ? null : { borderTopColor: colors.border },
                 ]}
               >
-                <Text style={[styles.rankIndex, { color: colors.accent }]}>
-                  {index + 1}
-                </Text>
+                <View
+                  style={[
+                    styles.rankBadge,
+                    {
+                      backgroundColor:
+                        index === 0 ? colors.accent : colors.accentSoft,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.rankIndex,
+                      { color: index === 0 ? colors.onAccent : colors.accent },
+                    ]}
+                  >
+                    {index + 1}
+                  </Text>
+                </View>
                 <View style={styles.rankInfo}>
                   <Text
                     numberOfLines={1}
@@ -232,30 +279,52 @@ const styles = StyleSheet.create({
   },
   overviewCard: {
     flex: 1,
-    padding: space[16],
-    borderRadius: radius[24],
+    padding: space[18],
+    borderRadius: radius[26],
     borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000000',
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 5,
+  },
+  overviewTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   overviewValue: {
-    fontSize: 28,
-    fontWeight: '700',
+    fontSize: 30,
+    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
+  overviewIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius[12],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   overviewLabel: {
-    marginTop: space[4],
+    marginTop: space[8],
     fontSize: 12,
   },
   sectionTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    marginTop: space[24],
+    fontSize: 17,
+    fontWeight: '700',
+    marginTop: space[26],
     marginBottom: space[12],
   },
   chartCard: {
-    borderRadius: radius[16],
+    borderRadius: radius[24],
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space[12],
-    paddingVertical: space[16],
+    paddingHorizontal: space[14],
+    paddingVertical: space[18],
+    shadowColor: '#000000',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
   },
   chartRow: {
     flexDirection: 'row',
@@ -272,7 +341,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   chartBarTrack: {
-    width: 18,
+    width: 20,
     height: CHART_MAX_HEIGHT,
     borderRadius: radius.full,
     justifyContent: 'flex-end',
@@ -281,22 +350,27 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   chartBar: {
-    width: 18,
+    width: 20,
     borderRadius: radius.full,
   },
   chartLabel: {
     fontSize: 11,
   },
   listCard: {
-    borderRadius: radius[16],
+    borderRadius: radius[24],
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space[16],
+    paddingHorizontal: space[18],
+    shadowColor: '#000000',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
   },
   rankRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: space[12],
-    minHeight: 54,
+    minHeight: 60,
   },
   firstRow: {
     borderTopWidth: 0,
@@ -304,10 +378,18 @@ const styles = StyleSheet.create({
   borderedRow: {
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  rankBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: space[12],
+  },
   rankIndex: {
-    width: 24,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   rankInfo: {
     flex: 1,
@@ -315,7 +397,7 @@ const styles = StyleSheet.create({
   },
   rankTitle: {
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   rankSub: {
     marginTop: 2,

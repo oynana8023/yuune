@@ -32,7 +32,7 @@ export function PromptModal({
   onCancel,
   onConfirm,
 }: PromptModalProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const [value, setValue] = useState(initialValue);
 
   useEffect(() => {
@@ -66,7 +66,12 @@ export function PromptModal({
         <View
           style={[
             styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              shadowColor: colors.shadow,
+              shadowOpacity: mode === 'dark' ? 0.5 : 0.18,
+            },
           ]}
         >
           <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
@@ -122,22 +127,25 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 420,
-    borderRadius: radius[24],
+    borderRadius: radius[28],
     borderWidth: StyleSheet.hairlineWidth,
     padding: space[20],
+    shadowRadius: 26,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 16,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 18,
+    fontWeight: '700',
     marginBottom: space[16],
   },
   input: {
     borderRadius: radius[16],
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space[12],
+    paddingHorizontal: space[14],
     paddingVertical: space[12],
     fontSize: 14,
-    minHeight: 46,
+    minHeight: 48,
   },
   inputMultiline: {
     minHeight: 160,
@@ -151,9 +159,10 @@ const styles = StyleSheet.create({
   },
   cancel: {
     paddingVertical: space[8],
-    paddingHorizontal: space[12],
+    paddingHorizontal: space[14],
   },
   cancelText: {
     fontSize: 14,
+    fontWeight: '500',
   },
 });

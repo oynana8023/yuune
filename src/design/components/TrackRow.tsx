@@ -5,11 +5,14 @@ import type { Track } from '../../core/types';
 import { radius, space } from '../tokens';
 import { useTheme } from '../theme';
 import { Cover } from './Cover';
+import { EqualizerBars } from './EqualizerBars';
+import { Icon } from './Icon';
 
 interface TrackRowProps {
   track: Track;
   index?: number;
   active?: boolean;
+  playing?: boolean;
   showCover?: boolean;
   subtitle?: string;
   trailing?: string;
@@ -21,49 +24,78 @@ export function TrackRow({
   track,
   index,
   active = false,
-  showCover = false,
+  playing = false,
+  showCover = true,
   subtitle,
   trailing,
   onPress,
   onMore,
 }: TrackRowProps) {
   const { colors } = useTheme();
-  const sub = subtitle ?? `${track.artist}${track.album ? ` · ${track.album}` : ''}`;
+  const sub =
+    subtitle ?? `${track.artist}${track.album ? ` · ${track.album}` : ''}`;
   const right = trailing ?? formatDurationLabel(track.duration);
+  const hasIndex = typeof index === 'number';
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${track.title} ${track.artist}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { opacity: pressed ? 0.62 : 1 }]}
+      style={({ pressed }) => [
+        styles.row,
+        active
+          ? {
+              backgroundColor: colors.accentSoft,
+              borderRadius: radius[20],
+              marginHorizontal: -8,
+              paddingHorizontal: 8,
+            }
+          : null,
+        {
+          opacity: pressed ? 0.72 : 1,
+          transform: [{ scale: pressed ? 0.99 : 1 }],
+        },
+      ]}
     >
-      {typeof index === 'number' ? (
-        <Text
-          style={[
-            styles.index,
-            { color: active ? colors.accent : colors.textMuted },
-          ]}
-        >
-          {index + 1}
-        </Text>
+      {hasIndex ? (
+        <View style={styles.indexWrap}>
+          {active ? (
+            <EqualizerBars playing={playing} size={12} barCount={3} />
+          ) : (
+            <Text style={[styles.index, { color: colors.textMuted }]}>
+              {index + 1}
+            </Text>
+          )}
+        </View>
       ) : null}
       {showCover ? (
         <Cover
           uri={track.artworkUri}
           title={track.title}
-          size={44}
-          borderRadius={radius[8]}
+          size={48}
+          borderRadius={radius[16]}
         />
       ) : null}
-      <View style={styles.textCol}>
+      <View
+        style={[styles.textCol, showCover || hasIndex ? null : styles.noLead]}
+      >
         <Text
           numberOfLines={1}
-          style={[styles.title, { color: active ? colors.accent : colors.text }]}
+          style={[
+            styles.title,
+            {
+              color: active ? colors.accent : colors.text,
+              fontWeight: active ? '700' : '600',
+            },
+          ]}
         >
           {track.title}
         </Text>
-        <Text numberOfLines={1} style={[styles.subtitle, { color: colors.textMuted }]}>
+        <Text
+          numberOfLines={1}
+          style={[styles.subtitle, { color: colors.textMuted }]}
+        >
           {sub}
         </Text>
       </View>
@@ -78,9 +110,15 @@ export function TrackRow({
           accessibilityLabel="更多操作"
           hitSlop={8}
           onPress={onMore}
-          style={styles.more}
+          style={({ pressed }) => [
+            styles.more,
+            {
+              backgroundColor: pressed ? colors.surfaceAlt : 'transparent',
+              transform: [{ scale: pressed ? 0.9 : 1 }],
+            },
+          ]}
         >
-          <Text style={[styles.moreText, { color: colors.textMuted }]}>⋯</Text>
+          <Icon name="more" size={18} color={colors.textMuted} />
         </Pressable>
       ) : null}
     </Pressable>
@@ -92,39 +130,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: space[8],
-    minHeight: 52,
+    minHeight: 64,
+  },
+  indexWrap: {
+    width: 26,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
   },
   index: {
-    width: 26,
     fontSize: 12,
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   textCol: {
     flex: 1,
-    marginLeft: space[4],
+    marginLeft: space[12],
     marginRight: space[8],
+  },
+  noLead: {
+    marginLeft: 0,
   },
   title: {
     fontSize: 15,
-    fontWeight: '500',
   },
   subtitle: {
-    marginTop: 2,
+    marginTop: 3,
     fontSize: 12,
   },
   duration: {
-    fontSize: 12,
+    fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
   more: {
-    width: 36,
-    height: 44,
+    width: 34,
+    height: 34,
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: space[4],
-  },
-  moreText: {
-    fontSize: 20,
-    lineHeight: 22,
   },
 });

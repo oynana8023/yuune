@@ -13,7 +13,9 @@ import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import type { UnifiedSearchResult } from '../../core/search/searchAll';
 import type { Track } from '../../core/types';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { EmptyState } from '../../design/components/EmptyState';
+import { Icon } from '../../design/components/Icon';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
 import { TrackRow } from '../../design/components/TrackRow';
 import { radius, space } from '../../design/tokens';
@@ -29,18 +31,19 @@ type SearchListItem =
   | { type: 'pluginHint'; key: string };
 
 export function SearchScreen() {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { searchLocal } = useLibrary();
   const { searchPlugins, plugins } = usePlugins();
-  const { playTrack, currentTrack } = usePlayer();
+  const { playTrack, currentTrack, status } = usePlayer();
   const { openTrackMenu } = useTrackMenu();
 
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [result, setResult] = useState<UnifiedSearchResult | null>(null);
   const requestIdRef = useRef(0);
+  const playing = status === 'playing' || status === 'buffering';
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -147,9 +150,14 @@ export function SearchScreen() {
     if (item.type === 'header') {
       return (
         <View style={styles.groupHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            {item.title}
-          </Text>
+          <View style={styles.groupTitleRow}>
+            <View
+              style={[styles.groupMark, { backgroundColor: colors.accent }]}
+            />
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {item.title}
+            </Text>
+          </View>
           {item.loading ? (
             <ActivityIndicator size="small" color={colors.textMuted} />
           ) : null}
@@ -166,6 +174,7 @@ export function SearchScreen() {
     if (item.type === 'empty') {
       return (
         <EmptyState
+          icon="search"
           title="没有找到相关音乐"
           description="换个关键词试试，或检查插件是否已启用"
         />
@@ -173,7 +182,25 @@ export function SearchScreen() {
     }
     if (item.type === 'pluginHint') {
       return (
-        <View style={styles.pluginHint}>
+        <View
+          style={[
+            styles.pluginHint,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              shadowColor: colors.shadow,
+              shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.pluginHintIcon,
+              { backgroundColor: colors.accentSoft },
+            ]}
+          >
+            <Icon name="sparkle" size={20} color={colors.accent} />
+          </View>
           <Text style={[styles.pluginHintText, { color: colors.textMuted }]}>
             当前只搜索了本地曲库，还没有启用音源插件
           </Text>
@@ -186,11 +213,13 @@ export function SearchScreen() {
         </View>
       );
     }
+    const active = currentTrack?.id === item.track.id;
     return (
       <TrackRow
         track={item.track}
         showCover
-        active={currentTrack?.id === item.track.id}
+        active={active}
+        playing={playing}
         onPress={() => {
           void playTrack(item.track, item.context);
         }}
@@ -201,32 +230,40 @@ export function SearchScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <AmbientBackdrop intensity={0.8} />
       <View style={[styles.header, { paddingTop: insets.top + space[16] }]}>
         <Text style={[styles.heading, { color: colors.text }]}>搜索</Text>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          accessibilityLabel="搜索歌曲"
-          placeholder="搜索本地歌曲或插件音源"
-          placeholderTextColor={colors.textMuted}
-          returnKeyType="search"
-          autoCorrect={false}
-          autoCapitalize="none"
-          clearButtonMode="while-editing"
+        <View
           style={[
-            styles.input,
+            styles.searchBox,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
-              color: colors.text,
+              shadowColor: colors.shadow,
+              shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
             },
           ]}
-        />
+        >
+          <Icon name="search" size={18} color={colors.textMuted} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            accessibilityLabel="搜索歌曲"
+            placeholder="搜索本地歌曲或插件音源"
+            placeholderTextColor={colors.textMuted}
+            returnKeyType="search"
+            autoCorrect={false}
+            autoCapitalize="none"
+            clearButtonMode="while-editing"
+            style={[styles.input, { color: colors.text }]}
+          />
+        </View>
       </View>
 
       {!query.trim() ? (
         <View style={styles.stateWrap}>
           <EmptyState
+            icon="search"
             title="想听点什么？"
             description={
               enabledPlugins.length > 0
@@ -245,7 +282,15 @@ export function SearchScreen() {
         </View>
       ) : !result ? (
         <View style={styles.stateWrap}>
-          <View style={styles.loadingBox}>
+          <View
+            style={[
+              styles.loadingBox,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+          >
             <ActivityIndicator color={colors.accent} />
             <Text style={[styles.loadingText, { color: colors.textMuted }]}>
               正在搜索…
@@ -274,20 +319,32 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: space[20],
-    paddingBottom: space[12],
+    paddingBottom: space[8],
   },
   heading: {
-    fontSize: 20,
-    fontWeight: '600',
-    marginBottom: space[12],
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: space[14],
   },
-  input: {
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space[16],
+    minHeight: 52,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 5,
+  },
+  input: {
+    flex: 1,
     paddingVertical: space[12],
-    fontSize: 14,
-    minHeight: 46,
+    paddingHorizontal: 0,
+    marginLeft: space[10],
+    fontSize: 15,
+    minHeight: 48,
   },
   content: {
     paddingHorizontal: space[20],
@@ -299,23 +356,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[20],
   },
   loadingBox: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: space[32],
+    justifyContent: 'center',
+    paddingVertical: space[20],
+    borderRadius: radius[24],
+    borderWidth: StyleSheet.hairlineWidth,
     gap: space[12],
   },
   loadingText: {
     fontSize: 13,
   },
+  groupTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  groupMark: {
+    width: 4,
+    height: 15,
+    borderRadius: radius.full,
+    marginRight: space[8],
+  },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: space[8],
+    fontSize: 16,
+    fontWeight: '700',
   },
   groupHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: space[20],
+    marginTop: space[22],
+    marginBottom: space[6],
   },
   groupNote: {
     fontSize: 12,
@@ -325,9 +396,23 @@ const styles = StyleSheet.create({
     marginTop: space[24],
     alignItems: 'center',
     gap: space[12],
+    padding: space[20],
+    borderRadius: radius[24],
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
+  },
+  pluginHintIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: radius[16],
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pluginHintText: {
     fontSize: 12,
+    lineHeight: 19,
     textAlign: 'center',
   },
 });

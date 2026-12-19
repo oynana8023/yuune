@@ -1,13 +1,9 @@
 import React, { useEffect, useRef } from 'react';
-import {
-  Animated,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LyricLine, Track } from '../../core/types';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { Icon } from '../../design/components/Icon';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { LyricsView } from './LyricsView';
@@ -30,7 +26,7 @@ export function LyricsStage({
   onClose,
   onSeek,
 }: LyricsStageProps) {
-  const { colors, reducedMotion } = useTheme();
+  const { colors, mode, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
@@ -58,10 +54,7 @@ export function LyricsStage({
         },
       ]}
     >
-      <View
-        pointerEvents="none"
-        style={[styles.glow, { backgroundColor: colors.accentSoft }]}
-      />
+      <AmbientBackdrop intensity={0.95} />
 
       <View style={styles.header}>
         <View style={styles.headerInfo}>
@@ -83,11 +76,18 @@ export function LyricsStage({
           accessibilityLabel="收起歌词舞台"
           hitSlop={8}
           onPress={onClose}
-          style={[
+          style={({ pressed }) => [
             styles.closeButton,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              shadowColor: colors.shadow,
+              shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
+              transform: [{ scale: pressed ? 0.94 : 1 }],
+            },
           ]}
         >
+          <Icon name="close" size={14} color={colors.text} />
           <Text style={[styles.closeText, { color: colors.text }]}>收起</Text>
         </Pressable>
       </View>
@@ -104,10 +104,22 @@ export function LyricsStage({
           <View style={styles.emptyBox}>
             <View
               style={[
-                styles.emptyOrb,
-                { backgroundColor: colors.accentSoft, borderColor: colors.border },
+                styles.emptyOrbMid,
+                { backgroundColor: colors.accentSoft },
               ]}
-            />
+            >
+              <View
+                style={[
+                  styles.emptyOrb,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Icon name="lyrics" size={22} color={colors.accent} />
+              </View>
+            </View>
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
               {loading ? '正在寻找歌词…' : '暂无歌词'}
             </Text>
@@ -121,9 +133,19 @@ export function LyricsStage({
       </View>
 
       {lines.length > 0 ? (
-        <Text style={[styles.hint, { color: colors.textMuted }]}>
-          轻点任意歌词可跳转播放位置
-        </Text>
+        <View
+          style={[
+            styles.hintPill,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <Text style={[styles.hint, { color: colors.textMuted }]}>
+            轻点任意歌词可跳转播放位置
+          </Text>
+        </View>
       ) : null}
     </Animated.View>
   );
@@ -138,15 +160,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     paddingHorizontal: space[20],
   },
-  glow: {
-    position: 'absolute',
-    top: -120,
-    left: -60,
-    right: -60,
-    height: 320,
-    borderRadius: 200,
-    opacity: 0.7,
-  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -157,22 +170,28 @@ const styles = StyleSheet.create({
     marginRight: space[12],
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '700',
   },
   artist: {
     marginTop: 2,
     fontSize: 12,
   },
   closeButton: {
-    paddingHorizontal: space[16],
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[6],
+    paddingHorizontal: space[14],
     paddingVertical: space[8],
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
   closeText: {
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   body: {
     flex: 1,
@@ -182,25 +201,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space[16],
   },
+  emptyOrbMid: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space[20],
+  },
   emptyOrb: {
     width: 56,
     height: 56,
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
-    marginBottom: space[16],
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyTitle: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 19,
+    fontWeight: '700',
   },
   emptyDesc: {
     marginTop: space[8],
     fontSize: 13,
-    lineHeight: 20,
+    lineHeight: 21,
     textAlign: 'center',
+    maxWidth: 300,
+  },
+  hintPill: {
+    alignSelf: 'center',
+    paddingHorizontal: space[14],
+    paddingVertical: space[6],
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   hint: {
     fontSize: 11,
-    textAlign: 'center',
   },
 });

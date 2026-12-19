@@ -42,14 +42,18 @@ export function ActionSheet({
               {
                 borderTopColor: colors.border,
                 borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
-                opacity: pressed ? 0.6 : 1,
+                backgroundColor: pressed ? colors.surfaceAlt : 'transparent',
+                opacity: pressed ? 0.75 : 1,
               },
             ]}
           >
             <Text
               style={[
                 styles.label,
-                { color: action.danger ? colors.danger : colors.text },
+                {
+                  color: action.danger ? colors.danger : colors.text,
+                  fontWeight: action.danger ? '600' : '500',
+                },
               ]}
             >
               {action.label}
@@ -72,13 +76,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: space[16],
-    borderRadius: radius[8],
-    minHeight: 48,
+    paddingHorizontal: space[8],
+    borderRadius: radius[16],
+    minHeight: 52,
   },
   label: {
     fontSize: 15,
   },
   hint: {
     fontSize: 12,
+    marginLeft: space[12],
   },
 });

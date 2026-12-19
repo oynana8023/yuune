@@ -1,6 +1,7 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { RepeatMode } from '../../core/types';
+import { Icon } from '../../design/components/Icon';
 import { TransportIcon } from '../../design/components/TransportIcon';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -28,27 +29,34 @@ export function TransportControls({
   onCycleRepeat,
   onToggleShuffle,
 }: TransportControlsProps) {
-  const { colors } = useTheme();
-  const playSize = compact ? 56 : 68;
-  const sideSize = compact ? 24 : 28;
+  const { colors, mode } = useTheme();
+  const playSize = compact ? 56 : 72;
+  const sideSize = compact ? 22 : 26;
+  const sideButtonSize = compact ? 42 : 48;
 
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, compact ? styles.rowCompact : null]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={shuffle ? '关闭随机播放' : '开启随机播放'}
         hitSlop={8}
         onPress={onToggleShuffle}
-        style={styles.sideButton}
+        style={({ pressed }) => [
+          styles.modeButton,
+          {
+            width: sideButtonSize,
+            height: sideButtonSize,
+            backgroundColor: shuffle ? colors.accentSoft : 'transparent',
+            transform: [{ scale: pressed ? 0.9 : 1 }],
+            opacity: pressed ? 0.8 : 1,
+          },
+        ]}
       >
-        <Text
-          style={[
-            styles.modeText,
-            { color: shuffle ? colors.accent : colors.textMuted },
-          ]}
-        >
-          ⇄
-        </Text>
+        <Icon
+          name="shuffle"
+          size={sideSize}
+          color={shuffle ? colors.accent : colors.textMuted}
+        />
       </Pressable>
 
       <Pressable
@@ -56,40 +64,82 @@ export function TransportControls({
         accessibilityLabel="上一首"
         hitSlop={8}
         onPress={onPrevious}
-        style={styles.sideButton}
-      >
-        <TransportIcon name="prev" size={sideSize} color={colors.text} />
-      </Pressable>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={playing ? '暂停' : '播放'}
-        onPress={onTogglePlay}
-        style={[
-          styles.playButton,
+        style={({ pressed }) => [
+          styles.sideButton,
           {
-            width: playSize,
-            height: playSize,
-            borderRadius: radius.full,
-            backgroundColor: colors.accent,
+            width: sideButtonSize + 4,
+            height: sideButtonSize + 4,
+            transform: [{ scale: pressed ? 0.88 : 1 }],
+            opacity: pressed ? 0.8 : 1,
           },
         ]}
       >
-        <TransportIcon
-          name={playing ? 'pause' : 'play'}
-          size={playSize * 0.42}
-          color={colors.onAccent}
-        />
+        <TransportIcon name="prev" size={sideSize + 4} color={colors.text} />
       </Pressable>
+
+      <View
+        style={{
+          width: playSize + 18,
+          height: playSize + 18,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            width: playSize + 16,
+            height: playSize + 16,
+            borderRadius: (playSize + 16) / 2,
+            backgroundColor: colors.accentGlow,
+            opacity: mode === 'dark' ? 0.5 : 0.55,
+          }}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={playing ? '暂停' : '播放'}
+          onPress={onTogglePlay}
+          style={({ pressed }) => [
+            styles.playButton,
+            {
+              width: playSize,
+              height: playSize,
+              borderRadius: radius.full,
+              backgroundColor: colors.accent,
+              shadowColor: colors.accent,
+              shadowOpacity: mode === 'dark' ? 0.55 : 0.42,
+              shadowRadius: 16,
+              shadowOffset: { width: 0, height: 8 },
+              elevation: 12,
+              transform: [{ scale: pressed ? 0.93 : 1 }],
+            },
+          ]}
+        >
+          <TransportIcon
+            name={playing ? 'pause' : 'play'}
+            size={playSize * 0.4}
+            color={colors.onAccent}
+          />
+        </Pressable>
+      </View>
 
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="下一首"
         hitSlop={8}
         onPress={onNext}
-        style={styles.sideButton}
+        style={({ pressed }) => [
+          styles.sideButton,
+          {
+            width: sideButtonSize + 4,
+            height: sideButtonSize + 4,
+            transform: [{ scale: pressed ? 0.88 : 1 }],
+            opacity: pressed ? 0.8 : 1,
+          },
+        ]}
       >
-        <TransportIcon name="next" size={sideSize} color={colors.text} />
+        <TransportIcon name="next" size={sideSize + 4} color={colors.text} />
       </Pressable>
 
       <Pressable
@@ -103,16 +153,23 @@ export function TransportControls({
         }
         hitSlop={8}
         onPress={onCycleRepeat}
-        style={styles.sideButton}
+        style={({ pressed }) => [
+          styles.modeButton,
+          {
+            width: sideButtonSize,
+            height: sideButtonSize,
+            backgroundColor:
+              repeat === 'off' ? 'transparent' : colors.accentSoft,
+            transform: [{ scale: pressed ? 0.9 : 1 }],
+            opacity: pressed ? 0.8 : 1,
+          },
+        ]}
       >
-        <Text
-          style={[
-            styles.modeText,
-            { color: repeat === 'off' ? colors.textMuted : colors.accent },
-          ]}
-        >
-          {repeat === 'one' ? '↻¹' : '↻'}
-        </Text>
+        <Icon
+          name={repeat === 'one' ? 'repeatOne' : 'repeat'}
+          size={sideSize}
+          color={repeat === 'off' ? colors.textMuted : colors.accent}
+        />
       </Pressable>
     </View>
   );
@@ -123,20 +180,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: space[4],
+  },
+  rowCompact: {
     paddingHorizontal: space[8],
   },
   sideButton: {
-    width: 48,
-    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeButton: {
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playButton: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  modeText: {
-    fontSize: 20,
-    fontWeight: '600',
   },
 });

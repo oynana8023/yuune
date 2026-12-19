@@ -18,7 +18,7 @@ export function PrimaryButton({
   disabled = false,
   compact = false,
 }: PrimaryButtonProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
 
   const backgroundColor =
     variant === 'solid'
@@ -43,11 +43,19 @@ export function PrimaryButton({
       style={({ pressed }) => [
         styles.base,
         compact ? styles.compact : styles.regular,
+        variant === 'ghost' ? styles.ghostBorder : null,
         {
-          backgroundColor:
-            variant === 'ghost' ? 'transparent' : backgroundColor,
-          borderColor: variant === 'ghost' ? colors.border : backgroundColor,
-          opacity: disabled ? 0.45 : pressed ? 0.78 : 1,
+          backgroundColor,
+          borderColor:
+            variant === 'ghost' ? colors.borderStrong : 'transparent',
+          opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
+          transform: [{ scale: pressed && !disabled ? 0.97 : 1 }],
+          shadowColor: variant === 'solid' ? colors.accent : colors.shadow,
+          shadowOpacity:
+            variant === 'solid' ? (mode === 'dark' ? 0.4 : 0.32) : 0.08,
+          shadowRadius: variant === 'solid' ? 12 : 6,
+          shadowOffset: { width: 0, height: variant === 'solid' ? 6 : 3 },
+          elevation: variant === 'solid' ? 6 : 2,
         },
       ]}
     >
@@ -71,18 +79,21 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
   },
   regular: {
-    paddingVertical: 12,
-    paddingHorizontal: space[20],
+    paddingVertical: 13,
+    paddingHorizontal: space[24],
     borderWidth: StyleSheet.hairlineWidth,
   },
   compact: {
-    paddingVertical: 8,
+    paddingVertical: 9,
     paddingHorizontal: space[16],
     borderWidth: StyleSheet.hairlineWidth,
   },
+  ghostBorder: {
+    backgroundColor: 'transparent',
+  },
   label: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: 0.5,
   },
   compactLabel: {

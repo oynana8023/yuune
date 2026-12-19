@@ -12,8 +12,10 @@ import { groupAlbums, groupArtists } from '../../core/library/grouping';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
+import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
 import { TrackRow } from '../../design/components/TrackRow';
 import { radius, space } from '../../design/tokens';
@@ -37,14 +39,17 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 
 export function LibraryScreen() {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { tracks, scanning, permissionGranted, refreshLibrary } = useLibrary();
-  const { playTrack, currentTrack } = usePlayer();
+  const { playTrack, currentTrack, status } = usePlayer();
   const { openTrackMenu } = useTrackMenu();
   const [segment, setSegment] = useState<Segment>('songs');
   const [sortKey, setSortKey] = useState<SortKey>('date');
+  const playing = status === 'playing' || status === 'buffering';
+  const shadowStyle =
+    mode === 'dark' ? { shadowOpacity: 0.4 } : { shadowOpacity: 0.09 };
 
   const sortedTracks = useMemo(() => {
     const list = [...tracks];
@@ -86,7 +91,10 @@ export function LibraryScreen() {
             <Text
               style={[
                 styles.sortText,
-                { color: active ? colors.accent : colors.textMuted },
+                {
+                  color: active ? colors.accent : colors.textMuted,
+                  fontWeight: active ? '700' : '500',
+                },
               ]}
             >
               {item.label}
@@ -111,6 +119,7 @@ export function LibraryScreen() {
           track={track}
           index={index}
           active={currentTrack?.id === track.id}
+          playing={playing}
           onPress={() => handlePlay(track, sortedTracks)}
           onMore={() => openTrackMenu(track)}
         />
@@ -138,15 +147,26 @@ export function LibraryScreen() {
           }
           style={({ pressed }) => [
             styles.groupRow,
-            { opacity: pressed ? 0.65 : 1 },
+            { opacity: pressed ? 0.72 : 1 },
           ]}
         >
-          <Cover
-            uri={album.artworkUri}
-            title={album.name}
-            size={52}
-            borderRadius={radius[8]}
-          />
+          <View
+            style={[
+              styles.groupCover,
+              {
+                backgroundColor: colors.surface,
+                shadowColor: colors.shadow,
+                ...shadowStyle,
+              },
+            ]}
+          >
+            <Cover
+              uri={album.artworkUri}
+              title={album.name}
+              size={56}
+              borderRadius={radius[16]}
+            />
+          </View>
           <View style={styles.groupInfo}>
             <Text
               numberOfLines={1}
@@ -161,7 +181,11 @@ export function LibraryScreen() {
               {album.artist} · {album.tracks.length} 首
             </Text>
           </View>
-          <Text style={[styles.chevron, { color: colors.textMuted }]}>›</Text>
+          <View
+            style={[styles.groupArrow, { backgroundColor: colors.surface }]}
+          >
+            <Icon name="chevronRight" size={13} color={colors.textMuted} />
+          </View>
         </Pressable>
       )}
     />
@@ -187,15 +211,26 @@ export function LibraryScreen() {
           }
           style={({ pressed }) => [
             styles.groupRow,
-            { opacity: pressed ? 0.65 : 1 },
+            { opacity: pressed ? 0.72 : 1 },
           ]}
         >
-          <Cover
-            uri={artist.artworkUri}
-            title={artist.name}
-            size={52}
-            borderRadius={radius.full}
-          />
+          <View
+            style={[
+              styles.groupCover,
+              {
+                backgroundColor: colors.surface,
+                shadowColor: colors.shadow,
+                ...shadowStyle,
+              },
+            ]}
+          >
+            <Cover
+              uri={artist.artworkUri}
+              title={artist.name}
+              size={56}
+              borderRadius={radius.full}
+            />
+          </View>
           <View style={styles.groupInfo}>
             <Text
               numberOfLines={1}
@@ -210,7 +245,11 @@ export function LibraryScreen() {
               {artist.trackCount} 首歌曲 · {artist.albumCount} 张专辑
             </Text>
           </View>
-          <Text style={[styles.chevron, { color: colors.textMuted }]}>›</Text>
+          <View
+            style={[styles.groupArrow, { backgroundColor: colors.surface }]}
+          >
+            <Icon name="chevronRight" size={13} color={colors.textMuted} />
+          </View>
         </Pressable>
       )}
     />
@@ -231,6 +270,7 @@ export function LibraryScreen() {
       return (
         <View style={styles.emptyWrap}>
           <EmptyState
+            icon="library"
             title={
               permissionGranted === false
                 ? '需要读取本地音乐权限'
@@ -256,7 +296,7 @@ export function LibraryScreen() {
         renderAlbums()
       ) : (
         <View style={styles.emptyWrap}>
-          <EmptyState title="暂无专辑" />
+          <EmptyState icon="disc" title="暂无专辑" />
         </View>
       );
     }
@@ -265,7 +305,7 @@ export function LibraryScreen() {
         renderArtists()
       ) : (
         <View style={styles.emptyWrap}>
-          <EmptyState title="暂无歌手" />
+          <EmptyState icon="user" title="暂无歌手" />
         </View>
       );
     }
@@ -279,6 +319,7 @@ export function LibraryScreen() {
         { backgroundColor: colors.background, paddingTop: insets.top },
       ]}
     >
+      <AmbientBackdrop intensity={0.65} />
       <PageHeader
         title="本地曲库"
         subtitle={`${tracks.length} 首歌曲`}
@@ -292,20 +333,32 @@ export function LibraryScreen() {
             onPress={() => {
               void refreshLibrary(false);
             }}
+            style={({ pressed }) => [
+              styles.headerActionPill,
+              {
+                backgroundColor: colors.accentSoft,
+                opacity: scanning ? 0.5 : pressed ? 0.75 : 1,
+              },
+            ]}
           >
-            <Text
-              style={[
-                styles.headerAction,
-                { color: scanning ? colors.textMuted : colors.accent },
-              ]}
-            >
+            <Text style={[styles.headerAction, { color: colors.accent }]}>
               扫描
             </Text>
           </Pressable>
         }
       />
       {tracks.length > 0 ? (
-        <View style={styles.segmentRow}>
+        <View
+          style={[
+            styles.segmentRow,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              shadowColor: colors.shadow,
+              ...shadowStyle,
+            },
+          ]}
+        >
           {SEGMENTS.map(item => {
             const active = segment === item.key;
             return (
@@ -317,15 +370,17 @@ export function LibraryScreen() {
                 style={[
                   styles.segment,
                   {
-                    backgroundColor: active ? colors.surface : 'transparent',
-                    borderColor: active ? colors.border : 'transparent',
+                    backgroundColor: active ? colors.accentSoft : 'transparent',
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.segmentText,
-                    { color: active ? colors.text : colors.textMuted },
+                    {
+                      color: active ? colors.accent : colors.textMuted,
+                      fontWeight: active ? '700' : '500',
+                    },
                   ]}
                 >
                   {item.label}
@@ -344,9 +399,16 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  headerActionPill: {
+    paddingHorizontal: space[14],
+    paddingVertical: space[7],
+    borderRadius: radius.full,
+    minHeight: 34,
+    justifyContent: 'center',
+  },
   headerAction: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '700',
   },
   segmentRow: {
     flexDirection: 'row',
@@ -354,17 +416,19 @@ const styles = StyleSheet.create({
     marginBottom: space[8],
     padding: space[4],
     borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
   },
   segment: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: space[8],
+    paddingVertical: space[9],
     borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   segmentText: {
     fontSize: 13,
-    fontWeight: '500',
   },
   content: {
     paddingHorizontal: space[20],
@@ -376,8 +440,8 @@ const styles = StyleSheet.create({
     paddingVertical: space[12],
   },
   sortPill: {
-    paddingHorizontal: space[12],
-    paddingVertical: space[4],
+    paddingHorizontal: space[14],
+    paddingVertical: space[6],
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
   },
@@ -388,22 +452,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: space[8],
-    minHeight: 68,
+    minHeight: 74,
+  },
+  groupCover: {
+    borderRadius: radius[16],
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
   groupInfo: {
     flex: 1,
-    marginLeft: space[12],
+    marginLeft: space[14],
   },
   groupTitle: {
     fontSize: 15,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   groupSub: {
-    marginTop: 2,
+    marginTop: 3,
     fontSize: 12,
   },
-  chevron: {
-    fontSize: 20,
+  groupArrow: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginLeft: space[8],
   },
   centerBox: {

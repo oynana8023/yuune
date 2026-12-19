@@ -15,7 +15,9 @@ import {
   type PluginCapability,
 } from '../../core/plugins/pluginRuntime';
 import { EXAMPLE_PLUGIN_JSON } from '../../core/plugins/examplePlugin';
+import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { EmptyState } from '../../design/components/EmptyState';
+import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
 import { PromptModal } from '../../design/components/PromptModal';
@@ -66,6 +68,7 @@ export function PluginsScreen() {
         { backgroundColor: colors.background, paddingTop: insets.top },
       ]}
     >
+      <AmbientBackdrop intensity={0.55} />
       <PageHeader
         title="音源插件"
         subtitle={`${plugins.length} 个插件`}
@@ -98,8 +101,22 @@ export function PluginsScreen() {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
+          <View style={styles.bannerHeader}>
+            <View
+              style={[
+                styles.bannerIcon,
+                { backgroundColor: colors.accentSoft },
+              ]}
+            >
+              <Icon name="sparkle" size={20} color={colors.accent} />
+            </View>
+            <Text style={[styles.bannerTitle, { color: colors.text }]}>
+              音源插件
+            </Text>
+          </View>
           <Text style={[styles.bannerText, { color: colors.textMuted }]}>
-            予音本体不内置任何音源。插件用声明式 JSON 描述请求模板与字段映射，宿主不执行任意脚本；只有启用且声明了对应能力的插件才参与搜索和播放。
+            予音本体不内置任何音源。插件用声明式 JSON
+            描述请求模板与字段映射，宿主不执行任意脚本；只有启用且声明了对应能力的插件才参与搜索和播放。
           </Text>
           <View style={styles.bannerActions}>
             <PrimaryButton
@@ -157,6 +174,14 @@ export function PluginsScreen() {
                 ]}
               >
                 <View style={styles.cardHeader}>
+                  <View
+                    style={[
+                      styles.pluginBadge,
+                      { backgroundColor: colors.accentSoft },
+                    ]}
+                  >
+                    <Icon name="sparkle" size={20} color={colors.accent} />
+                  </View>
                   <View style={styles.cardTitleCol}>
                     <Text
                       numberOfLines={1}
@@ -173,9 +198,7 @@ export function PluginsScreen() {
                   </View>
                   <Switch
                     value={enabled}
-                    onValueChange={next =>
-                      setPluginEnabled(manifest.id, next)
-                    }
+                    onValueChange={next => setPluginEnabled(manifest.id, next)}
                     trackColor={{
                       false: colors.border,
                       true: colors.accent,
@@ -199,18 +222,14 @@ export function PluginsScreen() {
                         { backgroundColor: colors.accentSoft },
                       ]}
                     >
-                      <Text
-                        style={[styles.capText, { color: colors.accent }]}
-                      >
+                      <Text style={[styles.capText, { color: colors.accent }]}>
                         {CAPABILITY_LABELS[capability as PluginCapability]}
                       </Text>
                     </View>
                   ))}
                 </View>
                 <View style={styles.cardFooter}>
-                  <Text
-                    style={[styles.pluginId, { color: colors.textMuted }]}
-                  >
+                  <Text style={[styles.pluginId, { color: colors.textMuted }]}>
                     {manifest.id}
                   </Text>
                   <Pressable
@@ -222,9 +241,7 @@ export function PluginsScreen() {
                       showNotice(`已卸载「${manifest.name}」`);
                     }}
                   >
-                    <Text
-                      style={[styles.removeText, { color: colors.danger }]}
-                    >
+                    <Text style={[styles.removeText, { color: colors.danger }]}>
                       卸载
                     </Text>
                   </Pressable>
@@ -266,30 +283,65 @@ const styles = StyleSheet.create({
     paddingBottom: space[32],
   },
   banner: {
-    padding: space[16],
-    borderRadius: radius[16],
+    padding: space[18],
+    borderRadius: radius[24],
     borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000000',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
+  },
+  bannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[10],
+    marginBottom: space[10],
+  },
+  bannerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radius[14],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bannerTitle: {
+    fontSize: 15,
+    fontWeight: '700',
   },
   bannerText: {
     fontSize: 12,
-    lineHeight: 19,
+    lineHeight: 20,
   },
   bannerActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space[8],
-    marginTop: space[12],
+    marginTop: space[14],
   },
   card: {
-    marginTop: space[12],
-    padding: space[16],
-    borderRadius: radius[16],
+    marginTop: space[14],
+    padding: space[18],
+    borderRadius: radius[24],
     borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000000',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  pluginBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: radius[14],
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: space[12],
   },
   cardTitleCol: {
     flex: 1,
@@ -315,13 +367,13 @@ const styles = StyleSheet.create({
     marginTop: space[12],
   },
   capChip: {
-    paddingHorizontal: space[8],
-    paddingVertical: 3,
+    paddingHorizontal: space[10],
+    paddingVertical: 4,
     borderRadius: radius.full,
   },
   capText: {
     fontSize: 11,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   cardFooter: {
     flexDirection: 'row',
