@@ -11,6 +11,7 @@ import { LAYOUT_LABELS } from '../../core/player/queue';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { Cover } from '../../design/components/Cover';
 import { Icon } from '../../design/components/Icon';
+import { StageFx } from '../../design/components/StageFx';
 import { VinylCover } from '../../design/components/VinylCover';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -366,6 +367,7 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
       ]}
     >
       <AmbientBackdrop />
+      <StageFx particles={0} intensity={0.7} />
       {header}
       <View style={styles.body}>{renderContent()}</View>
       {footer}

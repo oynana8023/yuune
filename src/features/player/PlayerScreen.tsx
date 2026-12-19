@@ -253,6 +253,10 @@ export function PlayerScreen() {
           lines={lines}
           activeIndex={activeLineIndex}
           loading={lyricsLoading}
+          playing={status === 'playing' || status === 'buffering'}
+          position={position}
+          duration={duration}
+          onTogglePlay={handleTogglePlay}
           onClose={() => setStageVisible(false)}
           onSeek={handleSeek}
         />

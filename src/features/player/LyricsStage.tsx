@@ -1,46 +1,117 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  Easing,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { formatDurationLabel, formatTime } from '../../core/lyrics';
 import type { LyricLine, Track } from '../../core/types';
+import { withAlpha } from '../../design/color';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { Cover } from '../../design/components/Cover';
+import { EqualizerBars } from '../../design/components/EqualizerBars';
 import { Icon } from '../../design/components/Icon';
+import { StageFx } from '../../design/components/StageFx';
+import { TransportIcon } from '../../design/components/TransportIcon';
+import { motionEnabled } from '../../design/motion';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { LyricsView } from './LyricsView';
+import { Slider } from './Slider';
 
 interface LyricsStageProps {
   track: Track;
   lines: LyricLine[];
   activeIndex: number;
   loading: boolean;
+  playing: boolean;
+  position: number;
+  duration: number;
+  onTogglePlay: () => void;
   onClose: () => void;
   onSeek: (ms: number) => void;
 }
 
-/** 全屏歌词舞台：氛围背景 + 居中放大的逐行歌词。 */
+/** Folia 风格全屏歌词舞台：封面氛围底、光束粒子、逐行聚焦与底部声波控制。 */
 export function LyricsStage({
   track,
   lines,
   activeIndex,
   loading,
+  playing,
+  position,
+  duration,
+  onTogglePlay,
   onClose,
   onSeek,
 }: LyricsStageProps) {
   const { colors, mode, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
-  const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  const { width, height } = useWindowDimensions();
+  const entrance = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  const drift = useRef(new Animated.Value(0.5)).current;
 
   useEffect(() => {
     if (reducedMotion) {
-      opacity.setValue(1);
+      entrance.setValue(1);
       return;
     }
-    Animated.timing(opacity, {
+    Animated.timing(entrance, {
       toValue: 1,
-      duration: 260,
+      duration: 340,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
-  }, [opacity, reducedMotion]);
+  }, [entrance, reducedMotion]);
+
+  useEffect(() => {
+    if (!motionEnabled(reducedMotion)) {
+      drift.setValue(0.5);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(drift, {
+          toValue: 1,
+          duration: 16000,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(drift, {
+          toValue: 0,
+          duration: 16000,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [drift, reducedMotion]);
+
+  const backdropSize = Math.max(width, height) * 1.04;
+  const backdropScale = drift.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.07],
+  });
+  const backdropY = drift.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-10, 10],
+  });
+  const glassShadow = {
+    shadowColor: colors.shadow,
+    shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
+  };
 
   return (
     <Animated.View
@@ -48,16 +119,58 @@ export function LyricsStage({
         styles.root,
         {
           backgroundColor: colors.background,
-          opacity,
+          opacity: entrance,
           paddingTop: insets.top + space[8],
-          paddingBottom: insets.bottom + space[16],
+          paddingBottom: insets.bottom + space[12],
+          transform: [
+            {
+              translateY: entrance.interpolate({
+                inputRange: [0, 1],
+                outputRange: [22, 0],
+              }),
+            },
+          ],
         },
       ]}
     >
-      <AmbientBackdrop intensity={0.95} />
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.backdropWrap,
+          {
+            width: backdropSize,
+            height: backdropSize,
+            top: height * 0.1,
+            left: width * 0.5 - backdropSize * 0.5,
+            opacity: mode === 'dark' ? 0.28 : 0.22,
+            transform: [{ translateY: backdropY }, { scale: backdropScale }],
+          },
+        ]}
+      >
+        <View style={styles.backdropRotate}>
+          <Cover
+            uri={track.artworkUri}
+            title={track.title}
+            size={backdropSize}
+            borderRadius={64}
+          />
+        </View>
+      </Animated.View>
+      <View
+        pointerEvents="none"
+        style={[
+          styles.scrim,
+          { backgroundColor: withAlpha(colors.background, 0.36) },
+        ]}
+      />
+      <AmbientBackdrop intensity={1.05} />
+      <StageFx particles={10} intensity={1} />
 
       <View style={styles.header}>
         <View style={styles.headerInfo}>
+          <Text style={[styles.kicker, { color: colors.accent }]}>
+            歌词舞台 · 沉浸模式
+          </Text>
           <Text
             numberOfLines={1}
             style={[styles.title, { color: colors.text }]}
@@ -81,10 +194,9 @@ export function LyricsStage({
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
-              shadowColor: colors.shadow,
-              shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
               transform: [{ scale: pressed ? 0.94 : 1 }],
             },
+            glassShadow,
           ]}
         >
           <Icon name="close" size={14} color={colors.text} />
@@ -132,21 +244,66 @@ export function LyricsStage({
         )}
       </View>
 
-      {lines.length > 0 ? (
-        <View
-          style={[
-            styles.hintPill,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <Text style={[styles.hint, { color: colors.textMuted }]}>
-            轻点任意歌词可跳转播放位置
+      <View style={styles.footer}>
+        <View style={styles.waveRow}>
+          <View
+            style={[
+              styles.wavePill,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+              glassShadow,
+            ]}
+          >
+            <EqualizerBars playing={playing} size={16} barCount={5} />
+          </View>
+          <Text style={[styles.waveCaption, { color: colors.textMuted }]}>
+            {playing ? '声波可视化 · 正在播放' : '已暂停 · 点击播放继续'}
           </Text>
         </View>
-      ) : null}
+        <Slider
+          value={position}
+          max={duration > 0 ? duration : 1}
+          color={colors.accent}
+          trackColor={colors.border}
+          onSlideEnd={onSeek}
+        />
+        <View style={styles.timeRow}>
+          <Text style={[styles.timeText, { color: colors.textMuted }]}>
+            {formatTime(position)}
+          </Text>
+          <Text style={[styles.timeText, { color: colors.textMuted }]}>
+            {formatDurationLabel(duration)}
+          </Text>
+        </View>
+        <View style={styles.controlRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={playing ? '暂停' : '播放'}
+            onPress={onTogglePlay}
+            style={({ pressed }) => [
+              styles.playButton,
+              {
+                backgroundColor: colors.accent,
+                shadowColor: colors.accent,
+                transform: [{ scale: pressed ? 0.92 : 1 }],
+              },
+            ]}
+          >
+            <TransportIcon
+              name={playing ? 'pause' : 'play'}
+              size={22}
+              color={colors.onAccent}
+            />
+          </Pressable>
+          <Text style={[styles.hintText, { color: colors.textMuted }]}>
+            {lines.length > 0
+              ? '轻点任意歌词可跳转播放位置'
+              : '当前没有歌词时间轴'}
+          </Text>
+        </View>
+      </View>
     </Animated.View>
   );
 }
@@ -159,6 +316,21 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     paddingHorizontal: space[20],
+    overflow: 'hidden',
+  },
+  backdropWrap: {
+    position: 'absolute',
+  },
+  backdropRotate: {
+    flex: 1,
+    transform: [{ rotate: '-8deg' }],
+  },
+  scrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   header: {
     flexDirection: 'row',
@@ -169,9 +341,15 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: space[12],
   },
-  title: {
-    fontSize: 17,
+  kicker: {
+    fontSize: 10,
     fontWeight: '700',
+    letterSpacing: 1.6,
+    marginBottom: space[4],
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '800',
   },
   artist: {
     marginTop: 2,
@@ -185,8 +363,6 @@ const styles = StyleSheet.create({
     paddingVertical: space[8],
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 5 },
     elevation: 4,
   },
   closeText: {
@@ -228,14 +404,59 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 300,
   },
-  hintPill: {
-    alignSelf: 'center',
+  footer: {
+    paddingTop: space[4],
+  },
+  waveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[10],
+    marginBottom: space[2],
+  },
+  wavePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 34,
     paddingHorizontal: space[14],
-    paddingVertical: space[6],
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  hint: {
+  waveCaption: {
     fontSize: 11,
+    letterSpacing: 0.4,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: -space[4],
+    marginBottom: space[6],
+    paddingHorizontal: space[2],
+  },
+  timeText: {
+    fontSize: 11,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
+  controlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[12],
+    paddingTop: space[2],
+  },
+  playButton: {
+    width: 46,
+    height: 46,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
+  hintText: {
+    flex: 1,
+    fontSize: 11,
+    lineHeight: 16,
   },
 });

@@ -32,7 +32,9 @@ export function VinylCover({
   const { colors, mode, reducedMotion } = useTheme();
   const [vinyl, setVinyl] = useState(false);
   const spin = useRef(new Animated.Value(0)).current;
+  const pulse = useRef(new Animated.Value(0.5)).current;
   const animate = vinyl && playing && motionEnabled(reducedMotion);
+  const breathing = playing && motionEnabled(reducedMotion);
 
   useEffect(() => {
     if (!animate) {
@@ -54,9 +56,49 @@ export function VinylCover({
     };
   }, [animate, spin]);
 
+  useEffect(() => {
+    if (!breathing) {
+      pulse.stopAnimation();
+      pulse.setValue(0.5);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 2600,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 2600,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [breathing, pulse]);
+
   const rotate = spin.interpolate({
     inputRange: [0, 1],
     outputRange: ['0deg', '360deg'],
+  });
+  const glowScale = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.96, 1.06],
+  });
+  const innerGlowScale = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.98, 1.03],
+  });
+  const glowOpacity = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.78, 1],
   });
 
   const stage = size + 44;
@@ -72,7 +114,7 @@ export function VinylCover({
     <View style={[styles.stage, { width: stage, height: stage }]}>
       {glow ? (
         <>
-          <View
+          <Animated.View
             pointerEvents="none"
             style={{
               position: 'absolute',
@@ -85,9 +127,11 @@ export function VinylCover({
                 colors.accent,
                 mode === 'dark' ? 0.16 : 0.13,
               ),
+              opacity: glowOpacity,
+              transform: [{ scale: glowScale }],
             }}
           />
-          <View
+          <Animated.View
             pointerEvents="none"
             style={{
               position: 'absolute',
@@ -100,6 +144,8 @@ export function VinylCover({
                 colors.accent,
                 mode === 'dark' ? 0.22 : 0.18,
               ),
+              opacity: glowOpacity,
+              transform: [{ scale: innerGlowScale }],
             }}
           />
         </>

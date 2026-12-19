@@ -1,8 +1,9 @@
-import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import type { RepeatMode } from '../../core/types';
 import { Icon } from '../../design/components/Icon';
 import { TransportIcon } from '../../design/components/TransportIcon';
+import { motionEnabled } from '../../design/motion';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 
@@ -29,10 +30,70 @@ export function TransportControls({
   onCycleRepeat,
   onToggleShuffle,
 }: TransportControlsProps) {
-  const { colors, mode } = useTheme();
+  const { colors, mode, reducedMotion } = useTheme();
   const playSize = compact ? 56 : 72;
   const sideSize = compact ? 22 : 26;
   const sideButtonSize = compact ? 42 : 48;
+  const pulseA = useRef(new Animated.Value(0)).current;
+  const pulseB = useRef(new Animated.Value(0)).current;
+  const pulsing = playing && motionEnabled(reducedMotion);
+
+  useEffect(() => {
+    if (!pulsing) {
+      pulseA.stopAnimation();
+      pulseB.stopAnimation();
+      pulseA.setValue(0);
+      pulseB.setValue(0);
+      return;
+    }
+    const makePulse = (value: Animated.Value, delay: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(value, {
+            toValue: 1,
+            duration: 1900,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(value, {
+            toValue: 0,
+            duration: 0,
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+    const loopA = makePulse(pulseA, 0);
+    const loopB = makePulse(pulseB, 950);
+    loopA.start();
+    loopB.start();
+    return () => {
+      loopA.stop();
+      loopB.stop();
+    };
+  }, [pulseA, pulseB, pulsing]);
+
+  const ringSize = playSize + 18;
+  const pulseStyle = (value: Animated.Value) => ({
+    position: 'absolute' as const,
+    width: ringSize,
+    height: ringSize,
+    borderRadius: ringSize / 2,
+    borderWidth: 2,
+    borderColor: colors.accent,
+    opacity: value.interpolate({
+      inputRange: [0, 0.2, 1],
+      outputRange: [0, 0.38, 0],
+    }),
+    transform: [
+      {
+        scale: value.interpolate({
+          inputRange: [0, 1],
+          outputRange: [1, 1.55],
+        }),
+      },
+    ],
+  });
 
   return (
     <View style={[styles.row, compact ? styles.rowCompact : null]}>
@@ -96,6 +157,12 @@ export function TransportControls({
             opacity: mode === 'dark' ? 0.5 : 0.55,
           }}
         />
+        {pulsing ? (
+          <>
+            <Animated.View pointerEvents="none" style={pulseStyle(pulseA)} />
+            <Animated.View pointerEvents="none" style={pulseStyle(pulseB)} />
+          </>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={playing ? '暂停' : '播放'}
