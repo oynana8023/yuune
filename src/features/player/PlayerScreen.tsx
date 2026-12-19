@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  FlatList,
   PanResponder,
   Pressable,
   StyleSheet,
@@ -254,63 +255,73 @@ export function PlayerScreen() {
         visible={queueVisible}
         title={`播放队列 · ${queue.length}`}
         onClose={() => setQueueVisible(false)}
+        scrollable={false}
       >
-        {queue.map((track, index) => (
-          <View key={`${track.id}-${index}`} style={styles.queueRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`播放 ${track.title}`}
-              onPress={() => {
-                setQueueVisible(false);
-                void jumpTo(index);
-              }}
-              style={({ pressed }) => [
-                styles.queueMain,
-                { opacity: pressed ? 0.65 : 1 },
-              ]}
-            >
-              <Cover
-                uri={track.artworkUri}
-                title={track.title}
-                size={40}
-                borderRadius={radius[8]}
-              />
-              <View style={styles.queueInfo}>
+        <FlatList
+          data={queue}
+          keyExtractor={(item, index) => `${item.id}-${index}`}
+          showsVerticalScrollIndicator={false}
+          extraData={currentIndex}
+          initialNumToRender={12}
+          renderItem={({ item: track, index }) => (
+            <View style={styles.queueRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`播放 ${track.title}`}
+                onPress={() => {
+                  setQueueVisible(false);
+                  void jumpTo(index);
+                }}
+                style={({ pressed }) => [
+                  styles.queueMain,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <Cover
+                  uri={track.artworkUri}
+                  title={track.title}
+                  size={40}
+                  borderRadius={radius[8]}
+                />
+                <View style={styles.queueInfo}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.queueTitle,
+                      {
+                        color:
+                          index === currentIndex ? colors.accent : colors.text,
+                      },
+                    ]}
+                  >
+                    {track.title}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.queueArtist, { color: colors.textMuted }]}
+                  >
+                    {track.artist}
+                  </Text>
+                </View>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`从队列移除 ${track.title}`}
+                hitSlop={8}
+                onPress={() => {
+                  void removeFromQueue(index);
+                }}
+                style={styles.queueRemove}
+              >
                 <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.queueTitle,
-                    {
-                      color:
-                        index === currentIndex ? colors.accent : colors.text,
-                    },
-                  ]}
+                  style={[styles.queueRemoveText, { color: colors.textMuted }]}
                 >
-                  {track.title}
+                  ×
                 </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.queueArtist, { color: colors.textMuted }]}
-                >
-                  {track.artist}
-                </Text>
-              </View>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`从队列移除 ${track.title}`}
-              hitSlop={8}
-              onPress={() => {
-                void removeFromQueue(index);
-              }}
-              style={styles.queueRemove}
-            >
-              <Text style={[styles.queueRemoveText, { color: colors.textMuted }]}>
-                ×
-              </Text>
-            </Pressable>
-          </View>
-        ))}
+              </Pressable>
+            </View>
+          )}
+        />
       </BottomSheet>
 
       <BottomSheet

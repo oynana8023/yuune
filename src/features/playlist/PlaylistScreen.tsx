@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
+  FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -92,44 +92,47 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
           />
         </View>
       ) : (
-        <ScrollView
-          contentContainerStyle={styles.content}
+        <FlatList
+          data={list}
+          keyExtractor={item => item.id}
           showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.hero}>
-            <Cover
-              uri={coverTrack?.artworkUri}
-              title={playlist.name}
-              size={92}
-              borderRadius={radius[8]}
-            />
-            <View style={styles.heroInfo}>
-              <Text
-                numberOfLines={2}
-                style={[styles.heroTitle, { color: colors.text }]}
-              >
-                {playlist.name}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[styles.heroSub, { color: colors.textMuted }]}
-              >
-                {list.length} 首歌曲
-              </Text>
-              <View style={styles.heroAction}>
-                <PrimaryButton
-                  label="播放全部"
-                  compact
-                  onPress={() => {
-                    void playTrack(list[0], list);
-                  }}
-                />
+          contentContainerStyle={styles.content}
+          extraData={currentTrack?.id ?? null}
+          ListHeaderComponent={
+            <View style={styles.hero}>
+              <Cover
+                uri={coverTrack?.artworkUri}
+                title={playlist.name}
+                size={92}
+                borderRadius={radius[8]}
+              />
+              <View style={styles.heroInfo}>
+                <Text
+                  numberOfLines={2}
+                  style={[styles.heroTitle, { color: colors.text }]}
+                >
+                  {playlist.name}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.heroSub, { color: colors.textMuted }]}
+                >
+                  {list.length} 首歌曲
+                </Text>
+                <View style={styles.heroAction}>
+                  <PrimaryButton
+                    label="播放全部"
+                    compact
+                    onPress={() => {
+                      void playTrack(list[0], list);
+                    }}
+                  />
+                </View>
               </View>
             </View>
-          </View>
-          {list.map((track, index) => (
+          }
+          renderItem={({ item: track, index }) => (
             <TrackRow
-              key={track.id}
               track={track}
               index={index}
               active={currentTrack?.id === track.id}
@@ -140,8 +143,8 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
                 openTrackMenu(track, { playlistId: playlist.id })
               }
             />
-          ))}
-        </ScrollView>
+          )}
+        />
       )}
 
       <ActionSheet

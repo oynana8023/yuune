@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  ScrollView,
+  FlatList,
   StyleSheet,
   Text,
   TextInput,
@@ -12,6 +12,7 @@ import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import type { UnifiedSearchResult } from '../../core/search/searchAll';
+import type { Track } from '../../core/types';
 import { EmptyState } from '../../design/components/EmptyState';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
 import { TrackRow } from '../../design/components/TrackRow';
@@ -19,6 +20,13 @@ import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { useTrackMenu } from '../track/TrackMenuProvider';
+
+type SearchListItem =
+  | { type: 'header'; key: string; title: string; loading?: boolean }
+  | { type: 'note'; key: string; text: string }
+  | { type: 'track'; key: string; track: Track; context: Track[] }
+  | { type: 'empty'; key: string }
+  | { type: 'pluginHint'; key: string };
 
 export function SearchScreen() {
   const { colors } = useTheme();
@@ -76,6 +84,121 @@ export function SearchScreen() {
         )),
   );
 
+  const items = useMemo<SearchListItem[]>(() => {
+    if (!result) {
+      return [];
+    }
+    const next: SearchListItem[] = [];
+    if (result.local.length > 0) {
+      next.push({
+        type: 'header',
+        key: 'header-local',
+        title: `本地音乐 · ${result.local.length}`,
+      });
+      result.local.forEach(track => {
+        next.push({
+          type: 'track',
+          key: `local-${track.id}`,
+          track,
+          context: result.local,
+        });
+      });
+    }
+    result.pluginGroups.forEach(group => {
+      next.push({
+        type: 'header',
+        key: `header-${group.pluginId}`,
+        title: `${group.pluginName} · ${group.tracks.length}`,
+        loading: searching,
+      });
+      if (group.error) {
+        next.push({
+          type: 'note',
+          key: `note-${group.pluginId}`,
+          text: group.error,
+        });
+      } else if (group.tracks.length === 0) {
+        next.push({
+          type: 'note',
+          key: `note-${group.pluginId}`,
+          text: '该插件没有返回结果',
+        });
+      } else {
+        group.tracks.forEach((track, index) => {
+          next.push({
+            type: 'track',
+            key: `plugin-${group.pluginId}-${track.id}-${index}`,
+            track,
+            context: group.tracks,
+          });
+        });
+      }
+    });
+    if (!searching && !hasAnyResult) {
+      next.push({ type: 'empty', key: 'empty' });
+    }
+    if (enabledPlugins.length === 0) {
+      next.push({ type: 'pluginHint', key: 'pluginHint' });
+    }
+    return next;
+  }, [result, searching, hasAnyResult, enabledPlugins.length]);
+
+  const renderItem = ({ item }: { item: SearchListItem }) => {
+    if (item.type === 'header') {
+      return (
+        <View style={styles.groupHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {item.title}
+          </Text>
+          {item.loading ? (
+            <ActivityIndicator size="small" color={colors.textMuted} />
+          ) : null}
+        </View>
+      );
+    }
+    if (item.type === 'note') {
+      return (
+        <Text style={[styles.groupNote, { color: colors.textMuted }]}>
+          {item.text}
+        </Text>
+      );
+    }
+    if (item.type === 'empty') {
+      return (
+        <EmptyState
+          title="没有找到相关音乐"
+          description="换个关键词试试，或检查插件是否已启用"
+        />
+      );
+    }
+    if (item.type === 'pluginHint') {
+      return (
+        <View style={styles.pluginHint}>
+          <Text style={[styles.pluginHintText, { color: colors.textMuted }]}>
+            当前只搜索了本地曲库，还没有启用音源插件
+          </Text>
+          <PrimaryButton
+            label="安装音源插件"
+            variant="soft"
+            compact
+            onPress={() => navigation.push({ name: 'plugins' })}
+          />
+        </View>
+      );
+    }
+    return (
+      <TrackRow
+        track={item.track}
+        showCover
+        active={currentTrack?.id === item.track.id}
+        onPress={() => {
+          void playTrack(item.track, item.context);
+        }}
+        onMore={() => openTrackMenu(item.track)}
+      />
+    );
+  };
+
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { paddingTop: insets.top + space[16] }]}>
@@ -83,6 +206,7 @@ export function SearchScreen() {
         <TextInput
           value={query}
           onChangeText={setQuery}
+          accessibilityLabel="搜索歌曲"
           placeholder="搜索本地歌曲或插件音源"
           placeholderTextColor={colors.textMuted}
           returnKeyType="search"
@@ -100,12 +224,8 @@ export function SearchScreen() {
         />
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {!query.trim() ? (
+      {!query.trim() ? (
+        <View style={styles.stateWrap}>
           <EmptyState
             title="想听点什么？"
             description={
@@ -122,103 +242,28 @@ export function SearchScreen() {
                 : undefined
             }
           />
-        ) : null}
-
-        {query.trim() && searching && !result ? (
+        </View>
+      ) : !result ? (
+        <View style={styles.stateWrap}>
           <View style={styles.loadingBox}>
             <ActivityIndicator color={colors.accent} />
             <Text style={[styles.loadingText, { color: colors.textMuted }]}>
               正在搜索…
             </Text>
           </View>
-        ) : null}
-
-        {result ? (
-          <View>
-            {result.local.length > 0 ? (
-              <View style={styles.section}>
-                <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                  本地音乐 · {result.local.length}
-                </Text>
-                {result.local.map(track => (
-                  <TrackRow
-                    key={track.id}
-                    track={track}
-                    showCover
-                    active={currentTrack?.id === track.id}
-                    onPress={() => {
-                      void playTrack(track, result.local);
-                    }}
-                    onMore={() => openTrackMenu(track)}
-                  />
-                ))}
-              </View>
-            ) : null}
-
-            {result.pluginGroups.map(group => (
-              <View key={group.pluginId} style={styles.section}>
-                <View style={styles.groupHeader}>
-                  <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                    {group.pluginName} · {group.tracks.length}
-                  </Text>
-                  {searching ? (
-                    <ActivityIndicator size="small" color={colors.textMuted} />
-                  ) : null}
-                </View>
-                {group.error ? (
-                  <Text
-                    style={[styles.groupError, { color: colors.textMuted }]}
-                  >
-                    {group.error}
-                  </Text>
-                ) : group.tracks.length === 0 ? (
-                  <Text
-                    style={[styles.groupError, { color: colors.textMuted }]}
-                  >
-                    该插件没有返回结果
-                  </Text>
-                ) : (
-                  group.tracks.map(track => (
-                    <TrackRow
-                      key={track.id}
-                      track={track}
-                      showCover
-                      active={currentTrack?.id === track.id}
-                      onPress={() => {
-                        void playTrack(track, group.tracks);
-                      }}
-                      onMore={() => openTrackMenu(track)}
-                    />
-                  ))
-                )}
-              </View>
-            ))}
-
-            {!searching && !hasAnyResult ? (
-              <EmptyState
-                title="没有找到相关音乐"
-                description="换个关键词试试，或检查插件是否已启用"
-              />
-            ) : null}
-
-            {enabledPlugins.length === 0 ? (
-              <View style={styles.pluginHint}>
-                <Text
-                  style={[styles.pluginHintText, { color: colors.textMuted }]}
-                >
-                  当前只搜索了本地曲库，还没有启用音源插件
-                </Text>
-                <PrimaryButton
-                  label="安装音源插件"
-                  variant="soft"
-                  compact
-                  onPress={() => navigation.push({ name: 'plugins' })}
-                />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-      </ScrollView>
+        </View>
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={item => item.key}
+          renderItem={renderItem}
+          extraData={currentTrack?.id ?? null}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.content}
+          initialNumToRender={16}
+        />
+      )}
     </View>
   );
 }
@@ -248,6 +293,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[20],
     paddingBottom: space[32],
   },
+  stateWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: space[20],
+  },
   loadingBox: {
     alignItems: 'center',
     paddingVertical: space[32],
@@ -255,9 +305,6 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 13,
-  },
-  section: {
-    marginTop: space[20],
   },
   sectionTitle: {
     fontSize: 14,
@@ -268,8 +315,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginTop: space[20],
   },
-  groupError: {
+  groupNote: {
     fontSize: 12,
     paddingVertical: space[12],
   },

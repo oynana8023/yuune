@@ -66,9 +66,30 @@ export function Slider({ value, max, color, trackColor, onSlideEnd }: SliderProp
   const shown = dragging ? dragValue : Math.min(Math.max(value, 0), safeMax);
   const ratio = Math.min(1, Math.max(0, shown / safeMax));
   const fillWidth = `${ratio * 100}%` as DimensionValue;
+  const clampedShown = Math.min(Math.max(shown, 0), safeMax);
+  const step = 5000;
 
   return (
     <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="播放进度"
+      accessibilityValue={{
+        min: 0,
+        max: Math.round(safeMax),
+        now: Math.round(clampedShown),
+      }}
+      accessibilityActions={[
+        { name: 'increment', label: '快进五秒' },
+        { name: 'decrement', label: '快退五秒' },
+      ]}
+      onAccessibilityAction={event => {
+        if (event.nativeEvent.actionName === 'increment') {
+          onSlideEnd(Math.min(safeMax, clampedShown + step));
+        } else if (event.nativeEvent.actionName === 'decrement') {
+          onSlideEnd(Math.max(0, clampedShown - step));
+        }
+      }}
       style={styles.wrap}
       onLayout={event => {
         const nextWidth = event.nativeEvent.layout.width;

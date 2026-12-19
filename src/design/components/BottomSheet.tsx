@@ -15,6 +15,8 @@ interface BottomSheetProps {
   visible: boolean;
   title?: string;
   onClose: () => void;
+  /** 关闭内置 ScrollView，由内容自行提供虚拟化列表 */
+  scrollable?: boolean;
   children: React.ReactNode;
 }
 
@@ -22,6 +24,7 @@ export function BottomSheet({
   visible,
   title,
   onClose,
+  scrollable = true,
   children,
 }: BottomSheetProps) {
   const { colors } = useTheme();
@@ -54,13 +57,17 @@ export function BottomSheet({
           {title ? (
             <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
           ) : null}
-          <ScrollView
-            bounces={false}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          >
-            {children}
-          </ScrollView>
+          {scrollable ? (
+            <ScrollView
+              bounces={false}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={styles.body}>{children}</View>
+          )}
         </View>
       </View>
     </Modal>
@@ -91,5 +98,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginBottom: space[12],
+  },
+  body: {
+    flexShrink: 1,
   },
 });

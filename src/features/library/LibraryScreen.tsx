@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -65,55 +65,68 @@ export function LibraryScreen() {
     void playTrack(track, list);
   };
 
-  const renderSongs = () => (
-    <View>
-      <View style={styles.sortRow}>
-        {SORTS.map(item => {
-          const active = sortKey === item.key;
-          return (
-            <Pressable
-              key={item.key}
-              accessibilityRole="button"
-              accessibilityLabel={`按${item.label}排序`}
-              onPress={() => setSortKey(item.key)}
+  const sortHeader = (
+    <View style={styles.sortRow}>
+      {SORTS.map(item => {
+        const active = sortKey === item.key;
+        return (
+          <Pressable
+            key={item.key}
+            accessibilityRole="button"
+            accessibilityLabel={`按${item.label}排序`}
+            onPress={() => setSortKey(item.key)}
+            style={[
+              styles.sortPill,
+              {
+                backgroundColor: active ? colors.accentSoft : colors.surface,
+                borderColor: active ? colors.accent : colors.border,
+              },
+            ]}
+          >
+            <Text
               style={[
-                styles.sortPill,
-                {
-                  backgroundColor: active ? colors.accentSoft : colors.surface,
-                  borderColor: active ? colors.accent : colors.border,
-                },
+                styles.sortText,
+                { color: active ? colors.accent : colors.textMuted },
               ]}
             >
-              <Text
-                style={[
-                  styles.sortText,
-                  { color: active ? colors.accent : colors.textMuted },
-                ]}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {sortedTracks.map((track, index) => (
+              {item.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  const renderSongs = () => (
+    <FlatList
+      data={sortedTracks}
+      keyExtractor={item => item.id}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+      initialNumToRender={20}
+      extraData={currentTrack?.id ?? null}
+      ListHeaderComponent={sortHeader}
+      renderItem={({ item: track, index }) => (
         <TrackRow
-          key={track.id}
           track={track}
           index={index}
           active={currentTrack?.id === track.id}
           onPress={() => handlePlay(track, sortedTracks)}
           onMore={() => openTrackMenu(track)}
         />
-      ))}
-    </View>
+      )}
+    />
   );
 
   const renderAlbums = () => (
-    <View>
-      {albums.map(album => (
+    <FlatList
+      data={albums}
+      keyExtractor={item => item.key}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+      initialNumToRender={12}
+      renderItem={({ item: album }) => (
         <Pressable
-          key={album.key}
           accessibilityRole="button"
           accessibilityLabel={`专辑 ${album.name}`}
           onPress={() =>
@@ -150,15 +163,19 @@ export function LibraryScreen() {
           </View>
           <Text style={[styles.chevron, { color: colors.textMuted }]}>›</Text>
         </Pressable>
-      ))}
-    </View>
+      )}
+    />
   );
 
   const renderArtists = () => (
-    <View>
-      {artists.map(artist => (
+    <FlatList
+      data={artists}
+      keyExtractor={item => item.key}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+      initialNumToRender={12}
+      renderItem={({ item: artist }) => (
         <Pressable
-          key={artist.key}
           accessibilityRole="button"
           accessibilityLabel={`歌手 ${artist.name}`}
           onPress={() =>
@@ -195,8 +212,8 @@ export function LibraryScreen() {
           </View>
           <Text style={[styles.chevron, { color: colors.textMuted }]}>›</Text>
         </Pressable>
-      ))}
-    </View>
+      )}
+    />
   );
 
   const renderBody = () => {
@@ -212,38 +229,44 @@ export function LibraryScreen() {
     }
     if (permissionGranted === false || tracks.length === 0) {
       return (
-        <EmptyState
-          title={
-            permissionGranted === false
-              ? '需要读取本地音乐权限'
-              : '还没有发现本地音乐'
-          }
-          description={
-            permissionGranted === false
-              ? '予音只读取本机音频文件用于播放，不会上传任何内容'
-              : '把音频文件放进手机后，点击重新扫描'
-          }
-          actionLabel={
-            permissionGranted === false ? '授权并扫描' : '重新扫描'
-          }
-          onAction={() => {
-            void refreshLibrary(true);
-          }}
-        />
+        <View style={styles.emptyWrap}>
+          <EmptyState
+            title={
+              permissionGranted === false
+                ? '需要读取本地音乐权限'
+                : '还没有发现本地音乐'
+            }
+            description={
+              permissionGranted === false
+                ? '予音只读取本机音频文件用于播放，不会上传任何内容'
+                : '把音频文件放进手机后，点击重新扫描'
+            }
+            actionLabel={
+              permissionGranted === false ? '授权并扫描' : '重新扫描'
+            }
+            onAction={() => {
+              void refreshLibrary(true);
+            }}
+          />
+        </View>
       );
     }
     if (segment === 'albums') {
       return albums.length > 0 ? (
         renderAlbums()
       ) : (
-        <EmptyState title="暂无专辑" />
+        <View style={styles.emptyWrap}>
+          <EmptyState title="暂无专辑" />
+        </View>
       );
     }
     if (segment === 'artists') {
       return artists.length > 0 ? (
         renderArtists()
       ) : (
-        <EmptyState title="暂无歌手" />
+        <View style={styles.emptyWrap}>
+          <EmptyState title="暂无歌手" />
+        </View>
       );
     }
     return renderSongs();
@@ -312,12 +335,7 @@ export function LibraryScreen() {
           })}
         </View>
       ) : null}
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        {renderBody()}
-      </ScrollView>
+      {renderBody()}
     </View>
   );
 }
@@ -389,11 +407,18 @@ const styles = StyleSheet.create({
     marginLeft: space[8],
   },
   centerBox: {
+    flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: space[32],
     gap: space[12],
   },
   centerText: {
     fontSize: 13,
+  },
+  emptyWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: space[20],
   },
 });

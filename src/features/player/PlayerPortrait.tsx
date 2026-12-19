@@ -19,7 +19,7 @@ import { TransportControls } from './TransportControls';
 /** 竖屏播放页：三套布局（留白 / 封面 / 歌词剧场）共用底部控制区。 */
 export function PlayerPortrait(props: PlayerLayoutProps) {
   const { colors } = useTheme();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const {
     track,
     layout,
@@ -33,7 +33,7 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
   } = props;
 
   const playing = props.status === 'playing' || props.status === 'buffering';
-  const coverSize = Math.min(width - 72, 320);
+  const coverSize = Math.max(120, Math.min(width - 72, height * 0.34, 320));
   const activeText =
     activeLineIndex >= 0 && lines[activeLineIndex]
       ? lines[activeLineIndex].text

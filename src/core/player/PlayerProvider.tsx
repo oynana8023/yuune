@@ -79,6 +79,7 @@ function isDirectUri(uri: string): boolean {
 interface SessionData {
   queue?: Track[];
   index?: number;
+  position?: number;
 }
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
@@ -111,6 +112,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const nativeLoadedRef = useRef(false);
   const defaultsAppliedRef = useRef(false);
   const lastRecordedRef = useRef<string | null>(null);
+  const lastPositionSaveRef = useRef(0);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const applyStatus = useCallback((next: PlaybackStatus) => {
@@ -152,6 +154,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const persistSession = useCallback(() => {
+    lastPositionSaveRef.current = Date.now();
+    void saveJSON(STORAGE_KEYS.player, {
+      queue: queueRef.current.slice(0, MAX_PERSISTED_QUEUE),
+      index: indexRef.current,
+      position: Math.max(0, Math.round(positionRef.current)),
+    });
+  }, []);
+
   useEffect(() => {
     return () => {
       if (noticeTimerRef.current) {
@@ -189,8 +200,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           Math.max(rawIndex, 0),
           storedQueue.length - 1,
         );
+        const storedDuration = storedQueue[idx].duration || 0;
+        const rawPosition =
+          typeof session.position === 'number' &&
+          Number.isFinite(session.position)
+            ? session.position
+            : 0;
+        const restoredPosition =
+          storedDuration > 0
+            ? Math.min(
+                Math.max(rawPosition, 0),
+                Math.max(storedDuration - 1000, 0),
+              )
+            : Math.max(rawPosition, 0);
         applyQueue(storedQueue, idx);
-        setDuration(storedQueue[idx].duration || 0);
+        applyPosition(restoredPosition);
+        setDuration(storedDuration);
         applyStatus('paused');
       }
       setSessionReady(true);
@@ -198,17 +223,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [applyQueue, applyStatus]);
+  }, [applyPosition, applyQueue, applyStatus]);
 
   useEffect(() => {
     if (!sessionReady) {
       return;
     }
-    saveJSON(STORAGE_KEYS.player, {
-      queue: queue.slice(0, MAX_PERSISTED_QUEUE),
-      index: currentIndex,
-    });
-  }, [sessionReady, queue, currentIndex]);
+    persistSession();
+  }, [sessionReady, queue, currentIndex, persistSession]);
+
+  useEffect(() => {
+    if (!sessionReady) {
+      return;
+    }
+    persistSession();
+  }, [sessionReady, status, persistSession]);
 
   const currentTrack = useMemo(
     () =>
@@ -317,6 +346,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const savedPosition = positionRef.current;
       await playTracks(currentQueue, idx);
       if (savedPosition > 0) {
+        applyPosition(savedPosition);
         await playerSeek(savedPosition);
       }
       return;
@@ -387,9 +417,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     async (positionMs: number) => {
       const target = Math.max(0, Math.round(positionMs));
       applyPosition(target);
+      persistSession();
       await playerSeek(target);
     },
-    [applyPosition],
+    [applyPosition, persistSession],
   );
 
   const cycleRepeat = useCallback(() => {
@@ -580,9 +611,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (state.status && state.status !== statusRef.current) {
         applyStatus(state.status);
       }
+      if (Date.now() - lastPositionSaveRef.current >= 5000) {
+        persistSession();
+      }
     }, 500);
     return () => clearInterval(timer);
-  }, [status, applyPosition, applyStatus]);
+  }, [status, applyPosition, applyStatus, persistSession]);
 
   // 记录播放历史（每次切歌记录一次）
   useEffect(() => {

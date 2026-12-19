@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { groupAlbums } from '../../core/library/grouping';
 import { useLibrary } from '../../core/library/LibraryProvider';
@@ -90,42 +90,45 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
           <EmptyState title={emptyTitle} description={emptyDesc} />
         </View>
       ) : (
-        <ScrollView
-          contentContainerStyle={styles.content}
+        <FlatList
+          data={list}
+          keyExtractor={item => item.id}
           showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.hero}>
-            <Cover
-              uri={coverTrack?.artworkUri}
-              title={title}
-              size={92}
-              borderRadius={kind === 'album' ? radius[8] : radius[16]}
-            />
-            <View style={styles.heroInfo}>
-              <Text
-                numberOfLines={2}
-                style={[styles.heroTitle, { color: colors.text }]}
-              >
-                {title}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[styles.heroSub, { color: colors.textMuted }]}
-              >
-                {subtitle}
-              </Text>
-              <View style={styles.heroAction}>
-                <PrimaryButton
-                  label="播放全部"
-                  compact
-                  onPress={handlePlayAll}
-                />
+          contentContainerStyle={styles.content}
+          extraData={currentTrack?.id ?? null}
+          ListHeaderComponent={
+            <View style={styles.hero}>
+              <Cover
+                uri={coverTrack?.artworkUri}
+                title={title}
+                size={92}
+                borderRadius={kind === 'album' ? radius[8] : radius[16]}
+              />
+              <View style={styles.heroInfo}>
+                <Text
+                  numberOfLines={2}
+                  style={[styles.heroTitle, { color: colors.text }]}
+                >
+                  {title}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.heroSub, { color: colors.textMuted }]}
+                >
+                  {subtitle}
+                </Text>
+                <View style={styles.heroAction}>
+                  <PrimaryButton
+                    label="播放全部"
+                    compact
+                    onPress={handlePlayAll}
+                  />
+                </View>
               </View>
             </View>
-          </View>
-          {list.map((track, index) => (
+          }
+          renderItem={({ item: track, index }) => (
             <TrackRow
-              key={track.id}
               track={track}
               index={index}
               active={currentTrack?.id === track.id}
@@ -134,8 +137,8 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
               }}
               onMore={() => openTrackMenu(track)}
             />
-          ))}
-        </ScrollView>
+          )}
+        />
       )}
     </View>
   );

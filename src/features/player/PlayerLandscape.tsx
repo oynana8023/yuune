@@ -33,7 +33,10 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   } = props;
 
   const playing = props.status === 'playing' || props.status === 'buffering';
-  const coverSize = Math.min(height - 150, (width - 72) / 2, 260);
+  const coverSize = Math.max(
+    100,
+    Math.min(height - 170, (width - 72) / 2, 260),
+  );
   const activeText =
     activeLineIndex >= 0 && lines[activeLineIndex]
       ? lines[activeLineIndex].text
