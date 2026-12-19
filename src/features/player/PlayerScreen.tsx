@@ -65,9 +65,15 @@ export function PlayerScreen() {
     removeFromQueue,
     startSleepTimer,
     cancelSleepTimer,
+    showNotice,
   } = usePlayer();
   const { position, duration } = usePlayerProgress();
-  const { lines, loading: lyricsLoading } = useCurrentLyrics();
+  const {
+    lines,
+    loading: lyricsLoading,
+    searching: lyricsSearching,
+    searchLyrics,
+  } = useCurrentLyrics();
 
   const [layout, setLayout] = useState<PlayerLayout>(
     settings.appearance.defaultLayout,
@@ -75,6 +81,10 @@ export function PlayerScreen() {
   const [stageVisible, setStageVisible] = useState(false);
   const [queueVisible, setQueueVisible] = useState(false);
   const [sleepVisible, setSleepVisible] = useState(false);
+  const [moreVisible, setMoreVisible] = useState(false);
+  const [lyricColor, setLyricColor] = useState<string | null>(null);
+  const [lyricScale, setLyricScale] = useState(1);
+  const [lyricDelayMs, setLyricDelayMs] = useState(0);
 
   const entrance = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
@@ -121,7 +131,7 @@ export function PlayerScreen() {
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) => {
-          if (queueVisible || sleepVisible) {
+          if (queueVisible || sleepVisible || moreVisible) {
             return false;
           }
           const absX = Math.abs(gesture.dx);
@@ -155,6 +165,7 @@ export function PlayerScreen() {
     [
       queueVisible,
       sleepVisible,
+      moreVisible,
       stageVisible,
       handleNext,
       handlePrevious,
@@ -163,9 +174,19 @@ export function PlayerScreen() {
   );
 
   const activeLineIndex = useMemo(
-    () => findActiveLineIndex(lines, position),
-    [lines, position],
+    () => findActiveLineIndex(lines, Math.max(0, position - lyricDelayMs)),
+    [lines, lyricDelayMs, position],
   );
+
+  const handleSearchLyrics = useCallback(() => {
+    void (async () => {
+      const found = await searchLyrics();
+      showNotice(found ? '已匹配歌词' : '未找到歌词');
+      if (found) {
+        setMoreVisible(false);
+      }
+    })();
+  }, [searchLyrics, showNotice]);
 
   if (!currentTrack) {
     return (
@@ -202,6 +223,10 @@ export function PlayerScreen() {
     lines,
     activeLineIndex,
     lyricsLoading,
+    lyricsSearching,
+    lyricColor,
+    lyricScale,
+    lyricDelayMs,
     sleepTimer,
     sleepRemainingMs,
     insetTop: insets.top,
@@ -220,6 +245,121 @@ export function PlayerScreen() {
     onOpenQueue: () => setQueueVisible(true),
     onOpenSleep: () => setSleepVisible(true),
     onOpenSource: () => openTrackMenu(currentTrack),
+    onOpenMore: () => setMoreVisible(true),
+    onSearchLyrics: handleSearchLyrics,
+  };
+
+  const lyricPalette: { label: string; value: string | null }[] = [
+    { label: '自动', value: null },
+    { label: '白色', value: '#FFFFFF' },
+    { label: '樱粉', value: '#FF9BB8' },
+    { label: '青蓝', value: '#5CE1E6' },
+    { label: '暖金', value: '#F7C873' },
+    { label: '雾蓝', value: '#8AB4FF' },
+  ];
+
+  const adjustLyricScale = (delta: number) => {
+    setLyricScale(prev =>
+      Math.min(1.5, Math.max(0.8, Math.round((prev + delta) * 10) / 10)),
+    );
+  };
+
+  const delayLabel =
+    lyricDelayMs === 0
+      ? '0.0s'
+      : `${lyricDelayMs > 0 ? '+' : '-'}${(
+          Math.abs(lyricDelayMs) / 1000
+        ).toFixed(1)}s`;
+
+  const favoriteActive = isFavorite(currentTrack.id);
+  const repeatLabel =
+    repeat === 'off' ? '顺序播放' : repeat === 'all' ? '列表循环' : '单曲循环';
+
+  const songActions: {
+    key: string;
+    label: string;
+    icon: Parameters<typeof Icon>[0]['name'];
+    active?: boolean;
+    onPress: () => void;
+  }[] = [
+    {
+      key: 'favorite',
+      label: favoriteActive ? '已收藏' : '收藏',
+      icon: 'heart',
+      active: favoriteActive,
+      onPress: () => {
+        toggleFavorite(currentTrack);
+        showNotice(favoriteActive ? '已取消收藏' : '已收藏');
+      },
+    },
+    {
+      key: 'playlist',
+      label: '加入歌单',
+      icon: 'plus',
+      onPress: () => {
+        setMoreVisible(false);
+        openTrackMenu(currentTrack, { submenu: 'playlist' });
+      },
+    },
+    {
+      key: 'queue',
+      label: '播放队列',
+      icon: 'queue',
+      onPress: () => {
+        setMoreVisible(false);
+        setQueueVisible(true);
+      },
+    },
+    {
+      key: 'shuffle',
+      label: shuffle ? '随机播放中' : '随机播放',
+      icon: 'shuffle',
+      active: shuffle,
+      onPress: () => {
+        toggleShuffle();
+      },
+    },
+    {
+      key: 'repeat',
+      label: repeatLabel,
+      icon: repeat === 'one' ? 'repeatOne' : 'repeat',
+      active: repeat !== 'off',
+      onPress: () => {
+        cycleRepeat();
+      },
+    },
+    {
+      key: 'sleep',
+      label: '定时关闭',
+      icon: 'timer',
+      active: Boolean(sleepTimer),
+      onPress: () => {
+        setMoreVisible(false);
+        setSleepVisible(true);
+      },
+    },
+    {
+      key: 'source',
+      label: '换源',
+      icon: 'swap',
+      onPress: () => {
+        setMoreVisible(false);
+        openTrackMenu(currentTrack);
+      },
+    },
+  ];
+
+  const jumpLyric = (delta: number) => {
+    if (lines.length === 0) {
+      return;
+    }
+    const currentIndex = Math.max(0, activeLineIndex);
+    const targetIndex = Math.min(
+      lines.length - 1,
+      Math.max(0, currentIndex + delta),
+    );
+    setMoreVisible(false);
+    handleSeek(lines[targetIndex].time);
   };
 
   return (
@@ -383,6 +523,249 @@ export function PlayerScreen() {
           </Pressable>
         ) : null}
       </BottomSheet>
+
+      <BottomSheet
+        visible={moreVisible}
+        title="功能"
+        onClose={() => setMoreVisible(false)}
+      >
+        <View style={styles.moreSection}>
+          <Text style={[styles.moreSectionTitle, { color: colors.textMuted }]}>
+            歌词
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="搜索歌词"
+            disabled={lyricsSearching}
+            onPress={handleSearchLyrics}
+            style={({ pressed }) => [
+              styles.moreSearchRow,
+              {
+                backgroundColor: colors.surfaceAlt,
+                borderColor: colors.border,
+                opacity: pressed || lyricsSearching ? 0.65 : 1,
+              },
+            ]}
+          >
+            <Icon name="search" size={17} color={colors.accent} />
+            <Text style={[styles.moreSearchText, { color: colors.text }]}>
+              {lyricsSearching ? '正在按音源顺序搜索歌词…' : '搜索歌词'}
+            </Text>
+          </Pressable>
+
+          <View style={styles.moreRow}>
+            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
+              颜色
+            </Text>
+            <View style={styles.swatchRow}>
+              {lyricPalette.map(item => {
+                const selected = lyricColor === item.value;
+                return (
+                  <Pressable
+                    key={item.label}
+                    accessibilityRole="button"
+                    accessibilityLabel={`歌词颜色 ${item.label}`}
+                    onPress={() => setLyricColor(item.value)}
+                    style={[
+                      styles.swatchOuter,
+                      {
+                        borderColor: selected ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.swatchInner,
+                        {
+                          backgroundColor: item.value ?? colors.textMuted,
+                        },
+                      ]}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.moreRow}>
+            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
+              大小
+            </Text>
+            <View style={styles.stepper}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="减小歌词字号"
+                onPress={() => adjustLyricScale(-0.1)}
+                style={[
+                  styles.stepButton,
+                  { backgroundColor: colors.surfaceAlt },
+                ]}
+              >
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  A-
+                </Text>
+              </Pressable>
+              <Text style={[styles.stepValue, { color: colors.text }]}>
+                {Math.round(lyricScale * 100)}%
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="增大歌词字号"
+                onPress={() => adjustLyricScale(0.1)}
+                style={[
+                  styles.stepButton,
+                  { backgroundColor: colors.surfaceAlt },
+                ]}
+              >
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  A+
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.moreRow}>
+            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
+              延迟
+            </Text>
+            <View style={styles.stepper}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="歌词提前半秒"
+                onPress={() =>
+                  setLyricDelayMs(prev => Math.max(-5000, prev - 500))
+                }
+                style={[
+                  styles.stepButton,
+                  { backgroundColor: colors.surfaceAlt },
+                ]}
+              >
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  提前
+                </Text>
+              </Pressable>
+              <Text style={[styles.stepValue, { color: colors.text }]}>
+                {delayLabel}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="歌词延后半秒"
+                onPress={() =>
+                  setLyricDelayMs(prev => Math.min(5000, prev + 500))
+                }
+                style={[
+                  styles.stepButton,
+                  { backgroundColor: colors.surfaceAlt },
+                ]}
+              >
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  延后
+                </Text>
+              </Pressable>
+            </View>
+            {lyricDelayMs !== 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重置歌词延迟"
+                onPress={() => setLyricDelayMs(0)}
+                style={styles.delayReset}
+              >
+                <Text style={[styles.delayResetText, { color: colors.accent }]}>
+                  归零
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.moreRow}>
+            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
+              跳转
+            </Text>
+            <View style={styles.stepper}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="上一句歌词"
+                disabled={lines.length === 0}
+                onPress={() => jumpLyric(-1)}
+                style={[
+                  styles.stepButton,
+                  {
+                    backgroundColor: colors.surfaceAlt,
+                    opacity: lines.length === 0 ? 0.4 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  上一句
+                </Text>
+              </Pressable>
+              <Text style={[styles.stepValue, { color: colors.text }]}>
+                {lines.length > 0
+                  ? `${Math.max(1, activeLineIndex + 1)}/${lines.length}`
+                  : '--'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="下一句歌词"
+                disabled={lines.length === 0}
+                onPress={() => jumpLyric(1)}
+                style={[
+                  styles.stepButton,
+                  {
+                    backgroundColor: colors.surfaceAlt,
+                    opacity: lines.length === 0 ? 0.4 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  下一句
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+
+        <View style={[styles.moreSection, { borderTopColor: colors.border }]}>
+          <Text style={[styles.moreSectionTitle, { color: colors.textMuted }]}>
+            歌曲
+          </Text>
+          <View style={styles.songGrid}>
+            {songActions.map(action => (
+              <Pressable
+                key={action.key}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                onPress={action.onPress}
+                style={({ pressed }) => [
+                  styles.songAction,
+                  {
+                    backgroundColor: colors.surfaceAlt,
+                    borderColor: action.active ? colors.accent : colors.border,
+                    opacity: pressed ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Icon
+                  name={action.icon}
+                  size={18}
+                  color={action.active ? colors.accent : colors.text}
+                  filled={action.icon === 'heart' && action.active}
+                />
+                <Text
+                  style={[
+                    styles.songActionLabel,
+                    {
+                      color: action.active ? colors.accent : colors.text,
+                    },
+                  ]}
+                >
+                  {action.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      </BottomSheet>
     </View>
   );
 }
@@ -446,5 +829,110 @@ const styles = StyleSheet.create({
   sleepLabel: {
     fontSize: 15,
     fontWeight: '500',
+  },
+  moreSection: {
+    paddingVertical: space[4],
+  },
+  moreSectionTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    marginBottom: space[10],
+  },
+  moreSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[10],
+    paddingHorizontal: space[14],
+    height: 44,
+    borderRadius: radius[16],
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: space[12],
+  },
+  moreSearchText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  moreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 46,
+  },
+  moreLabel: {
+    width: 46,
+    fontSize: 13,
+  },
+  swatchRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[8],
+  },
+  swatchOuter: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swatchInner: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+  },
+  stepper: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[10],
+  },
+  stepButton: {
+    minWidth: 46,
+    height: 32,
+    paddingHorizontal: space[8],
+    borderRadius: radius[16],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepButtonText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  stepValue: {
+    minWidth: 52,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  delayReset: {
+    paddingHorizontal: space[8],
+    paddingVertical: space[6],
+  },
+  delayResetText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  songGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space[10],
+  },
+  songAction: {
+    flexGrow: 1,
+    flexBasis: '30%',
+    height: 48,
+    borderRadius: radius[16],
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space[8],
+    paddingHorizontal: space[8],
+  },
+  songActionLabel: {
+    fontSize: 13.5,
+    fontWeight: '600',
   },
 });

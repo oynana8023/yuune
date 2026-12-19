@@ -2,7 +2,7 @@ import React from 'react';
 import type { PlayerLayoutProps } from './playerTypes';
 import { PlayerStageView } from './PlayerStageThemes';
 
-/** 竖屏播放页入口：清透 / 液态玻璃 / 封面 / 圆盘四套歌词主题。 */
+/** 竖屏播放页入口：四套独立舞台，仅用于竖屏系统。 */
 export function PlayerPortrait(props: PlayerLayoutProps) {
   return <PlayerStageView {...props} />;
 }

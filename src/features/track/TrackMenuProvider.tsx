@@ -30,6 +30,7 @@ type Submenu = 'main' | 'playlist' | 'source';
 interface MenuOptions {
   playlistId?: string;
   onRemoved?: () => void;
+  submenu?: Submenu;
 }
 
 interface MenuTarget {
@@ -82,7 +83,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
       playlistId: options?.playlistId,
       onRemoved: options?.onRemoved,
     });
-    setSubmenu('main');
+    setSubmenu(options?.submenu ?? 'main');
     setCandidates(null);
     setSourceError(null);
     setSourceLoading(false);

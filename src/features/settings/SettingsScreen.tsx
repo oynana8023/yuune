@@ -177,10 +177,10 @@ export function SettingsScreen() {
           <View style={styles.pillWrap}>
             {renderPills(
               [
-                { value: 'minimal', label: '清透' },
-                { value: 'cover', label: '封面' },
-                { value: 'theater', label: '液态玻璃' },
-                { value: 'disc', label: '圆盘' },
+                { value: 'minimal', label: '舞台 1' },
+                { value: 'theater', label: '舞台 2' },
+                { value: 'cover', label: '舞台 3' },
+                { value: 'disc', label: '舞台 4' },
               ],
               settings.appearance.defaultLayout,
               value => {

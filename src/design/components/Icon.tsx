@@ -40,7 +40,8 @@ export type IconName =
   | 'folder'
   | 'trash'
   | 'info'
-  | 'lock';
+  | 'lock'
+  | 'stage';
 
 interface IconProps {
   name: IconName;
@@ -355,6 +356,14 @@ export function Icon({ name, size = 22, color, filled = false }: IconProps) {
               {...strokeProps}
             />
             <Path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" {...strokeProps} />
+          </>
+        );
+      case 'stage':
+        return (
+          <>
+            <Rect x={3} y={5} width={18} height={14} rx={3} {...strokeProps} />
+            <Line x1={3} y1={10} x2={21} y2={10} {...strokeProps} />
+            <Line x1={9.5} y1={10} x2={9.5} y2={19} {...strokeProps} />
           </>
         );
       default:

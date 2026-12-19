@@ -80,10 +80,10 @@ export function nextLayout(layout: PlayerLayout): PlayerLayout {
 }
 
 export const LAYOUT_LABELS: Record<PlayerLayout, string> = {
-  minimal: '清透',
-  cover: '封面',
-  theater: '液态玻璃',
-  disc: '圆盘',
+  minimal: '舞台 1',
+  theater: '舞台 2',
+  cover: '舞台 3',
+  disc: '舞台 4',
 };
 
 /** 在给定队列与循环模式下计算下一首下标；无下一首时返回 -1。 */

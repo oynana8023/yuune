@@ -21,6 +21,10 @@ export interface PlayerLayoutProps {
   lines: LyricLine[];
   activeLineIndex: number;
   lyricsLoading: boolean;
+  lyricsSearching: boolean;
+  lyricColor: string | null;
+  lyricScale: number;
+  lyricDelayMs: number;
   sleepTimer: SleepTimerState | null;
   sleepRemainingMs: number;
   insetTop: number;
@@ -39,4 +43,6 @@ export interface PlayerLayoutProps {
   onOpenQueue: () => void;
   onOpenSleep: () => void;
   onOpenSource: () => void;
+  onOpenMore: () => void;
+  onSearchLyrics: () => void;
 }

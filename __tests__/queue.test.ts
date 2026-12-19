@@ -20,12 +20,16 @@ describe('repeat and layout cycles', () => {
     expect(REPEAT_LABELS.one).toBe('单曲循环');
   });
 
-  it('cycles the three player layouts', () => {
+  it('cycles the four player stages with neutral labels', () => {
     expect(nextLayout('minimal')).toBe('theater');
     expect(nextLayout('theater')).toBe('cover');
     expect(nextLayout('cover')).toBe('disc');
     expect(nextLayout('disc')).toBe('minimal');
     expect(Object.keys(LAYOUT_LABELS)).toHaveLength(4);
+    expect(LAYOUT_LABELS.minimal).toBe('舞台 1');
+    expect(LAYOUT_LABELS.theater).toBe('舞台 2');
+    expect(LAYOUT_LABELS.cover).toBe('舞台 3');
+    expect(LAYOUT_LABELS.disc).toBe('舞台 4');
   });
 });
 

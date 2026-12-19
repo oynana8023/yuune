@@ -67,6 +67,7 @@ interface PluginContextValue {
   searchPlugins: (keyword: string) => Promise<PluginSearchGroup[]>;
   resolveTrack: (track: Track) => Promise<Track>;
   fetchLyrics: (track: Track) => Promise<string>;
+  searchLyrics: (track: Track) => Promise<string>;
   findBestMatch: (track: Track) => Promise<Track | null | undefined>;
   cacheRevision: number;
   findSourceCandidates: (track: Track) => Promise<Track[]>;
@@ -338,66 +339,117 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     [searchPlugins],
   );
 
-  const fetchLyrics = useCallback(
-    async (track: Track): Promise<string> => {
+  /** 按插件顺序逐个搜索匹配并取词，一个音源失败或取不到就继续下一个。 */
+  const fetchLyricsCore = useCallback(
+    async (track: Track, ignoreCache: boolean): Promise<string> => {
       const cache = lyricsCacheRef.current;
-      const cached = cache.get(track.id);
-      if (cached !== undefined) {
-        return cached;
-      }
-      let preferredPluginId = track.pluginId;
-      let lyricTrack = track;
-      if (track.source === 'local') {
-        const match = await findBestMatch(track);
-        if (match && match.pluginId) {
-          preferredPluginId = match.pluginId;
-          lyricTrack = match;
-          const installed = pluginsRef.current.find(
-            item => item.manifest.id === match.pluginId && item.enabled,
-          );
-          if (installed && pluginSupports(installed.manifest, 'lyrics')) {
-            try {
-              const lrc =
-                installed.engine === 'musicfree'
-                  ? await fetchMusicFreeLyrics(installed, match)
-                  : await fetchLyricsWithPlugin(installed.manifest, match);
-              if (lrc.trim()) {
-                cache.set(track.id, lrc);
-                return lrc;
-              }
-            } catch {
-              // 继续尝试其它具备歌词能力的插件
-            }
-          }
+      if (!ignoreCache) {
+        const cached = cache.get(track.id);
+        if (cached !== undefined) {
+          return cached;
         }
+      } else {
+        cache.delete(track.id);
+        localMatchCacheRef.current.delete(track.id);
       }
-      const candidates = pluginsRef.current
+
+      const keywords = buildSearchKeywords(track);
+      const plugins = pluginsRef.current
         .filter(item => item.enabled && pluginSupports(item.manifest, 'lyrics'))
         .sort((a, b) => {
-          const aScore = a.manifest.id === preferredPluginId ? 0 : 1;
-          const bScore = b.manifest.id === preferredPluginId ? 0 : 1;
+          const aScore =
+            track.source === 'plugin' && a.manifest.id === track.pluginId
+              ? 0
+              : 1;
+          const bScore =
+            track.source === 'plugin' && b.manifest.id === track.pluginId
+              ? 0
+              : 1;
           return aScore - bScore;
         });
-      for (const plugin of candidates) {
-        const target =
-          plugin.manifest.id === preferredPluginId ? lyricTrack : track;
+
+      const requestLyrics = async (
+        plugin: InstalledPlugin,
+        target: Track,
+      ): Promise<string> => {
         try {
           const lrc =
             plugin.engine === 'musicfree'
               ? await fetchMusicFreeLyrics(plugin, target)
               : await fetchLyricsWithPlugin(plugin.manifest, target);
-          if (lrc.trim()) {
-            cache.set(track.id, lrc);
-            return lrc;
-          }
+          return lrc.trim();
         } catch {
-          // 尝试下一个具备歌词能力的插件
+          return '';
+        }
+      };
+
+      for (const plugin of plugins) {
+        const isOwnPlugin =
+          track.source === 'plugin' && track.pluginId === plugin.manifest.id;
+
+        if (isOwnPlugin) {
+          const direct = await requestLyrics(plugin, track);
+          if (direct) {
+            cache.set(track.id, direct);
+            return direct;
+          }
+        }
+
+        if (keywords.length > 0 && pluginSupports(plugin.manifest, 'search')) {
+          for (const keyword of keywords) {
+            try {
+              const found =
+                plugin.engine === 'musicfree'
+                  ? await searchMusicFreePlugin(plugin, keyword)
+                  : await searchWithPlugin(plugin.manifest, keyword);
+              if (found.length === 0) {
+                continue;
+              }
+              const match = pickBestLocalMatch(track, found);
+              if (!match) {
+                continue;
+              }
+              const target: Track = {
+                ...match,
+                pluginId: match.pluginId ?? plugin.manifest.id,
+              };
+              const lrc = await requestLyrics(plugin, target);
+              if (lrc) {
+                cache.set(track.id, lrc);
+                if (track.source === 'local') {
+                  localMatchCacheRef.current.set(track.id, target);
+                }
+                return lrc;
+              }
+            } catch {
+              // 当前关键词或音源失败，继续尝试下一个
+            }
+          }
+        }
+
+        if (!isOwnPlugin && !pluginSupports(plugin.manifest, 'search')) {
+          const direct = await requestLyrics(plugin, track);
+          if (direct) {
+            cache.set(track.id, direct);
+            return direct;
+          }
         }
       }
+
       cache.set(track.id, '');
       return '';
     },
-    [findBestMatch],
+    [],
+  );
+
+  const fetchLyrics = useCallback(
+    (track: Track): Promise<string> => fetchLyricsCore(track, false),
+    [fetchLyricsCore],
+  );
+
+  const searchLyrics = useCallback(
+    (track: Track): Promise<string> => fetchLyricsCore(track, true),
+    [fetchLyricsCore],
   );
 
   const findSourceCandidates = useCallback(
@@ -441,6 +493,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       searchPlugins,
       resolveTrack,
       fetchLyrics,
+      searchLyrics,
       findBestMatch,
       cacheRevision,
       findSourceCandidates,
@@ -458,6 +511,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       searchPlugins,
       resolveTrack,
       fetchLyrics,
+      searchLyrics,
       findBestMatch,
       cacheRevision,
       findSourceCandidates,

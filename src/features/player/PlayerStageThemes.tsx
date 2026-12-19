@@ -23,7 +23,7 @@ import { formatDurationLabel, formatTime } from '../../core/lyrics';
 import type { LyricLine } from '../../core/types';
 import { mixHex, relativeLuminance, withAlpha } from '../../design/color';
 import { Cover } from '../../design/components/Cover';
-import { Icon, type IconName } from '../../design/components/Icon';
+import { Icon } from '../../design/components/Icon';
 import { TransportIcon } from '../../design/components/TransportIcon';
 import { motionEnabled } from '../../design/motion';
 import { useTheme } from '../../design/theme';
@@ -32,10 +32,10 @@ import type { PlayerLayoutProps } from './playerTypes';
 import { Slider } from './Slider';
 
 /* ------------------------------------------------------------------ */
-/* 共用视觉基础：渐变、柔光、频谱、霓虹波、旋转唱片、歌词行、播控     */
+/* 共用视觉基础：渐变、柔光、频谱、霓虹波、旋转唱片、歌词行           */
 /* ------------------------------------------------------------------ */
 
-function VerticalGradient({
+export function VerticalGradient({
   from,
   to,
   steps = 30,
@@ -63,7 +63,7 @@ function VerticalGradient({
 }
 
 /** 从全透明过渡到主题色的纵向渐变（颜色必须是 hex），用于封面柔化衔接。 */
-function AlphaFade({
+export function AlphaFade({
   color,
   style,
 }: {
@@ -90,7 +90,7 @@ function AlphaFade({
 }
 
 /** 用多层低透明同心圆模拟柔光球，避免硬边圆形色块。 */
-function GlowOrb({
+export function GlowOrb({
   color,
   size,
   opacity = 0.4,
@@ -127,7 +127,7 @@ function GlowOrb({
 }
 
 /** 参考液态玻璃封面的多彩频谱柱：青 → 紫 → 粉渐变，播放时律动。 */
-function SpectrumBars({
+export function SpectrumBars({
   playing,
   count = 27,
   height = 22,
@@ -192,7 +192,7 @@ function SpectrumBars({
             height,
             borderRadius: 2,
             backgroundColor: colors[index],
-            opacity: 0.92,
+            opacity: 0.94,
             transform: [{ scaleY: value }],
           }}
         />
@@ -231,7 +231,7 @@ function buildWavePath(
 }
 
 /** 液态玻璃底部的发光呼吸声波。 */
-function NeonWave({
+export function NeonWave({
   width,
   height = 30,
   playing,
@@ -328,8 +328,8 @@ function NeonWave({
   );
 }
 
-/** 参考图一的旋转封面唱片：黑胶纹理 + 光泽弧线 + 持续缓慢旋转。 */
-function RotatingDisc({
+/** 旋转封面唱片：黑胶纹理 + 光泽弧线 + 持续缓慢旋转。 */
+export function RotatingDisc({
   artworkUri,
   title,
   size,
@@ -462,6 +462,7 @@ interface StageLineProps {
   idleWeight?: TextStyle['fontWeight'];
   italic?: boolean;
   activeGlow?: boolean;
+  colorOverride?: string | null;
   rowStyle?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
   onPress?: () => void;
@@ -480,10 +481,13 @@ function StageLine({
   idleWeight = '500',
   italic = false,
   activeGlow = false,
+  colorOverride = null,
   rowStyle,
   textStyle,
   onPress,
 }: StageLineProps) {
+  const activeTextColor = colorOverride ?? activeColor;
+  const idleTextColor = colorOverride ?? idleColor;
   const { reducedMotion } = useTheme();
   const focus = useRef(new Animated.Value(active ? 1 : 0)).current;
 
@@ -528,16 +532,21 @@ function StageLine({
           numberOfLines={3}
           style={[
             {
-              fontSize,
-              lineHeight,
+              fontSize: Math.round(fontSize),
+              lineHeight: Math.round(lineHeight),
               textAlign: align,
-              color: active ? activeColor : idleColor,
+              color: active ? activeTextColor : idleTextColor,
               fontWeight: active ? activeWeight : idleWeight,
               fontStyle: italic ? 'italic' : 'normal',
             },
             active && activeGlow
               ? {
-                  textShadowColor: withAlpha(activeColor, 0.45),
+                  textShadowColor: withAlpha(
+                    /^#[0-9a-fA-F]{6}$/.test(activeTextColor)
+                      ? activeTextColor
+                      : '#FFFFFF',
+                    0.45,
+                  ),
                   textShadowRadius: 12,
                   textShadowOffset: { width: 0, height: 0 },
                 }
@@ -552,21 +561,25 @@ function StageLine({
   );
 }
 
-function MintLyrics({
+export function MintLyrics({
   lines,
   activeIndex,
   maxWidth,
   compact,
+  lyricColor = null,
+  lyricScale = 1,
   onPressLine,
 }: {
   lines: LyricLine[];
   activeIndex: number;
   maxWidth: number;
   compact: boolean;
+  lyricColor?: string | null;
+  lyricScale?: number;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const radiusCount = compact ? 2 : 3;
+  const radiusCount = compact ? 2 : 4;
   const start = Math.max(0, safe - radiusCount);
   const end = Math.min(lines.length - 1, safe + radiusCount);
   const items: { line: LyricLine; index: number }[] = [];
@@ -578,7 +591,8 @@ function MintLyrics({
       {items.map(({ line, index }) => {
         const active = index === safe;
         const distance = Math.abs(index - safe);
-        const base = active ? (compact ? 25 : 29) : compact ? 18 : 21;
+        const base =
+          (active ? (compact ? 24 : 28) : compact ? 17 : 20) * lyricScale;
         const fontSize = fitStageFont(line.text, base, maxWidth);
         return (
           <StageLine
@@ -586,10 +600,19 @@ function MintLyrics({
             text={line.text}
             active={active}
             fontSize={fontSize}
-            lineHeight={Math.round(fontSize * (active ? 1.3 : 1.52))}
+            lineHeight={fontSize * (active ? 1.26 : 1.46)}
             activeColor="#08766F"
             idleColor="#3E9B94"
-            idleOpacity={distance === 1 ? 0.42 : distance === 2 ? 0.22 : 0.1}
+            colorOverride={lyricColor}
+            idleOpacity={
+              distance === 1
+                ? 0.46
+                : distance === 2
+                ? 0.28
+                : distance === 3
+                ? 0.14
+                : 0.06
+            }
             rowStyle={active ? styles.rowActive : styles.rowIdle}
             onPress={() => onPressLine(line)}
           />
@@ -599,21 +622,25 @@ function MintLyrics({
   );
 }
 
-function EditorialLyrics({
+export function EditorialLyrics({
   lines,
   activeIndex,
   maxWidth,
   compact,
+  lyricColor = null,
+  lyricScale = 1,
   onPressLine,
 }: {
   lines: LyricLine[];
   activeIndex: number;
   maxWidth: number;
   compact: boolean;
+  lyricColor?: string | null;
+  lyricScale?: number;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const count = compact ? 2 : 3;
+  const count = compact ? 3 : 6;
   const start = Math.min(safe, Math.max(0, lines.length - count));
   const end = Math.min(lines.length - 1, start + count - 1);
   const items: { line: LyricLine; index: number }[] = [];
@@ -625,7 +652,8 @@ function EditorialLyrics({
       {items.map(({ line, index }) => {
         const active = index === safe;
         const distance = index - safe;
-        const base = active ? (compact ? 26 : 31) : compact ? 19 : 24;
+        const base =
+          (active ? (compact ? 25 : 31) : compact ? 18 : 23) * lyricScale;
         const fontSize = fitStageFont(line.text, base, maxWidth);
         return (
           <StageLine
@@ -633,10 +661,19 @@ function EditorialLyrics({
             text={line.text}
             active={active}
             fontSize={fontSize}
-            lineHeight={Math.round(fontSize * (active ? 1.26 : 1.42))}
+            lineHeight={fontSize * (active ? 1.24 : 1.38)}
             activeColor="#FFFFFF"
             idleColor="#FFFFFF"
-            idleOpacity={distance === 1 ? 0.32 : 0.17}
+            colorOverride={lyricColor}
+            idleOpacity={
+              distance === 1
+                ? 0.44
+                : distance === 2
+                ? 0.28
+                : distance === 3
+                ? 0.16
+                : 0.09
+            }
             activeGlow
             rowStyle={
               active ? styles.editorialRowActive : styles.editorialRowIdle
@@ -649,21 +686,27 @@ function EditorialLyrics({
   );
 }
 
-function GlassLyrics({
+export function GlassLyrics({
   lines,
   activeIndex,
   maxWidth,
   compact,
+  lyricColor = null,
+  lyricScale = 1,
+  radiusCount: radiusOverride,
   onPressLine,
 }: {
   lines: LyricLine[];
   activeIndex: number;
   maxWidth: number;
   compact: boolean;
+  lyricColor?: string | null;
+  lyricScale?: number;
+  radiusCount?: number;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const radiusCount = compact ? 1 : 2;
+  const radiusCount = radiusOverride ?? (compact ? 2 : 4);
   const start = Math.max(0, safe - radiusCount);
   const end = Math.min(lines.length - 1, safe + radiusCount);
   const items: { line: LyricLine; index: number }[] = [];
@@ -675,7 +718,8 @@ function GlassLyrics({
       {items.map(({ line, index }) => {
         const active = index === safe;
         const distance = Math.abs(index - safe);
-        const base = active ? (compact ? 21 : 27) : compact ? 15 : 18;
+        const base =
+          (active ? (compact ? 18 : 25) : compact ? 13 : 17) * lyricScale;
         const fontSize = fitStageFont(line.text, base, maxWidth);
         return (
           <StageLine
@@ -683,13 +727,30 @@ function GlassLyrics({
             text={line.text}
             active={active}
             fontSize={fontSize}
-            lineHeight={Math.round(fontSize * (active ? 1.32 : 1.55))}
+            lineHeight={fontSize * (active ? 1.28 : 1.5)}
             activeColor="#FFFFFF"
-            idleColor="rgba(255,255,255,0.78)"
-            idleOpacity={distance === 1 ? 0.5 : 0.24}
+            idleColor="rgba(255,255,255,0.82)"
+            colorOverride={lyricColor}
+            idleOpacity={
+              distance === 1
+                ? 0.62
+                : distance === 2
+                ? 0.4
+                : distance === 3
+                ? 0.24
+                : 0.12
+            }
             align="center"
             activeGlow
-            rowStyle={active ? styles.glassRowActive : styles.glassRowIdle}
+            rowStyle={
+              compact
+                ? active
+                  ? styles.glassRowCompactActive
+                  : styles.glassRowCompactIdle
+                : active
+                ? styles.glassRowActive
+                : styles.glassRowIdle
+            }
             onPress={() => onPressLine(line)}
           />
         );
@@ -698,12 +759,14 @@ function GlassLyrics({
   );
 }
 
-function KineticLyrics({
+export function KineticLyrics({
   lines,
   activeIndex,
   maxWidth,
   compact,
   width,
+  lyricColor = null,
+  lyricScale = 1,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -711,10 +774,12 @@ function KineticLyrics({
   maxWidth: number;
   compact: boolean;
   width: number;
+  lyricColor?: string | null;
+  lyricScale?: number;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const count = compact ? 3 : 4;
+  const count = compact ? 4 : 8;
   const start = Math.min(safe, Math.max(0, lines.length - count));
   const end = Math.min(lines.length - 1, start + count - 1);
   const items: { line: LyricLine; index: number }[] = [];
@@ -722,13 +787,15 @@ function KineticLyrics({
     items.push({ line: lines[index], index });
   }
   const offsets = [0.04, 0, 0.09, 0.02];
+  const offsetBase = Math.min(width, 460);
   return (
     <View style={[styles.lyricColumn, styles.kinetic3d]}>
       {items.map(({ line, index }, position) => {
         const active = index === safe;
         const distance = Math.abs(index - safe);
-        const base = active ? (compact ? 23 : 27) : compact ? 21 : 25;
-        const offset = offsets[position % offsets.length] * width;
+        const base =
+          (active ? (compact ? 22 : 26) : compact ? 17 : 21) * lyricScale;
+        const offset = offsets[position % offsets.length] * offsetBase;
         const fontSize = fitStageFont(
           line.text,
           base,
@@ -740,10 +807,19 @@ function KineticLyrics({
             text={line.text}
             active={active}
             fontSize={fontSize}
-            lineHeight={Math.round(fontSize * 1.36)}
+            lineHeight={fontSize * 1.32}
             activeColor="#6C1B2F"
             idleColor="#C88D9C"
-            idleOpacity={distance === 1 ? 0.8 : 0.48}
+            colorOverride={lyricColor}
+            idleOpacity={
+              distance === 1
+                ? 0.84
+                : distance === 2
+                ? 0.58
+                : distance === 3
+                ? 0.4
+                : 0.24
+            }
             idleWeight={position % 2 === 0 ? '500' : '700'}
             italic={position % 3 === 1}
             activeGlow
@@ -757,59 +833,75 @@ function KineticLyrics({
 }
 
 /* ------------------------------------------------------------------ */
-/* 通用播控按钮                                                        */
+/* 通用顶栏 / 播控 / 空歌词占位                                        */
 /* ------------------------------------------------------------------ */
 
-function PillAction({
-  icon,
-  label,
-  active = false,
-  color,
-  activeColor,
-  onPress,
-  background,
-  border,
-  size = 20,
+function StageTopBar({
+  props,
+  tint,
+  circle = false,
+  circleBg = 'rgba(255,255,255,0.12)',
+  circleBorder = 'rgba(255,255,255,0.3)',
+  overlay = false,
 }: {
-  icon: IconName;
-  label: string;
-  active?: boolean;
-  color: string;
-  activeColor?: string;
-  onPress: () => void;
-  background?: string;
-  border?: string;
-  size?: number;
+  props: PlayerLayoutProps;
+  tint: string;
+  circle?: boolean;
+  circleBg?: string;
+  circleBorder?: string;
+  overlay?: boolean;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={8}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.pillAction,
-        background
-          ? {
-              backgroundColor: background,
-              borderColor: border ?? 'transparent',
-              borderWidth: StyleSheet.hairlineWidth,
-            }
-          : null,
-        { opacity: pressed ? 0.55 : 1 },
+    <View
+      style={[
+        styles.stageTopBar,
+        overlay ? styles.stageTopBarOverlay : null,
+        { paddingTop: props.insetTop + 6 },
       ]}
     >
-      <Icon
-        name={icon}
-        size={size}
-        color={active ? activeColor ?? color : color}
-      />
-    </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={props.lyricsFocus ? '收起歌词' : '收起播放页'}
+        hitSlop={10}
+        onPress={props.lyricsFocus ? props.onExitLyricsFocus : props.onClose}
+        style={({ pressed }) => [
+          styles.stageTopButton,
+          circle
+            ? [
+                styles.stageCircleButton,
+                { backgroundColor: circleBg, borderColor: circleBorder },
+              ]
+            : null,
+          { opacity: pressed ? 0.55 : 1 },
+        ]}
+      >
+        <Icon name="chevronDown" size={21} color={tint} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="切换舞台"
+        hitSlop={10}
+        onPress={props.onCycleLayout}
+        style={({ pressed }) => [
+          styles.stageTopButton,
+          circle
+            ? [
+                styles.stageCircleButton,
+                { backgroundColor: circleBg, borderColor: circleBorder },
+              ]
+            : null,
+          { opacity: pressed ? 0.55 : 1 },
+        ]}
+      >
+        <Icon name="stage" size={19} color={tint} />
+      </Pressable>
+    </View>
   );
 }
 
-function TransportRow({
+export function StageFooter({
   props,
+  compact = false,
   tint,
   muted,
   activeTint,
@@ -817,9 +909,14 @@ function TransportRow({
   playInk,
   playBorder,
   playShadow,
-  compact = false,
+  sliderColor,
+  trackColor,
+  thumbBorderColor,
+  timeColor,
+  sideCircle,
 }: {
   props: PlayerLayoutProps;
+  compact?: boolean;
   tint: string;
   muted: string;
   activeTint: string;
@@ -827,186 +924,187 @@ function TransportRow({
   playInk: string;
   playBorder?: string;
   playShadow?: string;
-  compact?: boolean;
+  sliderColor: string;
+  trackColor: string;
+  thumbBorderColor: string;
+  timeColor: string;
+  sideCircle?: { backgroundColor: string; borderColor: string };
 }) {
   const playing = props.status === 'playing' || props.status === 'buffering';
-  const playSize = compact ? 52 : 62;
+  const playSize = compact ? 48 : 58;
+  const sideStyle = sideCircle
+    ? [
+        styles.stageSideCircle,
+        {
+          backgroundColor: sideCircle.backgroundColor,
+          borderColor: sideCircle.borderColor,
+        },
+      ]
+    : null;
   return (
-    <View style={styles.transportRow}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={props.shuffle ? '关闭随机播放' : '开启随机播放'}
-        hitSlop={8}
-        onPress={props.onToggleShuffle}
-        style={({ pressed }) => [
-          styles.transportSide,
-          { opacity: pressed ? 0.55 : props.shuffle ? 1 : 0.78 },
-        ]}
-      >
-        <Icon
-          name="shuffle"
-          size={compact ? 18 : 20}
-          color={props.shuffle ? activeTint : muted}
-        />
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="上一首"
-        hitSlop={8}
-        onPress={props.onPrevious}
-        style={({ pressed }) => [
-          styles.transportStep,
-          { transform: [{ scale: pressed ? 0.88 : 1 }] },
-        ]}
-      >
-        <TransportIcon name="prev" size={compact ? 23 : 27} color={tint} />
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={playing ? '暂停' : '播放'}
-        onPress={props.onTogglePlay}
-        style={({ pressed }) => [
-          styles.transportPlay,
-          {
-            width: playSize,
-            height: playSize,
-            borderRadius: playSize / 2,
-            backgroundColor: playBg,
-            borderColor: playBorder ?? 'transparent',
-            borderWidth: playBorder ? 1 : 0,
-            shadowColor: playShadow ?? playBg,
-            transform: [{ scale: pressed ? 0.93 : 1 }],
-          },
-        ]}
-      >
-        <TransportIcon
-          name={playing ? 'pause' : 'play'}
-          size={compact ? 21 : 25}
-          color={playInk}
-        />
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="下一首"
-        hitSlop={8}
-        onPress={props.onNext}
-        style={({ pressed }) => [
-          styles.transportStep,
-          { transform: [{ scale: pressed ? 0.88 : 1 }] },
-        ]}
-      >
-        <TransportIcon name="next" size={compact ? 23 : 27} color={tint} />
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          props.repeat === 'off'
-            ? '顺序播放'
-            : props.repeat === 'all'
-            ? '列表循环'
-            : '单曲循环'
-        }
-        hitSlop={8}
-        onPress={props.onCycleRepeat}
-        style={({ pressed }) => [
-          styles.transportSide,
-          { opacity: pressed ? 0.55 : props.repeat === 'off' ? 0.78 : 1 },
-        ]}
-      >
-        <Icon
-          name={props.repeat === 'one' ? 'repeatOne' : 'repeat'}
-          size={compact ? 18 : 20}
-          color={props.repeat === 'off' ? muted : activeTint}
-        />
-      </Pressable>
+    <View style={styles.stageFooter}>
+      <Slider
+        value={props.position}
+        max={props.duration > 0 ? props.duration : 1}
+        color={sliderColor}
+        trackColor={trackColor}
+        thumbBorderColor={thumbBorderColor}
+        onSlideEnd={props.onSeek}
+      />
+      <View style={styles.timeRow}>
+        <Text style={[styles.timeText, { color: timeColor }]}>
+          {formatTime(props.position)}
+        </Text>
+        <Text style={[styles.timeText, { color: timeColor }]}>
+          {formatDurationLabel(props.duration)}
+        </Text>
+      </View>
+      <View style={styles.stageTransportRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
+          hitSlop={8}
+          onPress={props.onToggleFavorite}
+          style={({ pressed }) => [
+            styles.stageTransportSide,
+            sideStyle,
+            { transform: [{ scale: pressed ? 0.86 : 1 }] },
+          ]}
+        >
+          <Icon
+            name="heart"
+            size={compact ? 20 : 22}
+            color={props.isFavorite ? activeTint : tint}
+            filled={props.isFavorite}
+          />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="上一首"
+          hitSlop={8}
+          onPress={props.onPrevious}
+          style={({ pressed }) => [
+            styles.stageTransportStep,
+            { transform: [{ scale: pressed ? 0.88 : 1 }] },
+          ]}
+        >
+          <TransportIcon name="prev" size={compact ? 23 : 27} color={tint} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={playing ? '暂停' : '播放'}
+          onPress={props.onTogglePlay}
+          style={({ pressed }) => [
+            styles.stageTransportPlay,
+            {
+              width: playSize,
+              height: playSize,
+              borderRadius: playSize / 2,
+              backgroundColor: playBg,
+              borderColor: playBorder ?? 'transparent',
+              borderWidth: playBorder ? 1 : 0,
+              shadowColor: playShadow ?? playBg,
+              transform: [{ scale: pressed ? 0.93 : 1 }],
+            },
+          ]}
+        >
+          <TransportIcon
+            name={playing ? 'pause' : 'play'}
+            size={compact ? 20 : 24}
+            color={playInk}
+          />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="下一首"
+          hitSlop={8}
+          onPress={props.onNext}
+          style={({ pressed }) => [
+            styles.stageTransportStep,
+            { transform: [{ scale: pressed ? 0.88 : 1 }] },
+          ]}
+        >
+          <TransportIcon name="next" size={compact ? 23 : 27} color={tint} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="更多功能"
+          hitSlop={8}
+          onPress={props.onOpenMore}
+          style={({ pressed }) => [
+            styles.stageTransportSide,
+            sideStyle,
+            { transform: [{ scale: pressed ? 0.86 : 1 }] },
+          ]}
+        >
+          <Icon name="more" size={compact ? 21 : 23} color={muted} />
+        </Pressable>
+      </View>
     </View>
   );
 }
 
-function TimeRow({
-  position,
-  duration,
-  color,
-}: {
-  position: number;
-  duration: number;
-  color: string;
-}) {
-  return (
-    <View style={styles.timeRow}>
-      <Text style={[styles.timeText, { color }]}>{formatTime(position)}</Text>
-      <Text style={[styles.timeText, { color }]}>
-        {formatDurationLabel(duration)}
-      </Text>
-    </View>
-  );
-}
-
-function LyricsPlaceholder({
+/** 空歌词占位：加载中显示提示，无歌词时提供一键按音源顺序搜索歌词。 */
+export function LyricsPlaceholder({
   loading,
+  searching = false,
+  onSearchLyrics,
   color,
   muted,
   orbBg,
+  buttonBg,
+  buttonBorder,
+  buttonColor,
 }: {
   loading: boolean;
+  searching?: boolean;
+  onSearchLyrics: () => void;
   color: string;
   muted: string;
   orbBg: string;
+  buttonBg: string;
+  buttonBorder: string;
+  buttonColor: string;
 }) {
   return (
     <View style={styles.lyricsEmpty}>
       <View style={[styles.lyricsEmptyOrb, { backgroundColor: orbBg }]}>
-        <Icon name="lyrics" size={22} color={color} />
+        <Icon name={searching ? 'search' : 'lyrics'} size={22} color={color} />
       </View>
       <Text style={{ color: muted, fontSize: 13 }}>
-        {loading ? '正在加载歌词' : '暂无歌词'}
+        {loading
+          ? '正在加载歌词'
+          : searching
+          ? '正在按音源顺序搜索歌词…'
+          : '暂无歌词'}
       </Text>
+      {!loading ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="搜索歌词"
+          disabled={searching}
+          onPress={onSearchLyrics}
+          style={({ pressed }) => [
+            styles.lyricsSearchButton,
+            {
+              backgroundColor: buttonBg,
+              borderColor: buttonBorder,
+              opacity: pressed || searching ? 0.6 : 1,
+            },
+          ]}
+        >
+          <Icon name="search" size={15} color={buttonColor} />
+          <Text style={[styles.lyricsSearchText, { color: buttonColor }]}>
+            {searching ? '搜索中…' : '搜索歌词'}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
-function GlassCircleButton({
-  icon,
-  label,
-  onPress,
-  active = false,
-  size = 36,
-  activeColor = '#C8F4FF',
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  active?: boolean;
-  size?: number;
-  activeColor?: string;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={6}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.glassCircle,
-        {
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          opacity: pressed ? 0.65 : 1,
-        },
-      ]}
-    >
-      <Icon
-        name={icon}
-        size={size * 0.46}
-        color={active ? activeColor : 'rgba(255,255,255,0.86)'}
-      />
-    </Pressable>
-  );
-}
-
 /* ------------------------------------------------------------------ */
-/* 主题一 · 清透（参考图四：薄荷白、左对齐青绿歌词、悬浮胶囊坞）       */
+/* 舞台一 · 清透（薄荷白、左对齐青绿歌词）                             */
 /* ------------------------------------------------------------------ */
 
 const MINT_TEAL = '#0B7B75';
@@ -1015,37 +1113,8 @@ const MINT_PALE = '#3E9B94';
 
 function MintTheme(props: PlayerLayoutProps) {
   const { width, height } = useWindowDimensions();
-  const landscape = width > height;
-  const compact = landscape || height < 720;
-  const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
-  const playing = props.status === 'playing' || props.status === 'buffering';
-
-  const actions: {
-    key: string;
-    icon: IconName;
-    label: string;
-    active?: boolean;
-    onPress: () => void;
-  }[] = [
-    {
-      key: 'lyrics',
-      icon: 'lyrics',
-      label: '歌词',
-      active: lyricsFocus,
-      onPress: lyricsFocus ? props.onExitLyricsFocus : props.onOpenLyrics,
-    },
-    { key: 'queue', icon: 'queue', label: '队列', onPress: props.onOpenQueue },
-    {
-      key: 'sleep',
-      icon: 'timer',
-      label: '定时',
-      active: Boolean(props.sleepTimer),
-      onPress: props.onOpenSleep,
-    },
-    { key: 'source', icon: 'swap', label: '换源', onPress: props.onOpenSource },
-  ];
-
-  const lyricsWidth = landscape ? width - 360 : width - 48;
+  const compact = height < 660;
+  const { track, lines, activeLineIndex, lyricsLoading } = props;
 
   return (
     <View style={styles.flex}>
@@ -1060,243 +1129,74 @@ function MintTheme(props: PlayerLayoutProps) {
           right: -width * 0.35,
         }}
       />
-      <View
-        style={[
-          styles.flex,
-          {
-            paddingTop: props.insetTop + 6,
-            paddingBottom: props.insetBottom + 10,
-          },
-        ]}
-      >
-        <View style={styles.mintTopBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={lyricsFocus ? '收起歌词' : '收起播放页'}
-            hitSlop={10}
-            onPress={lyricsFocus ? props.onExitLyricsFocus : props.onClose}
-            style={({ pressed }) => [{ opacity: pressed ? 0.5 : 1 }]}
-          >
-            <Icon name="chevronDown" size={24} color={MINT_INK} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="切换歌词页风格"
-            hitSlop={10}
-            onPress={props.onCycleLayout}
-            style={styles.mintDots}
-          >
-            <View
-              style={[
-                styles.mintDot,
-                { backgroundColor: withAlpha(MINT_TEAL, 0.22) },
-              ]}
-            />
-            <View
-              style={[styles.mintDotLong, { backgroundColor: MINT_TEAL }]}
-            />
-            <View
-              style={[
-                styles.mintDot,
-                { backgroundColor: withAlpha(MINT_TEAL, 0.22) },
-              ]}
-            />
-          </Pressable>
-          <View style={styles.mintTopActions}>
-            <PillAction
-              icon="queue"
-              label="队列"
-              color={withAlpha(MINT_INK, 0.72)}
-              onPress={props.onOpenQueue}
-            />
-            <PillAction
-              icon="timer"
-              label="定时"
-              color={withAlpha(MINT_INK, 0.72)}
-              onPress={props.onOpenSleep}
-            />
-            <PillAction
-              icon="swap"
-              label="换源"
-              color={withAlpha(MINT_INK, 0.72)}
-              onPress={props.onOpenSource}
-            />
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.flex,
-            landscape ? styles.row : styles.mintPortraitBody,
-          ]}
-        >
-          {!landscape || !lyricsFocus ? (
-            <View style={landscape ? styles.mintLandscapeLeft : null}>
-              <View
-                style={[
-                  styles.mintHeader,
-                  landscape ? styles.mintHeaderLandscape : null,
-                ]}
-              >
-                <Cover
-                  uri={track.artworkUri}
-                  title={track.title}
-                  size={landscape ? 104 : 64}
-                  borderRadius={14}
-                />
-                <View style={styles.trackInfo}>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.mintTitle,
-                      { fontSize: landscape ? 19 : 22 },
-                    ]}
-                  >
-                    {track.title}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.mintArtist,
-                      { color: withAlpha(MINT_TEAL, 0.82) },
-                    ]}
-                  >
-                    {track.artist}
-                  </Text>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
-                  hitSlop={10}
-                  onPress={props.onToggleFavorite}
-                  style={({ pressed }) => [
-                    styles.plainHeart,
-                    { transform: [{ scale: pressed ? 0.85 : 1 }] },
+      <View style={[styles.flex, { paddingBottom: props.insetBottom + 8 }]}>
+        <StageTopBar props={props} tint={MINT_INK} />
+        <View style={[styles.flex, styles.mintPortraitBody]}>
+          {!props.lyricsFocus ? (
+            <View style={styles.mintHeader}>
+              <Cover
+                uri={track.artworkUri}
+                title={track.title}
+                size={58}
+                borderRadius={14}
+              />
+              <View style={styles.trackInfo}>
+                <Text numberOfLines={1} style={styles.mintTitle}>
+                  {track.title}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.mintArtist,
+                    { color: withAlpha(MINT_TEAL, 0.82) },
                   ]}
                 >
-                  <Icon
-                    name="heart"
-                    size={25}
-                    color={MINT_TEAL}
-                    filled={props.isFavorite}
-                  />
-                </Pressable>
+                  {track.artist}
+                </Text>
               </View>
             </View>
           ) : null}
-
-          <View
-            style={[
-              styles.flex,
-              styles.mintLyricsWrap,
-              landscape && styles.mintLyricsWrapLandscape,
-            ]}
-          >
+          <View style={[styles.flex, styles.mintLyricsWrap]}>
             {lines.length > 0 ? (
               <MintLyrics
                 lines={lines}
                 activeIndex={activeLineIndex}
-                maxWidth={lyricsWidth}
+                maxWidth={width - 48}
                 compact={compact}
+                lyricColor={props.lyricColor}
+                lyricScale={props.lyricScale}
                 onPressLine={line => props.onSeek(line.time)}
               />
             ) : (
               <LyricsPlaceholder
                 loading={lyricsLoading}
+                searching={props.lyricsSearching}
+                onSearchLyrics={props.onSearchLyrics}
                 color={MINT_TEAL}
                 muted={MINT_PALE}
                 orbBg={withAlpha(MINT_TEAL, 0.1)}
+                buttonBg={withAlpha(MINT_TEAL, 0.1)}
+                buttonBorder={withAlpha(MINT_TEAL, 0.24)}
+                buttonColor={MINT_TEAL}
               />
             )}
           </View>
         </View>
-
-        <View
-          style={[
-            styles.mintFooter,
-            landscape ? styles.mintFooterLandscape : null,
-          ]}
-        >
-          <Slider
-            value={props.position}
-            max={props.duration > 0 ? props.duration : 1}
-            color={MINT_TEAL}
+        <View style={styles.mintFooter}>
+          <StageFooter
+            props={props}
+            compact={compact}
+            tint={MINT_INK}
+            muted={withAlpha(MINT_INK, 0.56)}
+            activeTint={MINT_TEAL}
+            playBg={MINT_TEAL}
+            playInk="#FFFFFF"
+            playShadow={MINT_TEAL}
+            sliderColor={MINT_TEAL}
             trackColor={withAlpha(MINT_TEAL, 0.14)}
             thumbBorderColor="#FFFFFF"
-            onSlideEnd={props.onSeek}
+            timeColor={withAlpha(MINT_TEAL, 0.68)}
           />
-          <TimeRow
-            position={props.position}
-            duration={props.duration}
-            color={withAlpha(MINT_TEAL, 0.68)}
-          />
-          <View style={styles.mintControls}>
-            <View style={styles.mintDock}>
-              {actions.map(action => (
-                <Pressable
-                  key={action.key}
-                  accessibilityRole="button"
-                  accessibilityLabel={action.label}
-                  onPress={action.onPress}
-                  style={({ pressed }) => [
-                    styles.mintDockItem,
-                    {
-                      opacity: pressed ? 0.5 : action.active ? 1 : 0.62,
-                    },
-                  ]}
-                >
-                  <Icon
-                    name={action.icon}
-                    size={20}
-                    color={action.active ? MINT_TEAL : MINT_INK}
-                  />
-                  {action.active ? (
-                    <View
-                      style={[
-                        styles.mintActiveDot,
-                        { backgroundColor: MINT_TEAL },
-                      ]}
-                    />
-                  ) : null}
-                </Pressable>
-              ))}
-            </View>
-            <View style={styles.mintTransport}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="上一首"
-                hitSlop={6}
-                onPress={props.onPrevious}
-                style={({ pressed }) => [{ opacity: pressed ? 0.5 : 0.88 }]}
-              >
-                <TransportIcon name="prev" size={22} color={MINT_INK} />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={playing ? '暂停' : '播放'}
-                onPress={props.onTogglePlay}
-                style={({ pressed }) => [
-                  styles.mintPlay,
-                  { transform: [{ scale: pressed ? 0.92 : 1 }] },
-                ]}
-              >
-                <TransportIcon
-                  name={playing ? 'pause' : 'play'}
-                  size={20}
-                  color="#FFFFFF"
-                />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="下一首"
-                hitSlop={6}
-                onPress={props.onNext}
-                style={({ pressed }) => [{ opacity: pressed ? 0.5 : 0.88 }]}
-              >
-                <TransportIcon name="next" size={22} color={MINT_INK} />
-              </Pressable>
-            </View>
-          </View>
         </View>
       </View>
     </View>
@@ -1304,15 +1204,14 @@ function MintTheme(props: PlayerLayoutProps) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 主题二 · 封面（参考图三：满幅封面渐隐、底色取封面、白色大歌词）     */
+/* 舞台二 · 封面（满幅封面渐隐、底色取封面、白色大歌词）               */
 /* ------------------------------------------------------------------ */
 
 function EditorialTheme(props: PlayerLayoutProps) {
   const { colors, reducedMotion } = useTheme();
   const { width, height } = useWindowDimensions();
-  const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
+  const { track, lines, activeLineIndex, lyricsLoading } = props;
   const playing = props.status === 'playing' || props.status === 'buffering';
-  const landscape = width > height;
 
   // 直接读取当前封面主色，保证背景始终由封面颜色推导
   const [coverColor, setCoverColor] = useState<string | null>(null);
@@ -1373,10 +1272,8 @@ function EditorialTheme(props: PlayerLayoutProps) {
     return () => loop.stop();
   }, [playing, reducedMotion, zoom]);
 
-  const heroHeight = landscape ? height : Math.min(width * 1.16, height * 0.58);
-  const artWidth = landscape
-    ? Math.max(200, Math.min(height * 0.84, width * 0.4))
-    : width;
+  const heroHeight = Math.min(width * 1.12, height * 0.56);
+  const compact = height < 680;
 
   return (
     <View style={[styles.flex, { backgroundColor: panelBase }]}>
@@ -1391,199 +1288,16 @@ function EditorialTheme(props: PlayerLayoutProps) {
           right: -width * 0.25,
         }}
       />
-
-      {landscape ? (
-        <View
-          style={[
-            styles.flex,
-            {
-              paddingTop: props.insetTop + 6,
-              paddingBottom: props.insetBottom + 8,
-            },
-          ]}
-        >
-          <View style={styles.editorialTopBar}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={lyricsFocus ? '收起歌词' : '收起播放页'}
-              hitSlop={10}
-              onPress={lyricsFocus ? props.onExitLyricsFocus : props.onClose}
-              style={({ pressed }) => [
-                styles.editorialCircleButton,
-                { opacity: pressed ? 0.6 : 1 },
-              ]}
-            >
-              <Icon name="chevronDown" size={19} color="#FFFFFF" />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="切换歌词页风格"
-              onPress={props.onCycleLayout}
-              style={({ pressed }) => [
-                styles.editorialStylePill,
-                { opacity: pressed ? 0.7 : 1 },
-              ]}
-            >
-              <Text style={styles.editorialStyleText}>封面</Text>
-            </Pressable>
-          </View>
-          <View
-            style={[styles.flex, styles.row, styles.editorialLandscapeBody]}
-          >
-            {!lyricsFocus ? (
-              <View
-                style={[
-                  styles.editorialLandscapeArt,
-                  { width: artWidth, backgroundColor: panelBase },
-                ]}
-              >
-                <Animated.View
-                  style={[
-                    styles.absoluteFill,
-                    { transform: [{ scale: zoom }] },
-                  ]}
-                >
-                  {track.artworkUri ? (
-                    <Image
-                      source={{ uri: track.artworkUri }}
-                      resizeMode="cover"
-                      style={styles.fillImage}
-                    />
-                  ) : (
-                    <Cover
-                      uri={undefined}
-                      title={track.title}
-                      size={artWidth}
-                      borderRadius={0}
-                    />
-                  )}
-                </Animated.View>
-                <AlphaFade
-                  color={panelBase}
-                  style={styles.editorialLandscapeFade}
-                />
-                <View style={styles.editorialMetaRow}>
-                  <View style={styles.trackInfo}>
-                    <Text numberOfLines={1} style={styles.editorialTitle}>
-                      {track.title}
-                    </Text>
-                    <Text numberOfLines={1} style={styles.editorialArtist}>
-                      {track.artist}
-                    </Text>
-                  </View>
-                  <View style={styles.editorialHeroControls}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="上一首"
-                      hitSlop={6}
-                      onPress={props.onPrevious}
-                    >
-                      <TransportIcon name="prev" size={20} color="#FFFFFF" />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={playing ? '暂停' : '播放'}
-                      hitSlop={6}
-                      onPress={props.onTogglePlay}
-                    >
-                      <TransportIcon
-                        name={playing ? 'pause' : 'play'}
-                        size={23}
-                        color="#FFFFFF"
-                      />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="下一首"
-                      hitSlop={6}
-                      onPress={props.onNext}
-                    >
-                      <TransportIcon name="next" size={20} color="#FFFFFF" />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        props.isFavorite ? '取消收藏' : '收藏'
-                      }
-                      hitSlop={6}
-                      onPress={props.onToggleFavorite}
-                    >
-                      <Icon
-                        name="heart"
-                        size={21}
-                        color="#FFFFFF"
-                        filled={props.isFavorite}
-                      />
-                    </Pressable>
-                  </View>
-                </View>
-              </View>
-            ) : null}
-            <View style={[styles.flex, styles.editorialLandscapeRight]}>
-              <View style={styles.flex}>
-                {lines.length > 0 ? (
-                  <EditorialLyrics
-                    lines={lines}
-                    activeIndex={activeLineIndex}
-                    maxWidth={width - artWidth - 80}
-                    compact={height < 440}
-                    onPressLine={line => props.onSeek(line.time)}
-                  />
-                ) : (
-                  <LyricsPlaceholder
-                    loading={lyricsLoading}
-                    color="#FFFFFF"
-                    muted="rgba(255,255,255,0.68)"
-                    orbBg="rgba(255,255,255,0.14)"
-                  />
-                )}
-              </View>
-              <Slider
-                value={props.position}
-                max={props.duration > 0 ? props.duration : 1}
-                color="#FFFFFF"
-                trackColor="rgba(255,255,255,0.24)"
-                thumbBorderColor={panelBase}
-                onSlideEnd={props.onSeek}
-              />
-              <TimeRow
-                position={props.position}
-                duration={props.duration}
-                color="rgba(255,255,255,0.68)"
-              />
-              {!lyricsFocus ? (
-                <View style={styles.editorialActions}>
-                  <PillAction
-                    icon="lyrics"
-                    label="歌词"
-                    color="rgba(255,255,255,0.8)"
-                    onPress={props.onOpenLyrics}
-                  />
-                  <PillAction
-                    icon="queue"
-                    label="队列"
-                    color="rgba(255,255,255,0.8)"
-                    onPress={props.onOpenQueue}
-                  />
-                  <PillAction
-                    icon="timer"
-                    label="定时"
-                    color="rgba(255,255,255,0.8)"
-                    onPress={props.onOpenSleep}
-                  />
-                  <PillAction
-                    icon="swap"
-                    label="换源"
-                    color="rgba(255,255,255,0.8)"
-                    onPress={props.onOpenSource}
-                  />
-                </View>
-              ) : null}
-            </View>
-          </View>
-        </View>
-      ) : (
-        <View style={styles.flex}>
+      <StageTopBar
+        props={props}
+        tint="#FFFFFF"
+        circle
+        circleBg="rgba(10,18,32,0.26)"
+        circleBorder="rgba(255,255,255,0.32)"
+        overlay
+      />
+      <View style={styles.flex}>
+        {!props.lyricsFocus ? (
           <View
             style={[
               styles.editorialHero,
@@ -1609,318 +1323,82 @@ function EditorialTheme(props: PlayerLayoutProps) {
               )}
             </Animated.View>
             <AlphaFade color={panelBase} style={styles.editorialHeroFade} />
-            <View
-              style={[
-                styles.editorialTopBar,
-                styles.editorialAbsoluteTop,
-                { paddingTop: props.insetTop + 8 },
-              ]}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={lyricsFocus ? '收起歌词' : '收起播放页'}
-                hitSlop={10}
-                onPress={lyricsFocus ? props.onExitLyricsFocus : props.onClose}
-                style={({ pressed }) => [
-                  styles.editorialCircleButton,
-                  { opacity: pressed ? 0.6 : 1 },
-                ]}
-              >
-                <Icon name="chevronDown" size={19} color="#FFFFFF" />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="切换歌词页风格"
-                onPress={props.onCycleLayout}
-                style={({ pressed }) => [
-                  styles.editorialStylePill,
-                  { opacity: pressed ? 0.7 : 1 },
-                ]}
-              >
-                <Text style={styles.editorialStyleText}>封面</Text>
-              </Pressable>
+            <View style={styles.editorialMetaRow}>
+              <Text numberOfLines={1} style={styles.editorialTitle}>
+                {track.title}
+              </Text>
+              <Text numberOfLines={1} style={styles.editorialArtist}>
+                {track.artist}
+              </Text>
             </View>
-            {landscape ? null : (
-              <View style={styles.editorialMetaRow}>
-                <View style={styles.trackInfo}>
-                  <Text numberOfLines={1} style={styles.editorialTitle}>
-                    {track.title}
-                  </Text>
-                  <Text numberOfLines={1} style={styles.editorialArtist}>
-                    {track.artist}
-                  </Text>
-                </View>
-                <View style={styles.editorialHeroControls}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="上一首"
-                    hitSlop={6}
-                    onPress={props.onPrevious}
-                  >
-                    <TransportIcon name="prev" size={19} color="#FFFFFF" />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={playing ? '暂停' : '播放'}
-                    hitSlop={6}
-                    onPress={props.onTogglePlay}
-                  >
-                    <TransportIcon
-                      name={playing ? 'pause' : 'play'}
-                      size={22}
-                      color="#FFFFFF"
-                    />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="下一首"
-                    hitSlop={6}
-                    onPress={props.onNext}
-                  >
-                    <TransportIcon name="next" size={19} color="#FFFFFF" />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
-                    hitSlop={6}
-                    onPress={props.onToggleFavorite}
-                  >
-                    <Icon
-                      name="heart"
-                      size={21}
-                      color="#FFFFFF"
-                      filled={props.isFavorite}
-                    />
-                  </Pressable>
-                </View>
-              </View>
+          </View>
+        ) : null}
+
+        <View
+          style={[
+            styles.editorialBody,
+            props.lyricsFocus ? { paddingTop: props.insetTop + 62 } : null,
+          ]}
+        >
+          <View style={styles.flex}>
+            {lines.length > 0 ? (
+              <EditorialLyrics
+                lines={lines}
+                activeIndex={activeLineIndex}
+                maxWidth={width - 44}
+                compact={compact}
+                lyricColor={props.lyricColor}
+                lyricScale={props.lyricScale}
+                onPressLine={line => props.onSeek(line.time)}
+              />
+            ) : (
+              <LyricsPlaceholder
+                loading={lyricsLoading}
+                searching={props.lyricsSearching}
+                onSearchLyrics={props.onSearchLyrics}
+                color="#FFFFFF"
+                muted="rgba(255,255,255,0.68)"
+                orbBg="rgba(255,255,255,0.14)"
+                buttonBg="rgba(255,255,255,0.14)"
+                buttonBorder="rgba(255,255,255,0.34)"
+                buttonColor="#FFFFFF"
+              />
             )}
           </View>
-
-          <View style={styles.editorialBody}>
-            <View style={styles.flex}>
-              {lines.length > 0 ? (
-                <EditorialLyrics
-                  lines={lines}
-                  activeIndex={activeLineIndex}
-                  maxWidth={width - 52}
-                  compact={height < 740}
-                  onPressLine={line => props.onSeek(line.time)}
-                />
-              ) : (
-                <LyricsPlaceholder
-                  loading={lyricsLoading}
-                  color="#FFFFFF"
-                  muted="rgba(255,255,255,0.68)"
-                  orbBg="rgba(255,255,255,0.14)"
-                />
-              )}
-            </View>
-            <View style={styles.editorialFooter}>
-              <Slider
-                value={props.position}
-                max={props.duration > 0 ? props.duration : 1}
-                color="#FFFFFF"
-                trackColor="rgba(255,255,255,0.24)"
-                thumbBorderColor={panelBase}
-                onSlideEnd={props.onSeek}
-              />
-              <TimeRow
-                position={props.position}
-                duration={props.duration}
-                color="rgba(255,255,255,0.66)"
-              />
-              {!lyricsFocus ? (
-                <View style={styles.editorialActions}>
-                  <PillAction
-                    icon="lyrics"
-                    label="歌词"
-                    color="rgba(255,255,255,0.82)"
-                    onPress={props.onOpenLyrics}
-                  />
-                  <PillAction
-                    icon="queue"
-                    label="队列"
-                    color="rgba(255,255,255,0.82)"
-                    onPress={props.onOpenQueue}
-                  />
-                  <PillAction
-                    icon="timer"
-                    label="定时"
-                    color={
-                      props.sleepTimer ? '#FFFFFF' : 'rgba(255,255,255,0.82)'
-                    }
-                    active={Boolean(props.sleepTimer)}
-                    activeColor="#FFFFFF"
-                    onPress={props.onOpenSleep}
-                  />
-                  <PillAction
-                    icon="swap"
-                    label="换源"
-                    color="rgba(255,255,255,0.82)"
-                    onPress={props.onOpenSource}
-                  />
-                </View>
-              ) : null}
-            </View>
+          <View style={styles.editorialFooter}>
+            <StageFooter
+              props={props}
+              compact={compact}
+              tint="#FFFFFF"
+              muted="rgba(255,255,255,0.7)"
+              activeTint="#FF9DB8"
+              playBg="rgba(255,255,255,0.16)"
+              playInk="#FFFFFF"
+              playBorder="rgba(255,255,255,0.5)"
+              playShadow="#000000"
+              sliderColor="#FFFFFF"
+              trackColor="rgba(255,255,255,0.24)"
+              thumbBorderColor={panelBase}
+              timeColor="rgba(255,255,255,0.66)"
+            />
           </View>
-          <View style={{ height: props.insetBottom + 4 }} />
         </View>
-      )}
+      </View>
+      <View style={{ height: props.insetBottom + 4 }} />
     </View>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* 主题三 · 液态玻璃（参考图二：模糊封面、彩云光晕、玻璃歌词卡、霓虹波） */
+/* 舞台三 · 液态玻璃（模糊封面、彩云光晕、玻璃歌词卡、频谱、霓虹波）   */
 /* ------------------------------------------------------------------ */
 
 function GlassTheme(props: PlayerLayoutProps) {
   const { width, height } = useWindowDimensions();
-  const landscape = width > height;
-  const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
+  const { track, lines, activeLineIndex, lyricsLoading } = props;
   const playing = props.status === 'playing' || props.status === 'buffering';
-  const compact = height < 740 || landscape;
-  const coverSize = landscape ? Math.max(76, Math.min(height - 200, 132)) : 56;
-
-  const topActions: {
-    key: string;
-    icon: IconName;
-    label: string;
-    active?: boolean;
-    onPress: () => void;
-  }[] = [
-    {
-      key: 'lyrics',
-      icon: 'lyrics',
-      label: '歌词',
-      active: lyricsFocus,
-      onPress: lyricsFocus ? props.onExitLyricsFocus : props.onOpenLyrics,
-    },
-    { key: 'queue', icon: 'queue', label: '队列', onPress: props.onOpenQueue },
-    {
-      key: 'sleep',
-      icon: 'timer',
-      label: '定时',
-      active: Boolean(props.sleepTimer),
-      onPress: props.onOpenSleep,
-    },
-    { key: 'source', icon: 'swap', label: '换源', onPress: props.onOpenSource },
-  ];
-
-  const trackInfo = (
-    <View style={styles.row}>
-      <View style={styles.glassCoverFrame}>
-        <Cover
-          uri={track.artworkUri}
-          title={track.title}
-          size={coverSize}
-          borderRadius={landscape ? 18 : 14}
-        />
-      </View>
-      <View style={[styles.trackInfo, { marginLeft: 12 }]}>
-        <Text
-          numberOfLines={1}
-          style={[styles.glassTitle, { fontSize: landscape ? 16 : 17 }]}
-        >
-          {track.title}
-        </Text>
-        <Text
-          numberOfLines={1}
-          style={[styles.glassArtist, { fontSize: landscape ? 11 : 12 }]}
-        >
-          {track.artist}
-        </Text>
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
-        hitSlop={10}
-        onPress={props.onToggleFavorite}
-        style={({ pressed }) => [
-          styles.plainHeart,
-          { transform: [{ scale: pressed ? 0.86 : 1 }] },
-        ]}
-      >
-        <Icon
-          name="heart"
-          size={23}
-          color={props.isFavorite ? '#FF9DB8' : 'rgba(255,255,255,0.9)'}
-          filled={props.isFavorite}
-        />
-      </Pressable>
-    </View>
-  );
-
-  const glassPanel = (
-    <View style={styles.glassPanel}>
-      <View pointerEvents="none" style={styles.glassPanelSheen} />
-      <View pointerEvents="none" style={styles.glassPanelEdge} />
-      {(!compact || height > 400) && !landscape ? (
-        <View style={styles.glassSpectrum}>
-          <SpectrumBars playing={playing} count={27} height={20} />
-        </View>
-      ) : null}
-      <View style={styles.flex}>
-        {lines.length > 0 ? (
-          <GlassLyrics
-            lines={lines}
-            activeIndex={activeLineIndex}
-            maxWidth={
-              landscape ? Math.min(width * 0.5, 560) : Math.min(width - 96, 520)
-            }
-            compact={compact}
-            onPressLine={line => props.onSeek(line.time)}
-          />
-        ) : (
-          <LyricsPlaceholder
-            loading={lyricsLoading}
-            color="#FFFFFF"
-            muted="rgba(255,255,255,0.66)"
-            orbBg="rgba(255,255,255,0.14)"
-          />
-        )}
-      </View>
-      {!landscape ? (
-        <View style={styles.glassNeonWave}>
-          <NeonWave
-            width={Math.min(width - 120, 280)}
-            height={28}
-            playing={playing}
-          />
-        </View>
-      ) : null}
-    </View>
-  );
-
-  const footer = (
-    <View style={styles.glassFooter}>
-      <Slider
-        value={props.position}
-        max={props.duration > 0 ? props.duration : 1}
-        color="#FFFFFF"
-        trackColor="rgba(255,255,255,0.26)"
-        thumbBorderColor="rgba(255,255,255,0.85)"
-        onSlideEnd={props.onSeek}
-      />
-      <TimeRow
-        position={props.position}
-        duration={props.duration}
-        color="rgba(255,255,255,0.62)"
-      />
-      <TransportRow
-        props={props}
-        compact={compact}
-        tint="#FFFFFF"
-        muted="rgba(255,255,255,0.62)"
-        activeTint="#C8F4FF"
-        playBg="rgba(255,255,255,0.18)"
-        playInk="#FFFFFF"
-        playBorder="rgba(255,255,255,0.55)"
-        playShadow="#7B61FF"
-      />
-    </View>
-  );
+  const compact = height < 680;
+  const coverSize = 56;
 
   return (
     <View style={[styles.flex, styles.glassRoot]}>
@@ -1928,8 +1406,8 @@ function GlassTheme(props: PlayerLayoutProps) {
         <Image
           source={{ uri: track.artworkUri }}
           resizeMode="cover"
-          blurRadius={48}
-          style={[StyleSheet.absoluteFill, { opacity: 0.55 }]}
+          blurRadius={42}
+          style={[StyleSheet.absoluteFill, { opacity: 0.78 }]}
         />
       ) : (
         <View style={styles.glassFallbackArt}>
@@ -1941,159 +1419,180 @@ function GlassTheme(props: PlayerLayoutProps) {
           />
         </View>
       )}
-      <VerticalGradient from="#2A1550" to="#0E0B20" style={{ opacity: 0.72 }} />
+      <VerticalGradient from="#1B1240" to="#070614" style={{ opacity: 0.66 }} />
       <GlowOrb
         color="#FF7A9C"
-        size={width * 0.78}
-        opacity={0.5}
+        size={width * 0.8}
+        opacity={0.62}
         style={{
           position: 'absolute',
-          top: -width * 0.3,
+          top: -width * 0.32,
           right: -width * 0.28,
         }}
       />
       <GlowOrb
         color="#FF9E5E"
-        size={width * 0.62}
-        opacity={0.36}
+        size={width * 0.64}
+        opacity={0.44}
         style={{
           position: 'absolute',
-          top: height * 0.28,
-          left: -width * 0.34,
+          top: height * 0.24,
+          left: -width * 0.36,
         }}
       />
       <GlowOrb
         color="#7B61FF"
-        size={width * 0.85}
-        opacity={0.42}
+        size={width * 0.9}
+        opacity={0.5}
         style={{
           position: 'absolute',
-          bottom: -width * 0.42,
+          bottom: -width * 0.44,
           right: -width * 0.25,
         }}
       />
       <GlowOrb
         color="#5AD8FF"
-        size={width * 0.55}
-        opacity={0.28}
+        size={width * 0.58}
+        opacity={0.36}
         style={{
           position: 'absolute',
-          bottom: height * 0.16,
-          left: -width * 0.25,
+          bottom: height * 0.14,
+          left: -width * 0.26,
         }}
       />
-
+      {/* 斜向玻璃光束，增强液态玻璃的通透层次 */}
       <View
+        pointerEvents="none"
         style={[
-          styles.flex,
+          styles.glassBeam,
           {
-            paddingTop: props.insetTop + 8,
-            paddingBottom: props.insetBottom + 8,
+            height: height * 1.4,
+            top: -height * 0.25,
+            left: width * 0.08,
           },
         ]}
-      >
-        <View style={styles.glassTopBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={lyricsFocus ? '收起歌词' : '收起播放页'}
-            hitSlop={8}
-            onPress={lyricsFocus ? props.onExitLyricsFocus : props.onClose}
-            style={({ pressed }) => [
-              styles.glassCircle,
-              styles.glassCloseButton,
-              { opacity: pressed ? 0.65 : 1 },
-            ]}
-          >
-            <Icon name="chevronDown" size={19} color="#FFFFFF" />
-          </Pressable>
-          <View style={styles.glassTopActions}>
-            {topActions.map(action => (
-              <GlassCircleButton
-                key={action.key}
-                icon={action.icon}
-                label={action.label}
-                active={action.active}
-                onPress={action.onPress}
-              />
-            ))}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="切换歌词页风格"
-              onPress={props.onCycleLayout}
-              style={({ pressed }) => [
-                styles.glassStylePill,
-                { opacity: pressed ? 0.7 : 1 },
-              ]}
-            >
-              <Text style={styles.glassStyleText}>液态玻璃</Text>
-            </Pressable>
-          </View>
-        </View>
+      />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.glassBeam,
+          styles.glassBeamThin,
+          {
+            height: height * 1.2,
+            top: -height * 0.15,
+            right: width * 0.04,
+          },
+        ]}
+      />
 
-        {landscape ? (
-          <View style={[styles.flex, styles.row, styles.glassLandscapeBody]}>
-            {!lyricsFocus ? (
-              <View style={styles.glassLandscapeLeft}>
-                <View style={styles.glassCoverFrame}>
-                  <Cover
-                    uri={track.artworkUri}
-                    title={track.title}
-                    size={coverSize}
-                    borderRadius={18}
-                  />
-                </View>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.glassTitle, { marginTop: 12, fontSize: 17 }]}
-                >
+      <View style={[styles.flex, { paddingBottom: props.insetBottom + 8 }]}>
+        <StageTopBar
+          props={props}
+          tint="#FFFFFF"
+          circle
+          circleBg="rgba(255,255,255,0.12)"
+          circleBorder="rgba(255,255,255,0.34)"
+        />
+
+        <View style={[styles.flex, styles.glassPortraitBody]}>
+          {!props.lyricsFocus ? (
+            <View style={styles.row}>
+              <View style={styles.glassCoverFrame}>
+                <Cover
+                  uri={track.artworkUri}
+                  title={track.title}
+                  size={coverSize}
+                  borderRadius={14}
+                />
+              </View>
+              <View style={[styles.trackInfo, { marginLeft: 12 }]}>
+                <Text numberOfLines={1} style={styles.glassTitle}>
                   {track.title}
                 </Text>
                 <Text numberOfLines={1} style={styles.glassArtist}>
                   {track.artist}
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
-                  hitSlop={10}
-                  onPress={props.onToggleFavorite}
-                  style={({ pressed }) => [
-                    styles.plainHeart,
-                    {
-                      marginTop: 8,
-                      transform: [{ scale: pressed ? 0.86 : 1 }],
-                    },
-                  ]}
-                >
-                  <Icon
-                    name="heart"
-                    size={22}
-                    color={
-                      props.isFavorite ? '#FF9DB8' : 'rgba(255,255,255,0.9)'
-                    }
-                    filled={props.isFavorite}
-                  />
-                </Pressable>
               </View>
-            ) : null}
-            <View style={[styles.flex, styles.glassLandscapeRight]}>
-              {glassPanel}
-              {footer}
+            </View>
+          ) : null}
+
+          <View style={styles.glassPanel}>
+            <View pointerEvents="none" style={styles.glassPanelSheen} />
+            <View pointerEvents="none" style={styles.glassPanelSheenLower} />
+            <View pointerEvents="none" style={styles.glassPanelInner} />
+            <View pointerEvents="none" style={styles.glassPanelEdge} />
+            <View pointerEvents="none" style={styles.glassPanelBottomEdge} />
+            <View style={styles.glassSpectrum}>
+              <SpectrumBars
+                playing={playing}
+                count={compact ? 21 : 29}
+                height={compact ? 16 : 22}
+              />
+            </View>
+            <View style={styles.flex}>
+              {lines.length > 0 ? (
+                <GlassLyrics
+                  lines={lines}
+                  activeIndex={activeLineIndex}
+                  maxWidth={Math.min(width - 96, 540)}
+                  compact={compact}
+                  radiusCount={compact ? 3 : 4}
+                  lyricColor={props.lyricColor}
+                  lyricScale={props.lyricScale}
+                  onPressLine={line => props.onSeek(line.time)}
+                />
+              ) : (
+                <LyricsPlaceholder
+                  loading={lyricsLoading}
+                  searching={props.lyricsSearching}
+                  onSearchLyrics={props.onSearchLyrics}
+                  color="#FFFFFF"
+                  muted="rgba(255,255,255,0.7)"
+                  orbBg="rgba(255,255,255,0.14)"
+                  buttonBg="rgba(255,255,255,0.14)"
+                  buttonBorder="rgba(255,255,255,0.34)"
+                  buttonColor="#FFFFFF"
+                />
+              )}
+            </View>
+            <View style={styles.glassNeonWave}>
+              <NeonWave
+                width={Math.min(width - 132, 290)}
+                height={compact ? 22 : 30}
+                playing={playing}
+              />
             </View>
           </View>
-        ) : (
-          <View style={[styles.flex, styles.glassPortraitBody]}>
-            {trackInfo}
-            {glassPanel}
-            {footer}
+
+          <View style={styles.glassFooter}>
+            <StageFooter
+              props={props}
+              compact={compact}
+              tint="#FFFFFF"
+              muted="rgba(255,255,255,0.78)"
+              activeTint="#FF9DB8"
+              playBg="rgba(255,255,255,0.16)"
+              playInk="#FFFFFF"
+              playBorder="rgba(255,255,255,0.58)"
+              playShadow="#7B61FF"
+              sliderColor="#FFFFFF"
+              trackColor="rgba(255,255,255,0.24)"
+              thumbBorderColor="rgba(255,255,255,0.9)"
+              timeColor="rgba(255,255,255,0.66)"
+              sideCircle={{
+                backgroundColor: 'rgba(255,255,255,0.1)',
+                borderColor: 'rgba(255,255,255,0.28)',
+              }}
+            />
           </View>
-        )}
+        </View>
       </View>
     </View>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* 主题四 · 圆盘（参考图一：绯粉留白、左上旋转大唱片、错落排版歌词）   */
+/* 舞台四 · 圆盘（绯粉留白、左上旋转唱片、错落 3D 歌词）              */
 /* ------------------------------------------------------------------ */
 
 const DISC_INK = '#5C1F2C';
@@ -2102,128 +1601,10 @@ const DISC_ROSE = '#B97483';
 
 function DiscTheme(props: PlayerLayoutProps) {
   const { width, height } = useWindowDimensions();
-  const landscape = width > height;
   const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
   const playing = props.status === 'playing' || props.status === 'buffering';
-  const compact = landscape || height < 720;
-
-  const discSize = landscape
-    ? Math.max(170, Math.min(height * 0.8, width * 0.34))
-    : Math.min(width * 0.84, 350);
-
-  const actions: {
-    key: string;
-    icon: IconName;
-    label: string;
-    active?: boolean;
-    onPress: () => void;
-  }[] = [
-    {
-      key: 'lyrics',
-      icon: 'lyrics',
-      label: '词',
-      active: lyricsFocus,
-      onPress: lyricsFocus ? props.onExitLyricsFocus : props.onOpenLyrics,
-    },
-    { key: 'queue', icon: 'queue', label: '队列', onPress: props.onOpenQueue },
-    {
-      key: 'sleep',
-      icon: 'timer',
-      label: '定时',
-      active: Boolean(props.sleepTimer),
-      onPress: props.onOpenSleep,
-    },
-    { key: 'source', icon: 'swap', label: '换源', onPress: props.onOpenSource },
-  ];
-
-  const disc = (
-    <RotatingDisc
-      artworkUri={track.artworkUri}
-      title={track.title}
-      size={discSize}
-      playing={playing}
-    />
-  );
-
-  const kinetic = (
-    <View style={styles.flex}>
-      {lines.length > 0 ? (
-        <KineticLyrics
-          lines={lines}
-          activeIndex={activeLineIndex}
-          maxWidth={
-            landscape ? width * 0.42 : lyricsFocus ? width * 0.82 : width * 0.66
-          }
-          compact={compact}
-          width={width}
-          onPressLine={line => props.onSeek(line.time)}
-        />
-      ) : (
-        <LyricsPlaceholder
-          loading={lyricsLoading}
-          color={DISC_ACTIVE}
-          muted={DISC_ROSE}
-          orbBg="rgba(108,27,47,0.08)"
-        />
-      )}
-    </View>
-  );
-
-  const footer = (
-    <View style={styles.discFooter}>
-      <Slider
-        value={props.position}
-        max={props.duration > 0 ? props.duration : 1}
-        color="#8A3346"
-        trackColor="rgba(122,34,54,0.16)"
-        thumbBorderColor="#FFF8F7"
-        onSlideEnd={props.onSeek}
-      />
-      <TimeRow
-        position={props.position}
-        duration={props.duration}
-        color="rgba(92,31,44,0.62)"
-      />
-      <TransportRow
-        props={props}
-        compact={compact}
-        tint={DISC_INK}
-        muted={withAlpha(DISC_ROSE, 0.85)}
-        activeTint={DISC_ACTIVE}
-        playBg="#8A3346"
-        playInk="#FFFFFF"
-        playShadow="rgba(138,51,70,0.4)"
-      />
-      {!lyricsFocus ? (
-        <View style={styles.discSecondary}>
-          {actions.map(action => (
-            <Pressable
-              key={action.key}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              onPress={action.onPress}
-              style={({ pressed }) => [
-                styles.discAction,
-                action.key === 'lyrics' ? styles.discLyricPill : null,
-                {
-                  opacity: pressed ? 0.55 : action.active ? 1 : 0.68,
-                },
-              ]}
-            >
-              <Icon
-                name={action.icon}
-                size={16}
-                color={action.active ? DISC_ACTIVE : DISC_ROSE}
-              />
-              {action.key === 'lyrics' ? (
-                <Text style={styles.discLyricPillText}>词</Text>
-              ) : null}
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
+  const compact = height < 680;
+  const discSize = Math.min(width * 0.84, 350);
 
   return (
     <View style={styles.flex}>
@@ -2262,155 +1643,95 @@ function DiscTheme(props: PlayerLayoutProps) {
         }}
       />
 
-      <View
-        style={[
-          styles.flex,
-          {
-            paddingTop: props.insetTop + 6,
-            paddingBottom: props.insetBottom + 8,
-          },
-        ]}
-      >
-        <View style={styles.discTopBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={lyricsFocus ? '收起歌词' : '收起播放页'}
-            hitSlop={10}
-            onPress={lyricsFocus ? props.onExitLyricsFocus : props.onClose}
-            style={({ pressed }) => [{ opacity: pressed ? 0.55 : 1 }]}
+      <View style={[styles.flex, { paddingBottom: props.insetBottom + 8 }]}>
+        <StageTopBar props={props} tint={DISC_INK} />
+        {!lyricsFocus ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.discHero,
+              {
+                width: discSize,
+                height: discSize,
+                top: props.insetTop + 112,
+                left: -discSize * 0.67,
+              },
+            ]}
           >
-            <Icon name="chevronDown" size={22} color={DISC_INK} />
-          </Pressable>
-          <View style={styles.discTopActions}>
-            <PillAction
-              icon="queue"
-              label="队列"
-              color={withAlpha(DISC_INK, 0.72)}
-              onPress={props.onOpenQueue}
+            <RotatingDisc
+              artworkUri={track.artworkUri}
+              title={track.title}
+              size={discSize}
+              playing={playing}
             />
-            <PillAction
-              icon="timer"
-              label="定时"
-              color={withAlpha(DISC_INK, 0.72)}
-              onPress={props.onOpenSleep}
-            />
-            <PillAction
-              icon="swap"
-              label="换源"
-              color={withAlpha(DISC_INK, 0.72)}
-              onPress={props.onOpenSource}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="切换歌词页风格"
-              onPress={props.onCycleLayout}
-              style={({ pressed }) => [
-                styles.discStylePill,
-                { opacity: pressed ? 0.7 : 1 },
-              ]}
-            >
-              <Text style={styles.discStyleText}>圆盘</Text>
-            </Pressable>
+          </View>
+        ) : null}
+        <View style={styles.discHeader}>
+          <View style={styles.trackInfo}>
+            <Text numberOfLines={1} style={styles.discTitle}>
+              {track.title}
+            </Text>
+            <Text numberOfLines={1} style={styles.discArtist}>
+              {track.artist}
+            </Text>
           </View>
         </View>
 
-        {landscape ? (
-          <View style={[styles.flex, styles.row, styles.discLandscapeBody]}>
-            {!lyricsFocus ? (
-              <View style={styles.discLandscapeLeft}>
-                {disc}
-                <View style={styles.discMetaRow}>
-                  <View style={styles.trackInfo}>
-                    <Text numberOfLines={1} style={styles.discTitleSmall}>
-                      {track.title}
-                    </Text>
-                    <Text numberOfLines={1} style={styles.discArtist}>
-                      {track.artist}
-                    </Text>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
-                    hitSlop={10}
-                    onPress={props.onToggleFavorite}
-                  >
-                    <Icon
-                      name="heart"
-                      size={22}
-                      color={DISC_ACTIVE}
-                      filled={props.isFavorite}
-                    />
-                  </Pressable>
-                </View>
-              </View>
-            ) : null}
-            <View style={[styles.flex, styles.discLandscapeRight]}>
-              <View style={styles.flex}>{kinetic}</View>
-              {footer}
-            </View>
-          </View>
-        ) : (
-          <View style={styles.flex}>
-            {!lyricsFocus ? (
-              <View
-                pointerEvents="none"
-                style={[
-                  styles.discHero,
-                  {
-                    width: discSize,
-                    height: discSize,
-                    top: props.insetTop + 122,
-                    left: -discSize * 0.67,
-                  },
-                ]}
-              >
-                {disc}
-              </View>
-            ) : null}
-            <View style={styles.discHeader}>
-              <View style={styles.trackInfo}>
-                <Text numberOfLines={1} style={styles.discTitle}>
-                  {track.title}
-                </Text>
-                <Text numberOfLines={1} style={styles.discArtist}>
-                  {track.artist}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
-                hitSlop={10}
-                onPress={props.onToggleFavorite}
-                style={({ pressed }) => [
-                  { transform: [{ scale: pressed ? 0.86 : 1 }] },
-                ]}
-              >
-                <Icon
-                  name="heart"
-                  size={23}
-                  color={DISC_ACTIVE}
-                  filled={props.isFavorite}
-                />
-              </Pressable>
-            </View>
+        <View
+          style={[
+            styles.flex,
+            styles.discLyricsWrap,
+            { paddingLeft: lyricsFocus ? 12 : width * 0.3 },
+          ]}
+        >
+          {lines.length > 0 ? (
+            <KineticLyrics
+              lines={lines}
+              activeIndex={activeLineIndex}
+              maxWidth={lyricsFocus ? width * 0.82 : width * 0.66}
+              compact={compact}
+              width={width}
+              lyricColor={props.lyricColor}
+              lyricScale={props.lyricScale}
+              onPressLine={line => props.onSeek(line.time)}
+            />
+          ) : (
+            <LyricsPlaceholder
+              loading={lyricsLoading}
+              searching={props.lyricsSearching}
+              onSearchLyrics={props.onSearchLyrics}
+              color={DISC_ACTIVE}
+              muted={DISC_ROSE}
+              orbBg="rgba(108,27,47,0.08)"
+              buttonBg="rgba(108,27,47,0.08)"
+              buttonBorder="rgba(108,27,47,0.22)"
+              buttonColor={DISC_ACTIVE}
+            />
+          )}
+        </View>
 
-            <View
-              style={[
-                styles.flex,
-                styles.discLyricsWrap,
-                { paddingLeft: lyricsFocus ? 12 : width * 0.3 },
-              ]}
-            >
-              {kinetic}
-            </View>
-            {footer}
-          </View>
-        )}
+        <View style={styles.discFooter}>
+          <StageFooter
+            props={props}
+            compact={compact}
+            tint={DISC_INK}
+            muted={withAlpha(DISC_ROSE, 0.95)}
+            activeTint={DISC_ACTIVE}
+            playBg="#8A3346"
+            playInk="#FFFFFF"
+            playShadow="rgba(138,51,70,0.4)"
+            sliderColor="#8A3346"
+            trackColor="rgba(122,34,54,0.16)"
+            thumbBorderColor="#FFF8F7"
+            timeColor="rgba(92,31,44,0.62)"
+          />
+        </View>
       </View>
     </View>
   );
 }
 
+/** 竖屏播放页入口：四套独立舞台，只由竖屏系统渲染。 */
 export function PlayerStageView(props: PlayerLayoutProps) {
   if (props.layout === 'minimal') {
     return <MintTheme {...props} />;
@@ -2422,10 +1743,6 @@ export function PlayerStageView(props: PlayerLayoutProps) {
     return <DiscTheme {...props} />;
   }
   return <EditorialTheme {...props} />;
-}
-
-export function PlayerStageLandscapeView(props: PlayerLayoutProps) {
-  return <PlayerStageView {...props} />;
 }
 
 const styles = StyleSheet.create({
@@ -2442,109 +1759,66 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  editorialHero: {
-    width: '100%',
-    overflow: 'hidden',
-  },
-  editorialHeroFade: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: '62%',
-  },
-  editorialLandscapeFade: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: '58%',
-  },
-  discBottomFade: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: '58%',
-  },
-  kinetic3d: {
-    paddingRight: 14,
-    transform: [
-      { perspective: 900 },
-      { rotateZ: '-4deg' },
-      { rotateY: '-6deg' },
-    ],
-  },
   trackInfo: {
     flex: 1,
     marginLeft: 14,
     marginRight: 10,
   },
-  plainHeart: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lyricColumn: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  lyricCentered: {
-    alignItems: 'center',
-  },
-  lyricRow: {
-    alignSelf: 'stretch',
-    paddingVertical: 4,
-  },
-  rowActive: {
-    paddingVertical: 10,
-  },
-  rowIdle: {
-    paddingVertical: 6,
-  },
-  editorialRowActive: {
-    paddingVertical: 10,
-  },
-  editorialRowIdle: {
-    paddingVertical: 5,
-  },
-  glassRowActive: {
-    paddingVertical: 9,
-  },
-  glassRowIdle: {
-    paddingVertical: 5,
-  },
-  kineticRow: {
-    paddingVertical: 5,
-  },
-  pillAction: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 19,
-  },
-  transportRow: {
+
+  /* 通用顶栏 */
+  stageTopBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
-    marginTop: 8,
+    paddingHorizontal: 20,
+    paddingBottom: 6,
   },
-  transportSide: {
+  stageTopBarOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 6,
+  },
+  stageTopButton: {
     width: 40,
     height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  transportStep: {
-    width: 42,
-    height: 42,
+  stageCircleButton: {
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+
+  /* 通用播控 */
+  stageFooter: {
+    paddingTop: 4,
+  },
+  stageTransportRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+    marginTop: 6,
+  },
+  stageTransportSide: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  transportPlay: {
+  stageSideCircle: {
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  stageTransportStep: {
+    width: 46,
+    height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stageTransportPlay: {
     alignItems: 'center',
     justifyContent: 'center',
     shadowOpacity: 0.32,
@@ -2563,24 +1837,85 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     fontVariant: ['tabular-nums'],
   },
+
+  /* 歌词公共 */
+  lyricColumn: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  lyricCentered: {
+    alignItems: 'center',
+  },
+  lyricRow: {
+    alignSelf: 'stretch',
+    paddingVertical: 3,
+  },
+  rowActive: {
+    paddingVertical: 8,
+  },
+  rowIdle: {
+    paddingVertical: 5,
+  },
+  editorialRowActive: {
+    paddingVertical: 9,
+  },
+  editorialRowIdle: {
+    paddingVertical: 4,
+  },
+  glassRowActive: {
+    paddingVertical: 8,
+  },
+  glassRowIdle: {
+    paddingVertical: 4,
+  },
+  glassRowCompactActive: {
+    paddingVertical: 4,
+  },
+  glassRowCompactIdle: {
+    paddingVertical: 2,
+  },
+  kineticRow: {
+    paddingVertical: 4,
+  },
+  kinetic3d: {
+    paddingRight: 14,
+    transform: [
+      { perspective: 900 },
+      { rotateZ: '-4deg' },
+      { rotateY: '-6deg' },
+    ],
+  },
+
+  /* 空歌词 */
   lyricsEmpty: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 14,
+    gap: 12,
+    paddingHorizontal: 20,
   },
   lyricsEmptyOrb: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyText: {
-    fontSize: 13,
+  lyricsSearchButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 40,
+    paddingHorizontal: 18,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  lyricsSearchText: {
+    fontSize: 13.5,
+    fontWeight: '600',
   },
 
-  /* 共用：频谱、唱片 */
+  /* 频谱、唱片 */
   spectrumRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2606,55 +1941,17 @@ const styles = StyleSheet.create({
   },
 
   /* 清透 */
-  mintTopBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 22,
-    height: 40,
-  },
-  mintDots: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  mintDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-  },
-  mintDotLong: {
-    width: 16,
-    height: 5,
-    borderRadius: 3,
-  },
-  mintTopActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
   mintPortraitBody: {
     paddingHorizontal: 22,
-  },
-  mintLandscapeLeft: {
-    width: 200,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingRight: 12,
   },
   mintHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 14,
-  },
-  mintHeaderLandscape: {
-    flexDirection: 'column',
-    alignItems: 'center',
+    marginTop: 10,
   },
   mintTitle: {
     color: MINT_INK,
+    fontSize: 21,
     fontWeight: '800',
     letterSpacing: 0.2,
   },
@@ -2664,170 +1961,55 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   mintLyricsWrap: {
-    paddingTop: 10,
-  },
-  mintLyricsWrapLandscape: {
-    paddingHorizontal: 24,
+    paddingTop: 8,
+    paddingBottom: 6,
   },
   mintFooter: {
     paddingHorizontal: 22,
   },
-  mintFooterLandscape: {
-    maxWidth: 700,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  mintControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 8,
-    gap: 10,
-  },
-  mintDock: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(11,123,117,0.08)',
-    shadowColor: '#4C8E88',
-    shadowOpacity: 0.14,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 4,
-  },
-  mintDockItem: {
-    width: 42,
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mintActiveDot: {
-    position: 'absolute',
-    bottom: 4,
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-  },
-  mintTransport: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  mintPlay: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: MINT_TEAL,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: MINT_TEAL,
-    shadowOpacity: 0.32,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
 
   /* 封面 */
-  editorialTopBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
+  editorialHero: {
+    width: '100%',
+    overflow: 'hidden',
   },
-  editorialAbsoluteTop: {
+  editorialHeroFade: {
     position: 'absolute',
-    top: 0,
     left: 0,
     right: 0,
-  },
-  editorialCircleButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(10,18,32,0.26)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.32)',
-  },
-  editorialStylePill: {
-    height: 34,
-    paddingHorizontal: 13,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(10,18,32,0.26)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.32)',
-  },
-  editorialStyleText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
+    bottom: 0,
+    height: '62%',
   },
   editorialMetaRow: {
     position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
+    left: 22,
+    right: 22,
+    bottom: 14,
   },
   editorialTitle: {
     color: '#FFFFFF',
-    fontSize: 17,
+    fontSize: 19,
     fontWeight: '800',
     letterSpacing: 0.6,
-    textTransform: 'uppercase',
   },
   editorialArtist: {
     color: 'rgba(255,255,255,0.76)',
-    fontSize: 12,
+    fontSize: 12.5,
     marginTop: 3,
-  },
-  editorialHeroControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
   },
   editorialBody: {
     flex: 1,
     paddingHorizontal: 22,
-    paddingTop: 8,
+    paddingTop: 10,
   },
   editorialFooter: {
     paddingTop: 4,
-  },
-  editorialActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 14,
-    marginTop: 4,
-  },
-  editorialLandscapeBody: {
-    paddingHorizontal: 18,
-    alignItems: 'stretch',
-  },
-  editorialLandscapeArt: {
-    alignSelf: 'stretch',
-    borderRadius: 24,
-    overflow: 'hidden',
-    backgroundColor: '#101B2C',
-    marginRight: 18,
-  },
-  editorialLandscapeRight: {
-    justifyContent: 'center',
-    paddingRight: 4,
+    paddingBottom: 2,
   },
 
   /* 液态玻璃 */
   glassRoot: {
-    backgroundColor: '#120D26',
+    backgroundColor: '#0E0B20',
     overflow: 'hidden',
   },
   glassFallbackArt: {
@@ -2840,149 +2022,118 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     opacity: 0.42,
   },
-  glassTopBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
+  glassBeam: {
+    position: 'absolute',
+    width: 92,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    transform: [{ rotate: '22deg' }],
   },
-  glassCloseButton: {
-    width: 38,
-    height: 38,
-  },
-  glassTopActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  glassCircle: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.28)',
-  },
-  glassStylePill: {
-    height: 34,
-    paddingHorizontal: 11,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.28)',
-  },
-  glassStyleText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '600',
+  glassBeamThin: {
+    width: 34,
+    backgroundColor: 'rgba(255,255,255,0.05)',
   },
   glassPortraitBody: {
-    paddingHorizontal: 22,
-    paddingTop: 10,
+    paddingHorizontal: 20,
+    paddingTop: 8,
   },
   glassCoverFrame: {
-    padding: 2.5,
-    borderRadius: 17,
+    padding: 3,
+    borderRadius: 18,
     backgroundColor: 'rgba(255,255,255,0.16)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.32)',
+    borderColor: 'rgba(255,255,255,0.36)',
   },
   glassTitle: {
     color: '#FFFFFF',
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '700',
   },
   glassArtist: {
-    color: 'rgba(255,255,255,0.64)',
-    fontSize: 12,
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 12.5,
     marginTop: 3,
   },
   glassPanel: {
     flex: 1,
-    marginTop: 10,
+    marginTop: 12,
     marginBottom: 6,
-    borderRadius: 30,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 32,
+    borderWidth: 1.2,
+    borderColor: 'rgba(255,255,255,0.34)',
+    backgroundColor: 'rgba(255,255,255,0.11)',
     overflow: 'hidden',
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingVertical: 8,
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 14 },
+    elevation: 10,
   },
   glassPanelSheen: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    height: 95,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    height: '46%',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  glassPanelSheenLower: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '34%',
+    backgroundColor: 'rgba(123,97,255,0.10)',
+  },
+  glassPanelInner: {
+    position: 'absolute',
+    top: 5,
+    left: 5,
+    right: 5,
+    bottom: 5,
+    borderRadius: 27,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
   },
   glassPanelEdge: {
     position: 'absolute',
     top: 0,
-    left: 28,
-    right: 28,
-    height: 1.4,
-    backgroundColor: 'rgba(255,255,255,0.42)',
+    left: 34,
+    right: 34,
+    height: 1.5,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255,255,255,0.5)',
+  },
+  glassPanelBottomEdge: {
+    position: 'absolute',
+    bottom: 0,
+    left: 50,
+    right: 50,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.22)',
   },
   glassSpectrum: {
     alignItems: 'center',
-    paddingTop: 4,
+    paddingTop: 8,
     paddingBottom: 4,
   },
   glassNeonWave: {
     alignItems: 'center',
-    paddingTop: 2,
-    paddingBottom: 4,
+    paddingTop: 4,
+    paddingBottom: 2,
   },
   glassFooter: {
-    paddingHorizontal: 24,
-  },
-  glassLandscapeBody: {
-    paddingHorizontal: 18,
-    marginTop: 4,
-    alignItems: 'stretch',
-  },
-  glassLandscapeLeft: {
-    width: 170,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  glassLandscapeRight: {
-    justifyContent: 'center',
+    paddingHorizontal: 22,
   },
 
   /* 圆盘 */
-  discTopBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    height: 40,
-    zIndex: 3,
-  },
-  discTopActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  discStylePill: {
-    height: 30,
-    paddingHorizontal: 11,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(108,27,47,0.26)',
-    backgroundColor: 'rgba(255,255,255,0.4)',
-    marginLeft: 4,
-  },
-  discStyleText: {
-    color: DISC_INK,
-    fontSize: 11,
-    fontWeight: '600',
+  discBottomFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '58%',
   },
   discHero: {
     position: 'absolute',
@@ -2992,79 +2143,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 22,
-    marginTop: 42,
+    marginTop: 26,
     zIndex: 2,
   },
   discTitle: {
     color: DISC_INK,
-    fontSize: 24,
+    fontSize: 25,
     fontWeight: '800',
     letterSpacing: 0.2,
   },
-  discTitleSmall: {
-    color: DISC_INK,
-    fontSize: 18,
-    fontWeight: '800',
-  },
   discArtist: {
     color: withAlpha(DISC_ROSE, 0.95),
-    fontSize: 11.5,
+    fontSize: 12,
     marginTop: 3,
   },
   discLyricsWrap: {
     paddingRight: 20,
-    paddingTop: 70,
+    paddingTop: 18,
+    paddingBottom: 6,
     zIndex: 2,
   },
   discFooter: {
     paddingHorizontal: 22,
     zIndex: 3,
-  },
-  discSecondary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 18,
-    marginTop: 2,
-  },
-  discAction: {
-    minWidth: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 4,
-  },
-  discLyricPill: {
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(108,27,47,0.22)',
-    backgroundColor: 'rgba(255,255,255,0.45)',
-  },
-  discLyricPillText: {
-    color: DISC_ACTIVE,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  discLandscapeBody: {
-    paddingHorizontal: 18,
-    marginTop: 4,
-    alignItems: 'stretch',
-  },
-  discLandscapeLeft: {
-    width: 230,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  discMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 12,
-    width: '85%',
-  },
-  discLandscapeRight: {
-    paddingRight: 4,
   },
 });
