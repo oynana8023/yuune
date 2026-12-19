@@ -1,0 +1,189 @@
+import {
+  fetchPluginSource,
+  parsePluginSourceLink,
+  type PluginSourceFetch,
+} from '../src/core/plugins/pluginSource';
+
+function manifestText(id = 'demo-src'): string {
+  return JSON.stringify({
+    id,
+    name: 'Demo Source',
+    version: '1.0.0',
+    capabilities: ['search'],
+    search: {
+      url: 'https://api.example.test/search?q={{encodedKeyword}}',
+      listPath: 'data.list',
+      map: { id: 'id', title: 'name' },
+    },
+  });
+}
+
+function createFetch(
+  routes: Record<string, { status?: number; body?: unknown; text?: string }>,
+): PluginSourceFetch {
+  return async input => {
+    const route = routes[input];
+    if (!route) {
+      return {
+        ok: false,
+        status: 404,
+        text: async () => '',
+        json: async () => ({}),
+      };
+    }
+    const status = route.status ?? 200;
+    return {
+      ok: status < 400,
+      status,
+      text: async () =>
+        route.text !== undefined
+          ? route.text
+          : JSON.stringify(route.body ?? {}),
+      json: async () => route.body ?? {},
+    };
+  };
+}
+
+describe('plugin source links', () => {
+  it('parses github and gitee links with or without protocol', () => {
+    const github = parsePluginSourceLink('github.com/owner/yuune-src');
+    expect(github).toMatchObject({
+      kind: 'repo',
+      host: 'github',
+      owner: 'owner',
+      repo: 'yuune-src',
+      source: 'GitHub · owner/yuune-src',
+    });
+
+    const gitee = parsePluginSourceLink(
+      'https://gitee.com/owner/repo.git/tree/dev/sources',
+    );
+    expect(gitee).toMatchObject({
+      kind: 'repo',
+      host: 'gitee',
+      owner: 'owner',
+      repo: 'repo',
+      ref: 'dev',
+      path: 'sources',
+      source: 'Gitee · owner/repo',
+    });
+  });
+
+  it('fetches a direct network link', async () => {
+    const url = 'https://example.test/plugin.json';
+    const fetchImpl = createFetch({ [url]: { text: manifestText('direct') } });
+    const result = await fetchPluginSource(url, fetchImpl);
+    expect(result.source).toBe('网络链接');
+    expect(JSON.parse(result.text).id).toBe('direct');
+  });
+
+  it('converts github and gitee blob links to raw links', async () => {
+    const githubRaw =
+      'https://raw.githubusercontent.com/owner/repo/main/config/plugin.json';
+    const giteeRaw = 'https://gitee.com/owner/repo/raw/dev/config/plugin.json';
+    const fetchImpl = createFetch({
+      [githubRaw]: { text: manifestText('gh-blob') },
+      [giteeRaw]: { text: manifestText('gitee-blob') },
+    });
+    const github = await fetchPluginSource(
+      'https://github.com/owner/repo/blob/main/config/plugin.json',
+      fetchImpl,
+    );
+    expect(github.source).toBe('GitHub · owner/repo');
+    expect(JSON.parse(github.text).id).toBe('gh-blob');
+
+    const gitee = await fetchPluginSource(
+      'https://gitee.com/owner/repo/blob/dev/config/plugin.json',
+      fetchImpl,
+    );
+    expect(gitee.source).toBe('Gitee · owner/repo');
+    expect(JSON.parse(gitee.text).id).toBe('gitee-blob');
+  });
+
+  it('discovers a manifest in a github repository', async () => {
+    const fetchImpl = createFetch({
+      'https://api.github.com/repos/owner/yuune-src': {
+        body: { default_branch: 'main' },
+      },
+      'https://api.github.com/repos/owner/yuune-src/git/trees/main?recursive=1':
+        {
+          body: {
+            tree: [
+              { path: 'README.md', type: 'blob' },
+              { path: 'package.json', type: 'blob' },
+              { path: 'plugin.json', type: 'blob' },
+            ],
+          },
+        },
+      'https://raw.githubusercontent.com/owner/yuune-src/main/plugin.json': {
+        text: manifestText('github-src'),
+      },
+    });
+    const result = await fetchPluginSource(
+      'https://github.com/owner/yuune-src',
+      fetchImpl,
+    );
+    expect(result.source).toBe('GitHub · owner/yuune-src');
+    expect(JSON.parse(result.text).id).toBe('github-src');
+  });
+
+  it('skips invalid json and finds the valid manifest in a subdirectory', async () => {
+    const fetchImpl = createFetch({
+      'https://api.github.com/repos/owner/yuune-src': {
+        body: { default_branch: 'main' },
+      },
+      'https://api.github.com/repos/owner/yuune-src/git/trees/main?recursive=1':
+        {
+          body: {
+            tree: [
+              { path: 'sources/package.json', type: 'blob' },
+              { path: 'sources/manifest.json', type: 'blob' },
+              { path: 'sources/source.json', type: 'blob' },
+            ],
+          },
+        },
+      'https://raw.githubusercontent.com/owner/yuune-src/main/sources/manifest.json':
+        { text: '{"not":"a plugin"}' },
+      'https://raw.githubusercontent.com/owner/yuune-src/main/sources/source.json':
+        { text: manifestText('sub-src') },
+    });
+    const result = await fetchPluginSource(
+      'https://github.com/owner/yuune-src/tree/main/sources',
+      fetchImpl,
+    );
+    expect(JSON.parse(result.text).id).toBe('sub-src');
+  });
+
+  it('discovers a manifest in a gitee repository', async () => {
+    const fetchImpl = createFetch({
+      'https://gitee.com/api/v5/repos/owner/yuune-src': {
+        body: { default_branch: 'master' },
+      },
+      'https://gitee.com/api/v5/repos/owner/yuune-src/git/trees/master?recursive=1':
+        {
+          body: {
+            tree: [{ path: 'manifest.json', type: 'blob' }],
+          },
+        },
+      'https://gitee.com/owner/yuune-src/raw/master/manifest.json': {
+        text: manifestText('gitee-src'),
+      },
+    });
+    const result = await fetchPluginSource(
+      'https://gitee.com/owner/yuune-src',
+      fetchImpl,
+    );
+    expect(result.source).toBe('Gitee · owner/yuune-src');
+    expect(JSON.parse(result.text).id).toBe('gitee-src');
+  });
+
+  it('reports clear errors for failed downloads and empty repositories', async () => {
+    const fetchImpl = createFetch({});
+    await expect(
+      fetchPluginSource('https://example.test/missing.json', fetchImpl),
+    ).rejects.toThrow('下载插件失败（404）');
+    await expect(
+      fetchPluginSource('https://github.com/owner/empty', fetchImpl),
+    ).rejects.toThrow('未在仓库中找到予音插件清单');
+  });
+});

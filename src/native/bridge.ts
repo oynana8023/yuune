@@ -14,6 +14,11 @@ export interface NativeAudioFile {
   trackNumber?: number;
 }
 
+export interface NativePickedFile {
+  name: string;
+  content: string;
+}
+
 export interface NativeQueueItem {
   id: string;
   url: string;
@@ -38,6 +43,7 @@ interface YuuneNativeModule {
   requestAudioPermission(): Promise<boolean>;
   requestNotificationPermission(): Promise<boolean>;
   getDominantColor(uri: string): Promise<string | null>;
+  pickPluginFile(): Promise<NativePickedFile | null>;
   storageGet(key: string): Promise<string | null>;
   storageSet(key: string, value: string): Promise<boolean>;
   storageRemove(key: string): Promise<boolean>;
@@ -143,6 +149,19 @@ export async function getDominantColor(uri: string): Promise<string | null> {
     return await native.getDominantColor(uri);
   } catch {
     return null;
+  }
+}
+
+export async function pickPluginFile(): Promise<NativePickedFile | null> {
+  if (!native) {
+    return null;
+  }
+  try {
+    return await native.pickPluginFile();
+  } catch (error) {
+    throw new Error(
+      error instanceof Error ? error.message : '读取插件文件失败',
+    );
   }
 }
 

@@ -51,6 +51,7 @@ export interface InstalledPlugin {
   manifest: PluginManifest;
   enabled: boolean;
   installedAt: number;
+  source?: string;
 }
 
 export interface FetchResponseLike {
@@ -143,7 +144,9 @@ export function parseDurationValue(value: unknown): number {
 function flattenRaw(item: unknown): Record<string, string> {
   const raw: Record<string, string> = {};
   if (item && typeof item === 'object' && !Array.isArray(item)) {
-    for (const [key, value] of Object.entries(item as Record<string, unknown>)) {
+    for (const [key, value] of Object.entries(
+      item as Record<string, unknown>,
+    )) {
       if (
         typeof value === 'string' ||
         typeof value === 'number' ||
@@ -231,9 +234,7 @@ export async function searchWithPlugin(
       continue;
     }
     const raw = flattenRaw(item);
-    const directUrl = spec.map.url
-      ? toText(getByPath(item, spec.map.url))
-      : '';
+    const directUrl = spec.map.url ? toText(getByPath(item, spec.map.url)) : '';
     tracks.push({
       id: `plugin:${manifest.id}:${id}`,
       source: 'plugin',
@@ -277,9 +278,7 @@ export async function resolveWithPlugin(
   if (!url) {
     throw new Error('未解析到可播放地址');
   }
-  const cover = spec.map.cover
-    ? toText(getByPath(data, spec.map.cover))
-    : '';
+  const cover = spec.map.cover ? toText(getByPath(data, spec.map.cover)) : '';
   return {
     ...track,
     uri: url,

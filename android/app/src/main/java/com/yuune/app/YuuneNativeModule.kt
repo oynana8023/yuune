@@ -1,16 +1,20 @@
 package com.yuune.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
+import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -21,6 +25,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.yuune.app.media.ColorExtractor
 import com.yuune.app.playback.PlaybackBus
 import com.yuune.app.playback.PlaybackService
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 class YuuneNativeModule(
@@ -29,12 +34,54 @@ class YuuneNativeModule(
 
     companion object {
         private const val NAME = "YuuneNative"
+        private const val REQUEST_PICK_PLUGIN = 4711
+        private const val MAX_PLUGIN_FILE_BYTES = 512 * 1024
     }
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val prefs = reactContext.getSharedPreferences("yuune_store", Context.MODE_PRIVATE)
+
+    private var pendingFilePromise: Promise? = null
+
+    private val activityEventListener = object : ActivityEventListener {
+        override fun onActivityResult(
+            activity: Activity?,
+            requestCode: Int,
+            resultCode: Int,
+            data: Intent?,
+        ) {
+            if (requestCode != REQUEST_PICK_PLUGIN) {
+                return
+            }
+            val promise = pendingFilePromise ?: return
+            pendingFilePromise = null
+            if (resultCode != Activity.RESULT_OK) {
+                promise.resolve(null)
+                return
+            }
+            val uri = data?.data
+            if (uri == null) {
+                promise.resolve(null)
+                return
+            }
+            executor.execute {
+                try {
+                    val content = readUriText(uri, MAX_PLUGIN_FILE_BYTES)
+                    val result = Arguments.createMap().apply {
+                        putString("name", displayNameOf(uri))
+                        putString("content", content)
+                    }
+                    promise.resolve(result)
+                } catch (e: Exception) {
+                    promise.reject("E_READ_PLUGIN", e.message ?: "读取插件文件失败", e)
+                }
+            }
+        }
+
+        override fun onNewIntent(intent: Intent) = Unit
+    }
 
     private val busListener: (PlaybackBus.State) -> Unit = { state ->
         mainHandler.post {
@@ -44,6 +91,7 @@ class YuuneNativeModule(
 
     init {
         PlaybackBus.addListener(busListener)
+        reactContext.addActivityEventListener(activityEventListener)
     }
 
     override fun getName(): String = NAME
@@ -51,6 +99,9 @@ class YuuneNativeModule(
     override fun invalidate() {
         PlaybackBus.removeListener(busListener)
         PermissionBridge.cancelPending()
+        pendingFilePromise?.resolve(null)
+        pendingFilePromise = null
+        reactContext.removeActivityEventListener(activityEventListener)
         super.invalidate()
     }
 
@@ -258,6 +309,79 @@ class YuuneNativeModule(
                 null
             }
             promise.resolve(hex)
+        }
+    }
+
+    // ---------- 本地插件文件选择 ----------
+
+    private fun displayNameOf(uri: Uri): String {
+        var name: String? = null
+        try {
+            reactContext.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) {
+                        name = cursor.getString(index)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val resolved = name
+        return resolved?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "plugin.json"
+    }
+
+    private fun readUriText(uri: Uri, maxBytes: Int): String {
+        val input = reactContext.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("无法打开所选文件")
+        input.use { stream ->
+            val output = ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = stream.read(chunk)
+                if (read < 0) {
+                    break
+                }
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalArgumentException("插件文件过大（最多 512 KB）")
+                }
+                output.write(chunk, 0, read)
+            }
+            return output.toString("UTF-8")
+        }
+    }
+
+    @ReactMethod
+    fun pickPluginFile(promise: Promise) {
+        mainHandler.post {
+            pendingFilePromise?.resolve(null)
+            pendingFilePromise = null
+            val activity = reactContext.currentActivity
+            if (activity == null || activity.isFinishing) {
+                promise.reject("E_NO_ACTIVITY", "当前没有可用的界面")
+                return@post
+            }
+            pendingFilePromise = promise
+            try {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                activity.startActivityForResult(intent, REQUEST_PICK_PLUGIN)
+            } catch (e: Exception) {
+                pendingFilePromise = null
+                promise.reject("E_PICK_PLUGIN", e.message ?: "无法打开文件选择器", e)
+            }
         }
     }
 

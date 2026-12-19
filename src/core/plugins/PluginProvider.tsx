@@ -15,6 +15,8 @@ import {
 } from '../search/searchAll';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import type { Track } from '../types';
+import { pickPluginFile } from '../../native/bridge';
+import { fetchPluginSource } from './pluginSource';
 import {
   fetchLyricsWithPlugin,
   parsePluginManifestText,
@@ -32,8 +34,9 @@ interface PluginsData {
 interface PluginContextValue {
   ready: boolean;
   plugins: InstalledPlugin[];
-  installFromText: (text: string) => Promise<InstalledPlugin>;
+  installFromText: (text: string, source?: string) => Promise<InstalledPlugin>;
   installFromUrl: (url: string) => Promise<InstalledPlugin>;
+  installFromFile: () => Promise<InstalledPlugin | null>;
   removePlugin: (id: string) => void;
   setPluginEnabled: (id: string, enabled: boolean) => void;
   searchPlugins: (keyword: string) => Promise<PluginSearchGroup[]>;
@@ -89,21 +92,28 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   }, [ready, plugins]);
 
   const installFromText = useCallback(
-    async (text: string): Promise<InstalledPlugin> => {
+    async (text: string, source?: string): Promise<InstalledPlugin> => {
       const manifest = parsePluginManifestText(text);
       const current = pluginsRef.current;
-      const existing = current.find(
-        item => item.manifest.id === manifest.id,
-      );
+      const existing = current.find(item => item.manifest.id === manifest.id);
       let installed: InstalledPlugin;
       let next: InstalledPlugin[];
       if (existing) {
-        installed = { ...existing, manifest };
+        installed = {
+          ...existing,
+          manifest,
+          source: source ?? existing.source,
+        };
         next = current.map(item =>
           item.manifest.id === manifest.id ? installed : item,
         );
       } else {
-        installed = { manifest, enabled: true, installedAt: Date.now() };
+        installed = {
+          manifest,
+          enabled: true,
+          installedAt: Date.now(),
+          source,
+        };
         next = [...current, installed];
       }
       lyricsCacheRef.current.clear();
@@ -115,26 +125,34 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
 
   const installFromUrl = useCallback(
     async (url: string): Promise<InstalledPlugin> => {
-      const trimmed = url.trim();
-      if (!/^https?:\/\//i.test(trimmed)) {
-        throw new Error('请输入以 http(s) 开头的插件地址');
-      }
-      const response = await fetch(trimmed);
-      if (!response.ok) {
-        throw new Error(`下载插件失败（${response.status}）`);
-      }
-      const text = await response.text();
-      return installFromText(text);
+      const { text, source } = await fetchPluginSource(url);
+      return installFromText(text, source);
     },
     [installFromText],
   );
 
+  const installFromFile =
+    useCallback(async (): Promise<InstalledPlugin | null> => {
+      const file = await pickPluginFile();
+      if (!file) {
+        return null;
+      }
+      if (!file.content.trim()) {
+        throw new Error('所选文件内容为空');
+      }
+      if (file.content.length > 512 * 1024) {
+        throw new Error('插件文件过大（最多 512 KB）');
+      }
+      return installFromText(
+        file.content,
+        `本地文件 · ${file.name || 'plugin.json'}`,
+      );
+    }, [installFromText]);
+
   const removePlugin = useCallback(
     (id: string) => {
       lyricsCacheRef.current.clear();
-      commitPlugins(
-        pluginsRef.current.filter(item => item.manifest.id !== id),
-      );
+      commitPlugins(pluginsRef.current.filter(item => item.manifest.id !== id));
     },
     [commitPlugins],
   );
@@ -153,14 +171,11 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   const searchPlugins = useCallback(
     async (keyword: string): Promise<PluginSearchGroup[]> => {
       const providers: PluginSearchProvider[] = pluginsRef.current
-        .filter(
-          item => item.enabled && pluginSupports(item.manifest, 'search'),
-        )
+        .filter(item => item.enabled && pluginSupports(item.manifest, 'search'))
         .map(item => ({
           pluginId: item.manifest.id,
           pluginName: item.manifest.name,
-          search: (query: string) =>
-            searchWithPlugin(item.manifest, query),
+          search: (query: string) => searchWithPlugin(item.manifest, query),
         }));
       const result = await searchEverything(keyword, null, providers);
       return result.pluginGroups;
@@ -172,10 +187,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     if (track.source !== 'plugin') {
       return track;
     }
-    if (
-      /^https?:\/\//i.test(track.uri) ||
-      track.uri.startsWith('content://')
-    ) {
+    if (/^https?:\/\//i.test(track.uri) || track.uri.startsWith('content://')) {
       return track;
     }
     const installed = pluginsRef.current.find(
@@ -201,9 +213,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       return cached;
     }
     const candidates = pluginsRef.current
-      .filter(
-        item => item.enabled && pluginSupports(item.manifest, 'lyrics'),
-      )
+      .filter(item => item.enabled && pluginSupports(item.manifest, 'lyrics'))
       .sort((a, b) => {
         const aScore = a.manifest.id === track.pluginId ? 0 : 1;
         const bScore = b.manifest.id === track.pluginId ? 0 : 1;
@@ -259,6 +269,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       plugins,
       installFromText,
       installFromUrl,
+      installFromFile,
       removePlugin,
       setPluginEnabled,
       searchPlugins,
@@ -273,6 +284,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       plugins,
       installFromText,
       installFromUrl,
+      installFromFile,
       removePlugin,
       setPluginEnabled,
       searchPlugins,

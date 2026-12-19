@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.8（2026-12-19）
+> 版本：v0.9（2026-12-19）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -317,6 +317,7 @@ android/       原生播放服务、通知栏、媒体库能力
 | 2026-12-19 | v0.6 | 播放链路真机健壮性修复：续播起点随 `playQueue` 一次性下发给播放服务，消除首次播放时「配置 / seek 早于服务创建被丢弃」的竞态；服务未创建时的循环 / 随机 / 音量配置暂存并在队列加载后补应用；换源保留当前播放位置；清空本地数据时同步清空原生播放队列与通知；退到后台立即落盘续听进度；权限被永久拒绝时补充系统设置引导文案 |
 | 2026-12-19 | v0.7 | 视觉与可玩性大改（纯 JS/TS，不新增依赖、权限、入口）：新增氛围柔光背景、纯 View 线性图标集、跳动均衡器、可切换黑胶唱片的大封面、播放动作栏；统一玻璃胶囊 Tab / 迷你播放器 / 底部弹层 / 输入框 / 卡片圆角与阴影层次；首页、播放页三布局、歌词舞台与全部子页同步重做视觉，全部动效尊重减弱动效开关 |
 | 2026-12-19 | v0.8 | 融合 Folia 风格歌词舞台与 UI 特效：新增舞台光束 + 漂浮粒子、封面氛围底图缓慢缩放、歌词当前行光晕 + 上浮淡入 + 主色短线动画、舞台底部声波 + 进度 + 播放控制条；播放键播放中双扩散声波环、封面光晕呼吸、播放页整体叠加柔光束；设计稿同步补充歌词舞台特效屏 |
+| 2026-12-19 | v0.9 | 音源适配改进：新增本地插件文件导入（系统文件选择器，无需新增存储权限），网络链接安装支持直接清单地址，并可输入 GitHub / Gitee 仓库、tree 目录、blob 文件链接自动查找并校验插件清单；插件卡片展示安装来源，安装弹窗补充输入提示，新增插件源解析单元测试 |
 
 ---
 
@@ -340,12 +341,13 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - 取色：`getDominantColor` 纯本地解码封面缩略图并分桶取主色（失败时由 JS 按曲目标识生成稳定种子色）
 - 存储：`storageGet` / `storageSet` / `storageRemove` 使用 SharedPreferences（`yuune_store`）
 - 歌词：`setLyricLine` 通过独立的低优先级静音通知展示当前歌词行（不修改播放器元数据、不打断播放）
+- 插件文件：`pickPluginFile` 通过系统 SAF 文件选择器（`ACTION_OPEN_DOCUMENT`）读取本地插件文本，返回文件名与内容（上限 512 KB），取消返回 `null`，无需新增存储权限
 
 ### 12.3 关键设计决策
 
 | 事项 | 决策 |
 |---|---|
-| 插件沙箱 | 采用声明式 JSON 清单（HTTP 请求模板 + JSON 路径映射），宿主不执行任意脚本；能力 `search` / `resolve` / `lyrics`，能力缺失或未启用时入口自动隐藏 |
+| 插件沙箱 | 采用声明式 JSON 清单（HTTP 请求模板 + JSON 路径映射），宿主不执行任意脚本；能力 `search` / `resolve` / `lyrics`，能力缺失或未启用时入口自动隐藏；清单可通过本地文件、网络直链、GitHub / Gitee 仓库链接导入 |
 | 播放核心与 UI 解耦 | `PlayerProvider` 统一封装解析阶梯（本地文件 → 插件直接地址 → 插件 resolve → 无源）与原生通道，UI 不直接调用桥接 |
 | 竖横双态 | `PlayerPortrait` 与 `PlayerLandscape` 为两个独立布局文件，互不共用布局逻辑，仅共享数据 props |
 | 睡眠定时 | JS 计时 + 原生 `setVolume` 末 30 秒渐弱后暂停，不新增常驻服务 |
@@ -355,13 +357,13 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 ### 12.4 目录落点
 
 - `src/design/`：`tokens.ts`、`color.ts`（色值 / 取色 / 明暗可读性）、`theme.tsx`、`components/`（Cover、TrackRow、BottomSheet、PageHeader、TransportIcon 等）
-- `src/core/`：`player/`（`PlayerProvider`、`queue`）、`library/`（`LibraryProvider`、`grouping`）、`plugins/`（`pluginRuntime`、`PluginProvider`、`examplePlugin`）、`search/searchAll`、`lyrics`、`stats/recap`、`settings/SettingsProvider`、`storage`
+- `src/core/`：`player/`（`PlayerProvider`、`queue`）、`library/`（`LibraryProvider`、`grouping`）、`plugins/`（`pluginRuntime`、`pluginSource`、`PluginProvider`、`examplePlugin`）、`search/searchAll`、`lyrics`、`stats/recap`、`settings/SettingsProvider`、`storage`
 - `src/features/`：`navigation/`、`music/`、`search/`、`me/`、`library/`、`playlist/`、`track/`、`player/`、`settings/`、`plugins/`、`recap/`
 - `android/.../yuune/app/`：`YuuneNativeModule.kt`、`YuunePackage.kt`、`media/ColorExtractor.kt`、`playback/PlaybackService.kt`、`playback/PlaybackBus.kt`
 
 ### 12.5 质量门禁
 
-- 单测：`__tests__/` 覆盖 LRC 解析、颜色工具、队列规则、听歌回顾聚合、插件运行时（校验 / 搜索 / 解析 / 歌词）、统一搜索与换源候选、App 外壳渲染
+- 单测：`__tests__/` 覆盖 LRC 解析、颜色工具、队列规则、听歌回顾聚合、插件运行时（校验 / 搜索 / 解析 / 歌词）、插件来源解析（本地 / 直链 / GitHub / Gitee 仓库与 blob 链接）、统一搜索与换源候选、App 外壳渲染
 - 本地网络不可用，类型检查 / Lint / 单测与 APK 打包统一由 GitHub Actions 验证；全部开发完成后才手动触发 `Android Build` 出包真机实测
 
 ### 12.6 M5 打磨记录（v0.5）
@@ -411,3 +413,15 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
   - `PlayerPortrait` / `PlayerLandscape`：在氛围柔光之上叠加低强度光束，统一 Folia 风格的流动光感
 - 设计稿 `design/mockup-v0.7.html` 的歌词舞台屏同步更新为：封面氛围底图、光束粒子、当前行光晕与底部声波控制条
 - 保持约束：不新增依赖 / 权限 / 入口，所有新增动画继续复用 `motionEnabled` 尊重减弱动效与测试环境；原有播放控制、手势、队列与睡眠定时逻辑不变
+
+### 12.10 音源插件导入适配改进（v0.9）
+
+- 本地插件导入：`YuuneNativeModule.pickPluginFile` 用系统文件选择器读取 JSON / 文本文件（`ACTION_OPEN_DOCUMENT`，最多 512 KB，取消返回 `null`），`PluginProvider.installFromFile` 解析校验后安装；无需任何存储权限
+- 网络链接：`installFromUrl` 改为 `pluginSource.fetchPluginSource`，保留清单直链安装；自动补全缺失的 `https://`，统一网络失败与状态码错误提示
+- GitHub / Gitee 仓库自动获取：
+  - 支持仓库主页、`tree/{分支}/{目录}`、`blob/{分支}/{文件}`、`raw` 链接
+  - `blob` 链接直接转换为 raw 地址下载；仓库 / 目录链接优先通过 GitHub API 或 Gitee API v5 获取默认分支与递归文件树，按优先级（`yuune-plugin.json`、`plugin.json`、`manifest.json` 等）筛选 JSON 候选，跳过 `package.json` 等无关文件并逐个校验清单；API 不可用时回退到 `main` / `master` 常见文件名探测
+  - 仓库链接自动解析失败时给出明确提示（未找到清单 / 找到 JSON 但清单无效）
+- `PluginsScreen`：新增「导入本地文件」「网络链接」「GitHub / Gitee 仓库」入口组成导入操作区，保留粘贴 JSON 与示例模板；安装弹窗支持提示文案，插件卡片展示安装来源（如 `本地文件 · plugin.json`、`GitHub · owner/repo`）
+- 单测：新增 `__tests__/pluginSource.test.ts` 覆盖直链、GitHub / Gitee 仓库发现、blob 转换、子目录有效清单筛选与错误提示
+- 保持约束：仍不内置任何音源、不执行插件脚本、不新增依赖 / 权限 / 入口；插件格式与运行时能力不变

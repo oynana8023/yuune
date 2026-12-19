@@ -15,6 +15,7 @@ interface PromptModalProps {
   visible: boolean;
   title: string;
   placeholder?: string;
+  hint?: string;
   initialValue?: string;
   confirmLabel?: string;
   multiline?: boolean;
@@ -26,6 +27,7 @@ export function PromptModal({
   visible,
   title,
   placeholder,
+  hint,
   initialValue = '',
   confirmLabel = '确定',
   multiline = false,
@@ -93,6 +95,11 @@ export function PromptModal({
               },
             ]}
           />
+          {hint ? (
+            <Text style={[styles.hint, { color: colors.textMuted }]}>
+              {hint}
+            </Text>
+          ) : null}
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
@@ -149,6 +156,11 @@ const styles = StyleSheet.create({
   },
   inputMultiline: {
     minHeight: 160,
+  },
+  hint: {
+    marginTop: space[10],
+    fontSize: 12,
+    lineHeight: 18,
   },
   actions: {
     flexDirection: 'row',

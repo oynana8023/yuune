@@ -25,7 +25,7 @@ import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 
-type InstallMode = 'json' | 'url' | null;
+type InstallMode = 'json' | 'url' | 'repo' | null;
 
 export function PluginsScreen() {
   const { colors } = useTheme();
@@ -35,12 +35,14 @@ export function PluginsScreen() {
     plugins,
     installFromText,
     installFromUrl,
+    installFromFile,
     removePlugin,
     setPluginEnabled,
   } = usePlugins();
   const { showNotice } = usePlayer();
   const [installMode, setInstallMode] = useState<InstallMode>(null);
   const [installInitial, setInstallInitial] = useState('');
+  const [pickingFile, setPickingFile] = useState(false);
 
   const handleInstall = (value: string) => {
     const mode = installMode;
@@ -51,12 +53,31 @@ export function PluginsScreen() {
     void (async () => {
       try {
         const installed =
-          mode === 'url'
+          mode === 'url' || mode === 'repo'
             ? await installFromUrl(value)
             : await installFromText(value);
         showNotice(`已安装「${installed.manifest.name}」`);
       } catch (error) {
         showNotice(error instanceof Error ? error.message : '插件安装失败');
+      }
+    })();
+  };
+
+  const handlePickFile = () => {
+    if (pickingFile) {
+      return;
+    }
+    setPickingFile(true);
+    void (async () => {
+      try {
+        const installed = await installFromFile();
+        if (installed) {
+          showNotice(`已导入本地插件「${installed.manifest.name}」`);
+        }
+      } catch (error) {
+        showNotice(error instanceof Error ? error.message : '本地插件导入失败');
+      } finally {
+        setPickingFile(false);
       }
     })();
   };
@@ -115,26 +136,42 @@ export function PluginsScreen() {
             </Text>
           </View>
           <Text style={[styles.bannerText, { color: colors.textMuted }]}>
-            予音本体不内置任何音源。插件用声明式 JSON
-            描述请求模板与字段映射，宿主不执行任意脚本；只有启用且声明了对应能力的插件才参与搜索和播放。
+            予音本体不内置任何音源。支持单独导入本地插件文件、粘贴网络链接，或输入
+            GitHub / Gitee 仓库链接自动读取仓库内的插件清单。插件用声明式 JSON
+            描述请求模板与字段映射，宿主不执行任意脚本。
           </Text>
           <View style={styles.bannerActions}>
             <PrimaryButton
-              label="粘贴清单安装"
-              variant="soft"
+              label={pickingFile ? '选择文件中…' : '导入本地文件'}
               compact
-              onPress={() => {
-                setInstallInitial('');
-                setInstallMode('json');
-              }}
+              disabled={pickingFile}
+              onPress={handlePickFile}
             />
             <PrimaryButton
-              label="从链接安装"
+              label="网络链接"
               variant="soft"
               compact
               onPress={() => {
                 setInstallInitial('');
                 setInstallMode('url');
+              }}
+            />
+            <PrimaryButton
+              label="GitHub / Gitee 仓库"
+              variant="soft"
+              compact
+              onPress={() => {
+                setInstallInitial('');
+                setInstallMode('repo');
+              }}
+            />
+            <PrimaryButton
+              label="粘贴 JSON 清单"
+              variant="ghost"
+              compact
+              onPress={() => {
+                setInstallInitial('');
+                setInstallMode('json');
               }}
             />
             <PrimaryButton
@@ -195,6 +232,17 @@ export function PluginsScreen() {
                       v{manifest.version}
                       {manifest.author ? ` · ${manifest.author}` : ''}
                     </Text>
+                    {plugin.source ? (
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.pluginSource,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        {plugin.source}
+                      </Text>
+                    ) : null}
                   </View>
                   <Switch
                     value={enabled}
@@ -254,15 +302,30 @@ export function PluginsScreen() {
 
       <PromptModal
         visible={installMode !== null}
-        title={installMode === 'url' ? '从链接安装插件' : '安装插件'}
+        title={
+          installMode === 'url'
+            ? '从网络链接安装插件'
+            : installMode === 'repo'
+            ? '从 GitHub / Gitee 仓库安装'
+            : '安装插件'
+        }
         placeholder={
           installMode === 'url'
             ? 'https://example.com/plugin.json'
+            : installMode === 'repo'
+            ? 'https://github.com/owner/repo 或 https://gitee.com/owner/repo'
             : '粘贴插件 JSON 清单…'
+        }
+        hint={
+          installMode === 'url'
+            ? '支持插件清单直链；GitHub / Gitee 的 blob、raw 链接也可以直接粘贴'
+            : installMode === 'repo'
+            ? '支持仓库主页、tree 目录与 blob 文件链接，会自动查找并校验插件清单'
+            : undefined
         }
         initialValue={installInitial}
         confirmLabel="安装"
-        multiline={installMode !== 'url'}
+        multiline={installMode === 'json'}
         onCancel={() => setInstallMode(null)}
         onConfirm={handleInstall}
       />
@@ -354,6 +417,10 @@ const styles = StyleSheet.create({
   pluginMeta: {
     marginTop: 2,
     fontSize: 12,
+  },
+  pluginSource: {
+    marginTop: 2,
+    fontSize: 11,
   },
   description: {
     marginTop: space[8],
