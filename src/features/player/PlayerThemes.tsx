@@ -1623,7 +1623,7 @@ const styles = StyleSheet.create({
   },
   lGlassPanel: {
     flex: 1,
-    borderRadius: radius[30],
+    borderRadius: radius[28],
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: GLASS_BORDER,
     backgroundColor: GLASS_FILL,
