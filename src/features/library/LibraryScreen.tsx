@@ -42,7 +42,14 @@ export function LibraryScreen() {
   const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { tracks, scanning, permissionGranted, refreshLibrary } = useLibrary();
+  const {
+    tracks,
+    scanning,
+    permissionGranted,
+    refreshLibrary,
+    enriching,
+    enrichedCount,
+  } = useLibrary();
   const { playTrack, currentTrack, status } = usePlayer();
   const { openTrackMenu } = useTrackMenu();
   const [segment, setSegment] = useState<Segment>('songs');
@@ -71,37 +78,56 @@ export function LibraryScreen() {
   };
 
   const sortHeader = (
-    <View style={styles.sortRow}>
-      {SORTS.map(item => {
-        const active = sortKey === item.key;
-        return (
-          <Pressable
-            key={item.key}
-            accessibilityRole="button"
-            accessibilityLabel={`按${item.label}排序`}
-            onPress={() => setSortKey(item.key)}
-            style={[
-              styles.sortPill,
-              {
-                backgroundColor: active ? colors.accentSoft : colors.surface,
-                borderColor: active ? colors.accent : colors.border,
-              },
-            ]}
-          >
-            <Text
+    <View>
+      {enriching ? (
+        <View
+          style={[
+            styles.enrichPill,
+            {
+              backgroundColor: colors.accentSoft,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <Icon name="sparkle" size={13} color={colors.accent} />
+          <Text style={[styles.enrichText, { color: colors.accent }]}>
+            正在自动识别本地音乐
+            {enrichedCount > 0 ? ` · 已补齐 ${enrichedCount} 首` : ''}
+          </Text>
+        </View>
+      ) : null}
+      <View style={styles.sortRow}>
+        {SORTS.map(item => {
+          const active = sortKey === item.key;
+          return (
+            <Pressable
+              key={item.key}
+              accessibilityRole="button"
+              accessibilityLabel={`按${item.label}排序`}
+              onPress={() => setSortKey(item.key)}
               style={[
-                styles.sortText,
+                styles.sortPill,
                 {
-                  color: active ? colors.accent : colors.textMuted,
-                  fontWeight: active ? '700' : '500',
+                  backgroundColor: active ? colors.accentSoft : colors.surface,
+                  borderColor: active ? colors.accent : colors.border,
                 },
               ]}
             >
-              {item.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+              <Text
+                style={[
+                  styles.sortText,
+                  {
+                    color: active ? colors.accent : colors.textMuted,
+                    fontWeight: active ? '700' : '500',
+                  },
+                ]}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 
@@ -433,6 +459,21 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: space[20],
     paddingBottom: space[32],
+  },
+  enrichPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: space[6],
+    marginTop: space[12],
+    paddingHorizontal: space[12],
+    paddingVertical: space[6],
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  enrichText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   sortRow: {
     flexDirection: 'row',

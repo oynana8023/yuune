@@ -16,6 +16,7 @@ import {
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import type { Track } from '../types';
 import { pickPluginFile } from '../../native/bridge';
+import { buildSearchKeywords, pickBestLocalMatch } from '../library/enrichment';
 import {
   fetchMusicFreeLyrics,
   loadMusicFreePlugin,
@@ -66,6 +67,7 @@ interface PluginContextValue {
   searchPlugins: (keyword: string) => Promise<PluginSearchGroup[]>;
   resolveTrack: (track: Track) => Promise<Track>;
   fetchLyrics: (track: Track) => Promise<string>;
+  findBestMatch: (track: Track) => Promise<Track | null>;
   findSourceCandidates: (track: Track) => Promise<Track[]>;
   getCapabilityPlugins: (capability: PluginCapability) => InstalledPlugin[];
   resetPlugins: () => void;
@@ -78,6 +80,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([]);
   const pluginsRef = useRef<InstalledPlugin[]>([]);
   const lyricsCacheRef = useRef<Map<string, string>>(new Map());
+  const localMatchCacheRef = useRef<Map<string, Track | null>>(new Map());
 
   const commitPlugins = useCallback((next: InstalledPlugin[]) => {
     pluginsRef.current = next;
@@ -167,6 +170,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         next = [...current, installed];
       }
       lyricsCacheRef.current.clear();
+      localMatchCacheRef.current.clear();
       commitPlugins(next);
       return installed;
     },
@@ -202,6 +206,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   const removePlugin = useCallback(
     (id: string) => {
       lyricsCacheRef.current.clear();
+      localMatchCacheRef.current.clear();
       commitPlugins(pluginsRef.current.filter(item => item.manifest.id !== id));
     },
     [commitPlugins],
@@ -209,6 +214,8 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
 
   const setPluginEnabled = useCallback(
     (id: string, enabled: boolean) => {
+      lyricsCacheRef.current.clear();
+      localMatchCacheRef.current.clear();
       commitPlugins(
         pluginsRef.current.map(item =>
           item.manifest.id === id ? { ...item, enabled } : item,
@@ -266,36 +273,104 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     return resolved;
   }, []);
 
-  const fetchLyrics = useCallback(async (track: Track): Promise<string> => {
-    const cache = lyricsCacheRef.current;
-    const cached = cache.get(track.id);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const candidates = pluginsRef.current
-      .filter(item => item.enabled && pluginSupports(item.manifest, 'lyrics'))
-      .sort((a, b) => {
-        const aScore = a.manifest.id === track.pluginId ? 0 : 1;
-        const bScore = b.manifest.id === track.pluginId ? 0 : 1;
-        return aScore - bScore;
-      });
-    for (const plugin of candidates) {
-      try {
-        const lrc =
-          plugin.engine === 'musicfree'
-            ? await fetchMusicFreeLyrics(plugin, track)
-            : await fetchLyricsWithPlugin(plugin.manifest, track);
-        if (lrc.trim()) {
-          cache.set(track.id, lrc);
-          return lrc;
-        }
-      } catch {
-        // 尝试下一个具备歌词能力的插件
+  const findBestMatch = useCallback(
+    async (track: Track): Promise<Track | null> => {
+      if (track.source !== 'local') {
+        return null;
       }
-    }
-    cache.set(track.id, '');
-    return '';
-  }, []);
+      const cache = localMatchCacheRef.current;
+      if (cache.has(track.id)) {
+        return cache.get(track.id) ?? null;
+      }
+      const keywords = buildSearchKeywords(track);
+      let sawSuccessfulSearch = false;
+      for (const keyword of keywords) {
+        const groups = await searchPlugins(keyword);
+        if (groups.length === 0) {
+          cache.set(track.id, null);
+          return null;
+        }
+        if (groups.some(group => !group.error)) {
+          sawSuccessfulSearch = true;
+        }
+        const candidateTracks = groups
+          .filter(group => !group.error)
+          .flatMap(group => group.tracks);
+        const match = pickBestLocalMatch(track, candidateTracks);
+        if (match) {
+          cache.set(track.id, match);
+          return match;
+        }
+      }
+      if (sawSuccessfulSearch || keywords.length === 0) {
+        cache.set(track.id, null);
+      }
+      return null;
+    },
+    [searchPlugins],
+  );
+
+  const fetchLyrics = useCallback(
+    async (track: Track): Promise<string> => {
+      const cache = lyricsCacheRef.current;
+      const cached = cache.get(track.id);
+      if (cached !== undefined) {
+        return cached;
+      }
+      let preferredPluginId = track.pluginId;
+      let lyricTrack = track;
+      if (track.source === 'local') {
+        const match = await findBestMatch(track);
+        if (match && match.pluginId) {
+          preferredPluginId = match.pluginId;
+          lyricTrack = match;
+          const installed = pluginsRef.current.find(
+            item => item.manifest.id === match.pluginId && item.enabled,
+          );
+          if (installed && pluginSupports(installed.manifest, 'lyrics')) {
+            try {
+              const lrc =
+                installed.engine === 'musicfree'
+                  ? await fetchMusicFreeLyrics(installed, match)
+                  : await fetchLyricsWithPlugin(installed.manifest, match);
+              if (lrc.trim()) {
+                cache.set(track.id, lrc);
+                return lrc;
+              }
+            } catch {
+              // 继续尝试其它具备歌词能力的插件
+            }
+          }
+        }
+      }
+      const candidates = pluginsRef.current
+        .filter(item => item.enabled && pluginSupports(item.manifest, 'lyrics'))
+        .sort((a, b) => {
+          const aScore = a.manifest.id === preferredPluginId ? 0 : 1;
+          const bScore = b.manifest.id === preferredPluginId ? 0 : 1;
+          return aScore - bScore;
+        });
+      for (const plugin of candidates) {
+        const target =
+          plugin.manifest.id === preferredPluginId ? lyricTrack : track;
+        try {
+          const lrc =
+            plugin.engine === 'musicfree'
+              ? await fetchMusicFreeLyrics(plugin, target)
+              : await fetchLyricsWithPlugin(plugin.manifest, target);
+          if (lrc.trim()) {
+            cache.set(track.id, lrc);
+            return lrc;
+          }
+        } catch {
+          // 尝试下一个具备歌词能力的插件
+        }
+      }
+      cache.set(track.id, '');
+      return '';
+    },
+    [findBestMatch],
+  );
 
   const findSourceCandidates = useCallback(
     async (track: Track): Promise<Track[]> => {
@@ -323,6 +398,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
 
   const resetPlugins = useCallback(() => {
     lyricsCacheRef.current.clear();
+    localMatchCacheRef.current.clear();
     commitPlugins([]);
   }, [commitPlugins]);
 
@@ -338,6 +414,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       searchPlugins,
       resolveTrack,
       fetchLyrics,
+      findBestMatch,
       findSourceCandidates,
       getCapabilityPlugins,
       resetPlugins,
@@ -353,6 +430,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       searchPlugins,
       resolveTrack,
       fetchLyrics,
+      findBestMatch,
       findSourceCandidates,
       getCapabilityPlugins,
       resetPlugins,

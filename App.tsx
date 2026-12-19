@@ -13,16 +13,18 @@ function AppShell() {
   const { mode } = useTheme();
   return (
     <>
-      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
-      <LibraryProvider>
-        <PluginProvider>
+      <StatusBar
+        barStyle={mode === 'dark' ? 'light-content' : 'dark-content'}
+      />
+      <PluginProvider>
+        <LibraryProvider>
           <PlayerProvider>
             <NavigationProvider>
               <RootNavigator />
             </NavigationProvider>
           </PlayerProvider>
-        </PluginProvider>
-      </LibraryProvider>
+        </LibraryProvider>
+      </PluginProvider>
     </>
   );
 }

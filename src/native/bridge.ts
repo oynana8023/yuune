@@ -10,6 +10,7 @@ export interface NativeAudioFile {
   duration: number;
   uri: string;
   albumArtUri?: string;
+  fileName?: string;
   dateAdded?: number;
   trackNumber?: number;
 }

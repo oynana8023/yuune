@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.10（2026-12-19）
+> 版本：v0.11（2026-12-19）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -445,3 +445,14 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
   - UI 图标：`Icon` 增至 32 个，新增 `play` / `file` / `link` / `repo` / `folder` / `trash` / `info` / `lock`；`PrimaryButton` 支持可选图标；曲目操作菜单（下一首播放 / 收藏 / 添加到歌单 / 同歌换源 / 查看歌手专辑 / 移除）与插件导入按钮全部配图标
 - 测试：`pluginSource.test.ts` 增加 MusicFree blob / 单音源仓库 / 多音源提示用例；新增 `musicFreeRuntime.test.ts` 覆盖脚本识别、manifest、曲目映射、原始数据回传与歌词提取；Node 本地校验了运行时对真实社区 `5sing.js` 插件（webpack/Parcel 产物，依赖 axios / cheerio / crypto-js）的装载
 - 安全边界与限制：MusicFree 插件属于第三方 JS，仅在隔离 WebView 中运行，桥接只提供 HTTP 请求与结果回传，不暴露文件系统、设备信息或执行任意原生方法；`usesCleartextTraffic` 开启以兼容部分 HTTP 音源接口；WebDAV / Navidrome 等依赖 webdav 库的高级音源暂仅提供占位，不支持时会返回明确错误
+
+### 12.12 本地音乐自动识别与信息补齐（v0.11）
+
+- 本地标签清洗（`src/core/library/enrichment.ts`）：扫描到本地曲目后，自动去掉扩展名与序号前缀，识别「歌手 - 歌名」「【歌手】歌名」结构，补全缺失的歌手 / 标题 / 专辑，并清理标题里重复的歌手前缀；新增 `fileName` 字段保留原始文件名用于识别兜底
+- 真实封面探测：Android 端 `scanAudio` 读取 `DISPLAY_NAME` 作为 `fileName`，按 `albumId` 缓存探测 `content://media/external/audio/albumart/<id>` 是否可打开，只有确实存在专辑封面时才写入 `albumArtUri`，避免无封面曲目显示破图或误判为已补齐
+- 在线自动补齐：
+  - `PluginProvider.findBestMatch`：用本地曲目的「歌名 歌手 / 歌名」关键词搜索已启用的搜索插件，按标题、歌手与时长综合评分选出最佳候选并缓存；插件安装 / 删除 / 启停 / 重置时清空匹配缓存
+  - `PluginProvider.fetchLyrics`：本地曲目先匹配候选，再用候选曲目（含 MusicFree 原始 `pluginRaw`）向具备歌词能力的插件请求歌词，缓存按本地曲目 id 存取；匹配失败时仍回退原插件循环
+  - `LibraryProvider` 调换到 `PluginProvider` 内层，后台以并发 2 自动补齐缺失封面 / 歌手 / 专辑 / 标题，同步更新曲库、收藏、最近播放与歌单；按 12 首预算预取歌词；补齐结果写入 `yuune.metadata.v1` 缓存，同一插件组合 7 天内不重复尝试，换源或安装新插件后自动重试
+  - `LibraryScreen` 在排序栏上方显示「正在自动识别本地音乐 · 已补齐 N 首」进度提示
+- 测试：新增 `__tests__/enrichment.test.ts` 覆盖标签清洗、文件名兜底、候选评分、补丁应用、缓存序列化与重试策略；重置用户数据会同时清空识别缓存

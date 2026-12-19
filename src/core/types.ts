@@ -9,6 +9,8 @@ export interface Track {
   duration: number;
   uri: string;
   artworkUri?: string;
+  /** 本地媒体库文件名（用于识别缺失标签） */
+  fileName?: string;
   pluginId?: string;
   raw?: Record<string, string>;
   /** MusicFree 兼容插件返回的原始曲目 JSON，用于后续解析与歌词请求 */

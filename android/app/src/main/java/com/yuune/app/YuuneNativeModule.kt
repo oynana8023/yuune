@@ -241,6 +241,7 @@ class YuuneNativeModule(
                     MediaStore.Audio.Media.DURATION,
                     MediaStore.Audio.Media.DATE_ADDED,
                     MediaStore.Audio.Media.TRACK,
+                    MediaStore.Audio.Media.DISPLAY_NAME,
                 )
                 val selection =
                     "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 1000"
@@ -265,6 +266,8 @@ class YuuneNativeModule(
                     val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                     val dateAddedCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                     val trackCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+                    val displayNameCol = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                    val coverCache = HashMap<Long, String>()
                     while (c.moveToNext()) {
                         val id = c.getLong(idCol)
                         val duration = c.getLong(durationCol)
@@ -276,6 +279,22 @@ class YuuneNativeModule(
                             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                             id,
                         )
+                        val artUri = coverCache.getOrPut(albumId) {
+                            if (albumId > 0) {
+                                val candidate = "content://media/external/audio/albumart/$albumId"
+                                val exists = try {
+                                    reactContext.contentResolver.openAssetFileDescriptor(
+                                        Uri.parse(candidate),
+                                        "r",
+                                    )?.use { true } ?: false
+                                } catch (e: Exception) {
+                                    false
+                                }
+                                if (exists) candidate else ""
+                            } else {
+                                ""
+                            }
+                        }
                         val item = Arguments.createMap().apply {
                             putString("id", id.toString())
                             putString("title", clean(c.getString(titleCol)))
@@ -286,10 +305,10 @@ class YuuneNativeModule(
                             putDouble("dateAdded", c.getLong(dateAddedCol) * 1000.0)
                             putInt("trackNumber", c.getInt(trackCol))
                             putString("uri", contentUri.toString())
-                            putString(
-                                "albumArtUri",
-                                "content://media/external/audio/albumart/$albumId",
-                            )
+                            putString("albumArtUri", artUri)
+                            if (displayNameCol >= 0) {
+                                putString("fileName", clean(c.getString(displayNameCol)))
+                            }
                         }
                         result.pushMap(item)
                     }

@@ -4,8 +4,19 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { usePlugins } from '../plugins/PluginProvider';
+import {
+  applyEnrichment,
+  buildEnrichmentPatch,
+  createAttemptPatch,
+  normalizeLocalMetadata,
+  sanitizeEnrichmentCache,
+  shouldAttemptEnrichment,
+  type LocalEnrichment,
+} from './enrichment';
 import {
   checkAudioPermission,
   requestAudioPermission,
@@ -28,6 +39,8 @@ interface StatsData {
 }
 
 const MAX_RECENT_TRACKS = 50;
+const MAX_BACKGROUND_LYRICS = 12;
+const ENRICH_CONCURRENCY = 2;
 
 function isValidTrack(value: unknown): value is Track {
   if (!value || typeof value !== 'object') {
@@ -43,7 +56,7 @@ function isValidTrack(value: unknown): value is Track {
 }
 
 function toTrack(file: NativeAudioFile): Track {
-  return {
+  return normalizeLocalMetadata({
     id: `local:${file.id}`,
     source: 'local',
     title: file.title || '未知歌曲',
@@ -52,9 +65,10 @@ function toTrack(file: NativeAudioFile): Track {
     duration: file.duration > 0 ? file.duration : 0,
     uri: file.uri,
     artworkUri: file.albumArtUri,
+    fileName: file.fileName,
     dateAdded: file.dateAdded,
     trackNumber: file.trackNumber,
-  };
+  });
 }
 
 interface LibraryContextValue {
@@ -67,6 +81,8 @@ interface LibraryContextValue {
   history: PlayEvent[];
   recentTracks: Track[];
   recap: RecapSummary;
+  enriching: boolean;
+  enrichedCount: number;
   refreshLibrary: (askPermission?: boolean) => Promise<boolean>;
   searchLocal: (keyword: string) => Track[];
   isFavorite: (trackId: string) => boolean;
@@ -83,6 +99,12 @@ interface LibraryContextValue {
 const LibraryContext = createContext<LibraryContextValue | null>(null);
 
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
+  const {
+    ready: pluginsReady,
+    plugins,
+    findBestMatch,
+    fetchLyrics,
+  } = usePlugins();
   const [ready, setReady] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [scanning, setScanning] = useState(false);
@@ -93,31 +115,50 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [history, setHistory] = useState<PlayEvent[]>([]);
   const [recentTracks, setRecentTracks] = useState<Track[]>([]);
+  const [enriching, setEnriching] = useState(false);
+  const [enrichedCount, setEnrichedCount] = useState(0);
+  const [scanVersion, setScanVersion] = useState(0);
+  const enrichmentRef = useRef<Record<string, LocalEnrichment>>({});
+  const tracksRef = useRef<Track[]>([]);
+  const enrichTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const enrichRunRef = useRef(0);
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [library, stats] = await Promise.all([
+      const [library, stats, cachedEnrichment] = await Promise.all([
         loadJSON<Partial<LibraryData>>(STORAGE_KEYS.library, {}),
         loadJSON<Partial<StatsData>>(STORAGE_KEYS.stats, {}),
+        loadJSON<unknown>(STORAGE_KEYS.metadata, {}),
       ]);
       if (!alive) {
         return;
       }
+      const cache = sanitizeEnrichmentCache(cachedEnrichment);
+      enrichmentRef.current = cache;
+      const enrichTrack = (track: Track) =>
+        applyEnrichment(track, cache[track.id]);
       setFavorites(
         Array.isArray(library.favorites)
-          ? library.favorites.filter(isValidTrack)
+          ? library.favorites.filter(isValidTrack).map(enrichTrack)
           : [],
       );
       setPlaylists(
         Array.isArray(library.playlists)
-          ? library.playlists.filter(
-              item =>
-                Boolean(item) &&
-                typeof item.id === 'string' &&
-                typeof item.name === 'string' &&
-                Array.isArray(item.tracks),
-            )
+          ? library.playlists
+              .filter(
+                item =>
+                  Boolean(item) &&
+                  typeof item.id === 'string' &&
+                  typeof item.name === 'string' &&
+                  Array.isArray(item.tracks),
+              )
+              .map(item => ({
+                ...item,
+                tracks: item.tracks.map(track =>
+                  isValidTrack(track) ? enrichTrack(track) : track,
+                ),
+              }))
           : [],
       );
       setHistory(
@@ -132,7 +173,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       );
       setRecentTracks(
         Array.isArray(stats.recentTracks)
-          ? stats.recentTracks.filter(isValidTrack)
+          ? stats.recentTracks.filter(isValidTrack).map(enrichTrack)
           : [],
       );
       setReady(true);
@@ -174,8 +215,21 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         const files = await scanAudio();
         const mapped = files
           .map(toTrack)
+          .map(track => applyEnrichment(track, enrichmentRef.current[track.id]))
           .sort((a, b) => (b.dateAdded ?? 0) - (a.dateAdded ?? 0));
+        if (mapped.length > 0) {
+          const ids = new Set(mapped.map(track => track.id));
+          const pruned: Record<string, LocalEnrichment> = {};
+          for (const [key, value] of Object.entries(enrichmentRef.current)) {
+            if (ids.has(key)) {
+              pruned[key] = value;
+            }
+          }
+          enrichmentRef.current = pruned;
+        }
+        tracksRef.current = mapped;
         setTracks(mapped);
+        setScanVersion(version => version + 1);
         return true;
       } finally {
         setScanning(false);
@@ -185,8 +239,158 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    void refreshLibrary(false);
-  }, [refreshLibrary]);
+    if (ready) {
+      void refreshLibrary(false);
+    }
+  }, [ready, refreshLibrary]);
+
+  const schedulePersistEnrichment = useCallback(() => {
+    if (enrichTimerRef.current) {
+      return;
+    }
+    enrichTimerRef.current = setTimeout(() => {
+      enrichTimerRef.current = null;
+      void saveJSON(STORAGE_KEYS.metadata, enrichmentRef.current);
+    }, 800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (enrichTimerRef.current) {
+        clearTimeout(enrichTimerRef.current);
+        enrichTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const applyTrackUpdate = useCallback((updated: Track) => {
+    const merge = (track: Track) =>
+      track.id === updated.id ? { ...track, ...updated } : track;
+    tracksRef.current = tracksRef.current.map(merge);
+    setTracks(prev => prev.map(merge));
+    setFavorites(prev => prev.map(merge));
+    setRecentTracks(prev => prev.map(merge));
+    setPlaylists(prev =>
+      prev.map(playlist => ({
+        ...playlist,
+        tracks: playlist.tracks.map(merge),
+      })),
+    );
+  }, []);
+
+  const searchSignature = useMemo(
+    () =>
+      plugins
+        .filter(
+          item => item.enabled && item.manifest.capabilities.includes('search'),
+        )
+        .map(item => item.manifest.id)
+        .sort()
+        .join(','),
+    [plugins],
+  );
+
+  useEffect(() => {
+    if (!ready || !pluginsReady || !searchSignature) {
+      setEnriching(false);
+      return;
+    }
+    const candidates = tracksRef.current.filter(track =>
+      shouldAttemptEnrichment(
+        track,
+        enrichmentRef.current[track.id],
+        searchSignature,
+      ),
+    );
+    if (candidates.length === 0) {
+      setEnriching(false);
+      return;
+    }
+    const runId = enrichRunRef.current + 1;
+    enrichRunRef.current = runId;
+    let cancelled = false;
+    let nextIndex = 0;
+    let lyricBudget = MAX_BACKGROUND_LYRICS;
+    let enriched = 0;
+    setEnriching(true);
+    setEnrichedCount(0);
+
+    const worker = async () => {
+      while (!cancelled) {
+        const track = candidates[nextIndex];
+        nextIndex += 1;
+        if (!track) {
+          return;
+        }
+        try {
+          const candidate = await findBestMatch(track);
+          if (cancelled) {
+            return;
+          }
+          let patch: LocalEnrichment;
+          let updated = track;
+          let changed = false;
+          if (candidate) {
+            patch = buildEnrichmentPatch(track, candidate, searchSignature);
+            updated = applyEnrichment(track, patch);
+            changed =
+              updated.title !== track.title ||
+              updated.artist !== track.artist ||
+              updated.album !== track.album ||
+              updated.artworkUri !== track.artworkUri;
+            if (changed) {
+              enriched += 1;
+              setEnrichedCount(enriched);
+            }
+            if (lyricBudget > 0) {
+              lyricBudget -= 1;
+              void fetchLyrics(updated).catch(() => undefined);
+            }
+          } else {
+            patch = createAttemptPatch(
+              searchSignature,
+              enrichmentRef.current[track.id],
+            );
+          }
+          enrichmentRef.current = {
+            ...enrichmentRef.current,
+            [track.id]: patch,
+          };
+          if (changed) {
+            applyTrackUpdate(updated);
+          }
+          schedulePersistEnrichment();
+        } catch {
+          // 网络或插件异常时保留原样，下次启动或换源后再试
+        }
+      }
+    };
+
+    void Promise.all(
+      Array.from(
+        { length: Math.min(ENRICH_CONCURRENCY, candidates.length) },
+        () => worker(),
+      ),
+    ).then(() => {
+      if (!cancelled && enrichRunRef.current === runId) {
+        setEnriching(false);
+        schedulePersistEnrichment();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    ready,
+    pluginsReady,
+    searchSignature,
+    scanVersion,
+    findBestMatch,
+    fetchLyrics,
+    applyTrackUpdate,
+    schedulePersistEnrichment,
+  ]);
 
   const searchLocal = useCallback(
     (keyword: string): Track[] => {
@@ -307,6 +511,14 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
   const resetUserData = useCallback(async () => {
     await clearStoredData();
+    enrichRunRef.current += 1;
+    enrichmentRef.current = {};
+    if (enrichTimerRef.current) {
+      clearTimeout(enrichTimerRef.current);
+      enrichTimerRef.current = null;
+    }
+    setEnriching(false);
+    setEnrichedCount(0);
     setFavorites([]);
     setPlaylists([]);
     setHistory([]);
@@ -326,6 +538,8 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       history,
       recentTracks,
       recap,
+      enriching,
+      enrichedCount,
       refreshLibrary,
       searchLocal,
       isFavorite,
@@ -348,6 +562,8 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       history,
       recentTracks,
       recap,
+      enriching,
+      enrichedCount,
       refreshLibrary,
       searchLocal,
       isFavorite,

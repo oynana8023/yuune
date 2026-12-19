@@ -6,6 +6,7 @@ export const STORAGE_KEYS = {
   stats: 'yuune.stats.v1',
   plugins: 'yuune.plugins.v1',
   player: 'yuune.player.v1',
+  metadata: 'yuune.metadata.v1',
 } as const;
 
 export async function loadJSON<T>(key: string, fallback: T): Promise<T> {
@@ -30,7 +31,5 @@ export async function saveJSON(key: string, value: unknown): Promise<void> {
 }
 
 export async function clearStoredData(): Promise<void> {
-  await Promise.all(
-    Object.values(STORAGE_KEYS).map(key => storageRemove(key)),
-  );
+  await Promise.all(Object.values(STORAGE_KEYS).map(key => storageRemove(key)));
 }
