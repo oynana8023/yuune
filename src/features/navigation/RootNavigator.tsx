@@ -121,6 +121,120 @@ export function RootNavigator() {
     return <MusicScreen />;
   };
 
+  const sidebarWidth = width >= 1080 ? 236 : width >= 840 ? 208 : 176;
+
+  const sidebar = (
+    <View
+      style={[
+        styles.sidebar,
+        {
+          width: sidebarWidth,
+          backgroundColor: colors.surface,
+          borderRightColor: colors.border,
+          paddingTop: insets.top + space[20],
+          paddingBottom: insets.bottom + space[20],
+          paddingLeft: insets.left + space[12],
+          paddingRight: space[12],
+        },
+      ]}
+    >
+      <View style={styles.sidebarBrand}>
+        <View
+          style={[
+            styles.sidebarLogo,
+            { backgroundColor: colors.accentSoft, borderColor: colors.border },
+          ]}
+        >
+          <Icon name="music" size={20} color={colors.accent} />
+        </View>
+        <View style={styles.sidebarBrandCol}>
+          <Text style={[styles.sidebarName, { color: colors.text }]}>予音</Text>
+          <Text style={[styles.sidebarLatin, { color: colors.accent }]}>
+            YUUNE
+          </Text>
+        </View>
+      </View>
+      <View style={styles.sidebarNav}>
+        {TABS.map(item => {
+          const active = tab === item.key;
+          return (
+            <Pressable
+              key={item.key}
+              accessibilityRole="button"
+              accessibilityLabel={item.label}
+              accessibilityState={{ selected: active }}
+              onPress={() => navigation.setTab(item.key)}
+              style={({ pressed }) => [
+                styles.sidebarItem,
+                {
+                  backgroundColor: active
+                    ? colors.accentSoft
+                    : pressed
+                    ? colors.surfaceAlt
+                    : 'transparent',
+                },
+              ]}
+            >
+              <Icon
+                name={item.icon}
+                size={20}
+                color={active ? colors.accent : colors.textMuted}
+              />
+              <Text
+                style={[
+                  styles.sidebarLabel,
+                  {
+                    color: active ? colors.accent : colors.textMuted,
+                    fontWeight: active ? '700' : '500',
+                  },
+                ]}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+
+  // 横屏独立界面：左侧固定导航栏 + 右侧页面展示区，播放页仍由独立横屏系统全屏接管
+  if (isLandscape && current?.name !== 'player') {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <PlayerEnhancements />
+        <TrackMenuProvider>
+          <View style={[styles.root, styles.landscapeRoot]}>
+            {sidebar}
+            <View
+              style={[
+                styles.root,
+                {
+                  paddingRight: insets.right,
+                  paddingBottom: insets.bottom,
+                },
+              ]}
+            >
+              <View style={styles.root}>
+                {current ? renderRoute(current) : renderTab()}
+              </View>
+              {!current ? (
+                <View style={styles.landscapeMini}>
+                  <MiniPlayer />
+                </View>
+              ) : null}
+            </View>
+          </View>
+          <Toast
+            message={notice}
+            onDismiss={dismissNotice}
+            bottomOffset={current ? 32 : 108}
+          />
+        </TrackMenuProvider>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <PlayerEnhancements />
@@ -129,19 +243,11 @@ export function RootNavigator() {
           current.name === 'player' ? (
             renderRoute(current)
           ) : (
-            <View
-              style={[styles.root, isLandscape ? styles.landscapeFrame : null]}
-            >
-              {renderRoute(current)}
-            </View>
+            <View style={styles.root}>{renderRoute(current)}</View>
           )
         ) : (
           <View style={styles.root}>
-            <View
-              style={[styles.root, isLandscape ? styles.landscapeFrame : null]}
-            >
-              {renderTab()}
-            </View>
+            <View style={styles.root}>{renderTab()}</View>
             <View style={styles.miniWrap}>
               <MiniPlayer />
             </View>
@@ -156,7 +262,6 @@ export function RootNavigator() {
               <View
                 style={[
                   styles.tabBar,
-                  isLandscape ? styles.tabBarLandscape : null,
                   {
                     backgroundColor: colors.surface,
                     borderColor: colors.border,
@@ -221,10 +326,58 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  landscapeFrame: {
-    width: '100%',
-    maxWidth: 760,
-    alignSelf: 'center',
+  landscapeRoot: {
+    flexDirection: 'row',
+  },
+  sidebar: {
+    borderRightWidth: StyleSheet.hairlineWidth,
+  },
+  sidebarBrand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: space[8],
+    marginBottom: space[24],
+  },
+  sidebarLogo: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: space[10],
+  },
+  sidebarBrandCol: {
+    flex: 1,
+  },
+  sidebarName: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: 2,
+  },
+  sidebarLatin: {
+    marginTop: 2,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 2,
+  },
+  sidebarNav: {
+    gap: space[8],
+  },
+  sidebarItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[12],
+    minHeight: 50,
+    paddingHorizontal: space[14],
+    borderRadius: radius[18],
+  },
+  sidebarLabel: {
+    fontSize: 15,
+    letterSpacing: 0.4,
+  },
+  landscapeMini: {
+    paddingBottom: space[8],
   },
   miniWrap: {
     width: '100%',
@@ -270,10 +423,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space[20],
     paddingTop: space[8],
-  },
-  tabBarLandscape: {
-    width: '100%',
-    maxWidth: 480,
   },
   tabBar: {
     flexDirection: 'row',

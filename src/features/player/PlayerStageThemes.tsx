@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -13,10 +13,10 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Svg, {
-  Circle,
   Defs,
   LinearGradient as SvgLinearGradient,
   Path,
+  Rect,
   Stop,
 } from 'react-native-svg';
 import { formatDurationLabel, formatTime } from '../../core/lyrics';
@@ -38,31 +38,36 @@ import { Slider } from './Slider';
 export function VerticalGradient({
   from,
   to,
-  steps = 30,
   style,
 }: {
   from: string;
   to: string;
-  steps?: number;
   style?: StyleProp<ViewStyle>;
 }) {
-  const bands = useMemo(
-    () =>
-      Array.from({ length: steps }, (_, index) =>
-        mixHex(from, to, index / Math.max(1, steps - 1)),
-      ),
-    [from, steps, to],
-  );
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const gradientId = `vg-${uid}`;
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
-      {bands.map((color, index) => (
-        <View key={index} style={{ flex: 1, backgroundColor: color }} />
-      ))}
+      <Svg width="100%" height="100%" preserveAspectRatio="none">
+        <Defs>
+          <SvgLinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={from} />
+            <Stop offset="1" stopColor={to} />
+          </SvgLinearGradient>
+        </Defs>
+        <Rect
+          x="0"
+          y="0"
+          width="100%"
+          height="100%"
+          fill={`url(#${gradientId})`}
+        />
+      </Svg>
     </View>
   );
 }
 
-/** 从全透明过渡到主题色的纵向渐变（颜色必须是 hex），用于封面柔化衔接。 */
+/** 从全透明过渡到主题色的纵向渐变，用于封面柔化衔接。 */
 export function AlphaFade({
   color,
   style,
@@ -70,21 +75,25 @@ export function AlphaFade({
   color: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const steps = 28;
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const gradientId = `af-${uid}`;
   return (
     <View pointerEvents="none" style={style}>
-      {Array.from({ length: steps }).map((_, index) => (
-        <View
-          key={index}
-          style={{
-            flex: 1,
-            backgroundColor: withAlpha(
-              color,
-              Math.pow((index + 1) / steps, 1.65),
-            ),
-          }}
+      <Svg width="100%" height="100%" preserveAspectRatio="none">
+        <Defs>
+          <SvgLinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={color} stopOpacity="0" />
+            <Stop offset="1" stopColor={color} stopOpacity="1" />
+          </SvgLinearGradient>
+        </Defs>
+        <Rect
+          x="0"
+          y="0"
+          width="100%"
+          height="100%"
+          fill={`url(#${gradientId})`}
         />
-      ))}
+      </Svg>
     </View>
   );
 }
@@ -328,19 +337,17 @@ export function NeonWave({
   );
 }
 
-/** 旋转封面唱片：黑胶纹理 + 光泽弧线 + 持续缓慢旋转。 */
+/** 旋转封面圆盘：只展示原始封面（等比铺满、无任何纹理叠加），持续缓慢旋转。 */
 export function RotatingDisc({
   artworkUri,
   title,
   size,
   playing,
-  ringColor = 'rgba(255,255,255,0.28)',
 }: {
   artworkUri?: string;
   title: string;
   size: number;
   playing: boolean;
-  ringColor?: string;
 }) {
   const { reducedMotion } = useTheme();
   const spin = useRef(new Animated.Value(0)).current;
@@ -371,7 +378,12 @@ export function RotatingDisc({
       pointerEvents="none"
       style={[
         styles.discShadow,
-        { width: size, height: size, borderRadius: size / 2 },
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          overflow: 'hidden',
+        },
       ]}
     >
       <Animated.View
@@ -389,40 +401,6 @@ export function RotatingDisc({
           size={size}
           borderRadius={size / 2}
         />
-        <Svg
-          width={size}
-          height={size}
-          style={StyleSheet.absoluteFill}
-          viewBox={`0 0 ${size} ${size}`}
-        >
-          {[0.42, 0.33, 0.24, 0.15].map(ratio => (
-            <Circle
-              key={ratio}
-              cx={size / 2}
-              cy={size / 2}
-              r={size * ratio}
-              stroke={ringColor}
-              strokeWidth={size * 0.006}
-              fill="none"
-            />
-          ))}
-          <Path
-            d={`M ${size * 0.16} ${size * 0.3} A ${size * 0.42} ${
-              size * 0.42
-            } 0 0 1 ${size * 0.72} ${size * 0.13}`}
-            stroke="rgba(255,255,255,0.5)"
-            strokeWidth={size * 0.018}
-            strokeLinecap="round"
-            fill="none"
-          />
-          <Circle
-            cx={size / 2}
-            cy={size / 2}
-            r={size * 0.035}
-            fill="rgba(255,255,255,0.72)"
-          />
-        </Svg>
-        <View style={[styles.discSheen, { borderRadius: size / 2 }]} />
       </Animated.View>
     </View>
   );
@@ -1930,16 +1908,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 18 },
     elevation: 14,
   },
-  discSheen: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
-
   /* 清透 */
   mintPortraitBody: {
     paddingHorizontal: 22,

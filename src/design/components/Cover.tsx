@@ -41,33 +41,12 @@ export function Cover({
       ]}
     >
       {showImage ? (
-        <>
-          <Image
-            source={{ uri }}
-            style={{ width: size, height: size, borderRadius }}
-            onError={() => setFailed(true)}
-          />
-          <View
-            pointerEvents="none"
-            style={[
-              styles.sheen,
-              {
-                left: size * 0.56,
-                top: -size * 0.2,
-                width: size * 0.24,
-                height: size * 1.4,
-                backgroundColor: withAlpha('#FFFFFF', dark ? 0.08 : 0.16),
-              },
-            ]}
-          />
-          <View
-            pointerEvents="none"
-            style={[
-              styles.rim,
-              { borderRadius, borderColor: withAlpha('#FFFFFF', 0.18) },
-            ]}
-          />
-        </>
+        <Image
+          source={{ uri }}
+          resizeMode="cover"
+          style={{ width: size, height: size, borderRadius }}
+          onError={() => setFailed(true)}
+        />
       ) : (
         <>
           <View
@@ -159,18 +138,5 @@ const styles = StyleSheet.create({
   letter: {
     fontWeight: '800',
     letterSpacing: 1,
-  },
-  sheen: {
-    position: 'absolute',
-    borderRadius: 999,
-    transform: [{ rotate: '22deg' }],
-  },
-  rim: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderWidth: StyleSheet.hairlineWidth,
   },
 });

@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.21（2026-12-20）
+> 版本：v0.22（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -567,3 +567,13 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
   - 曲目映射兼容 `artist` 为数组或对象（`{ name }`）、`album` 为对象、名称字段 `name`、播放地址 `playUrl / src`
   - 沙箱运行时 `runtime.js`：axios 兼容层支持 `baseURL` 拼接与 `getUri`；cheerio 兼容层支持 `cheerio.load(html, { xmlMode: true })`，补齐 `next / prev / siblings / parents / contents / is / not / has / slice / css / remove / empty / append / prepend / addClass / removeClass / toggleClass / clone / removeAttr` 及 `attr / html / text` 的赋值写法
 - **测试**：`musicFreeRuntime.test.ts` 增加搜索类型选择、嵌套结果提取、解析结果 / 封面提取与对象字段归一化用例。
+
+### 12.23 封面切割线修复、原封面圆盘与横屏左侧导航重设计（v0.22）
+
+- **封面横向白线修复**：`VerticalGradient` 与 `AlphaFade` 由原先 28~30 层 `flex: 1` 色块堆叠改为 SVG `LinearGradient` 渐变渲染，彻底消除因像素取整缝隙产生的“一根根白线 / 切割痕”；清透、封面、液态玻璃、圆盘四套竖屏舞台与横屏舞台同步受益。
+- **圆盘恢复原始封面**：`RotatingDisc` 移除黑胶同心圆、光泽弧线、中心圆点与玻璃高光覆盖层，只保留圆形裁切并缓慢旋转的原始封面；`Cover` 组件去掉真实封面上的斜向高光与描边覆盖，并显式 `resizeMode="cover"` 等比铺满，避免窄封面出现白边。
+- **横屏独立布局重设计**：非播放页在横屏下不再沿用竖屏底部 Tab 栏，改为全新「左侧固定导航栏 + 右侧页面展示区」双栏壳层：
+  - 左侧栏：品牌标识（予音 / YUUNE）+ 纵向排列的「音乐 / 搜索 / 我的」导航项，按屏宽自适应 176 / 208 / 236 宽度，适配左右安全区
+  - 右侧区：当前页面内容 + 底部迷你播放器；进入二级页面（曲库、设置、音源插件、歌单、收藏、听歌回顾等）时左侧栏保持常驻，点击任意导航项直接回到对应主页
+  - 播放页继续由独立横屏系统全屏接管，不受双栏壳层影响
+- **文档**：同步更新版本与说明。
