@@ -1,5 +1,11 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
@@ -34,6 +40,8 @@ const TABS: { key: TabName; label: string; icon: IconName }[] = [
 export function RootNavigator() {
   const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const isLandscape = width > height;
   const navigation = useNavigation();
   const { loaded: settingsLoaded } = useSettings();
   const { ready: libraryReady } = useLibrary();
@@ -118,11 +126,25 @@ export function RootNavigator() {
       <PlayerEnhancements />
       <TrackMenuProvider>
         {current ? (
-          renderRoute(current)
+          current.name === 'player' ? (
+            renderRoute(current)
+          ) : (
+            <View
+              style={[styles.root, isLandscape ? styles.landscapeFrame : null]}
+            >
+              {renderRoute(current)}
+            </View>
+          )
         ) : (
           <View style={styles.root}>
-            <View style={styles.root}>{renderTab()}</View>
-            <MiniPlayer />
+            <View
+              style={[styles.root, isLandscape ? styles.landscapeFrame : null]}
+            >
+              {renderTab()}
+            </View>
+            <View style={styles.miniWrap}>
+              <MiniPlayer />
+            </View>
             <View
               style={[
                 styles.tabBarWrap,
@@ -134,6 +156,7 @@ export function RootNavigator() {
               <View
                 style={[
                   styles.tabBar,
+                  isLandscape ? styles.tabBarLandscape : null,
                   {
                     backgroundColor: colors.surface,
                     borderColor: colors.border,
@@ -198,6 +221,16 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  landscapeFrame: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+  },
+  miniWrap: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+  },
   splash: {
     flex: 1,
     alignItems: 'center',
@@ -234,8 +267,13 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   tabBarWrap: {
+    alignItems: 'center',
     paddingHorizontal: space[20],
     paddingTop: space[8],
+  },
+  tabBarLandscape: {
+    width: '100%',
+    maxWidth: 480,
   },
   tabBar: {
     flexDirection: 'row',

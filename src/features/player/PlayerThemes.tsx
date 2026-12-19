@@ -215,9 +215,10 @@ function LyricWindow({
     visible.push({ line: lines[index], index });
   }
   const align: 'left' | 'center' = variant === 'glass' ? 'center' : 'left';
+  const scale = compact ? 0.78 : 1;
   const activeBase =
-    variant === 'minimal' ? 31 : variant === 'editorial' ? 27 : 26;
-  const idleBase = variant === 'minimal' ? 21 : 18;
+    (variant === 'minimal' ? 31 : variant === 'editorial' ? 27 : 26) * scale;
+  const idleBase = (variant === 'minimal' ? 21 : 18) * (compact ? 0.84 : 1);
 
   return (
     <View
@@ -260,6 +261,7 @@ interface CleanControlsProps {
   playBg: string;
   playInk: string;
   glass?: boolean;
+  compact?: boolean;
   onTogglePlay: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -276,6 +278,7 @@ function CleanControls({
   playBg,
   playInk,
   glass = false,
+  compact = false,
   onTogglePlay,
   onNext,
   onPrevious,
@@ -283,7 +286,9 @@ function CleanControls({
   onToggleShuffle,
 }: CleanControlsProps) {
   return (
-    <View style={styles.controlsRow}>
+    <View
+      style={[styles.controlsRow, compact ? styles.controlsRowCompact : null]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={shuffle ? '关闭随机播放' : '开启随机播放'}
@@ -291,10 +296,15 @@ function CleanControls({
         onPress={onToggleShuffle}
         style={({ pressed }) => [
           styles.controlSide,
+          compact ? styles.controlSideCompact : null,
           { opacity: pressed ? 0.55 : shuffle ? 1 : 0.72 },
         ]}
       >
-        <Icon name="shuffle" size={20} color={shuffle ? tint : muted} />
+        <Icon
+          name="shuffle"
+          size={compact ? 17 : 20}
+          color={shuffle ? tint : muted}
+        />
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -303,10 +313,11 @@ function CleanControls({
         onPress={onPrevious}
         style={({ pressed }) => [
           styles.controlTransport,
+          compact ? styles.controlTransportCompact : null,
           { transform: [{ scale: pressed ? 0.9 : 1 }] },
         ]}
       >
-        <TransportIcon name="prev" size={28} color={tint} />
+        <TransportIcon name="prev" size={compact ? 23 : 28} color={tint} />
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -314,6 +325,7 @@ function CleanControls({
         onPress={onTogglePlay}
         style={({ pressed }) => [
           styles.playButton,
+          compact ? styles.playButtonCompact : null,
           {
             backgroundColor: playBg,
             borderColor: glass ? GLASS_BORDER : 'transparent',
@@ -325,7 +337,7 @@ function CleanControls({
       >
         <TransportIcon
           name={playing ? 'pause' : 'play'}
-          size={26}
+          size={compact ? 22 : 26}
           color={playInk}
         />
       </Pressable>
@@ -336,10 +348,11 @@ function CleanControls({
         onPress={onNext}
         style={({ pressed }) => [
           styles.controlTransport,
+          compact ? styles.controlTransportCompact : null,
           { transform: [{ scale: pressed ? 0.9 : 1 }] },
         ]}
       >
-        <TransportIcon name="next" size={28} color={tint} />
+        <TransportIcon name="next" size={compact ? 23 : 28} color={tint} />
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -354,12 +367,13 @@ function CleanControls({
         onPress={onCycleRepeat}
         style={({ pressed }) => [
           styles.controlSide,
+          compact ? styles.controlSideCompact : null,
           { opacity: pressed ? 0.55 : repeat === 'off' ? 0.72 : 1 },
         ]}
       >
         <Icon
           name={repeat === 'one' ? 'repeatOne' : 'repeat'}
-          size={20}
+          size={compact ? 17 : 20}
           color={repeat === 'off' ? muted : tint}
         />
       </Pressable>
@@ -987,6 +1001,499 @@ function GlassPortrait(props: PlayerLayoutProps) {
   );
 }
 
+function FadeSide({ color, width }: { color: string; width: number }) {
+  const count = 16;
+  return (
+    <View pointerEvents="none" style={[styles.fadeSide, { width }]}>
+      {Array.from({ length: count }).map((_, index) => (
+        <View
+          key={index}
+          style={{
+            flex: 1,
+            backgroundColor: color,
+            opacity: Math.pow((index + 1) / count, 2),
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+function LandscapeTopBar({
+  props,
+  dark = false,
+}: {
+  props: PlayerLayoutProps;
+  dark?: boolean;
+}) {
+  const { colors } = useTheme();
+  const actions = buildActions(props);
+  const glassStyle = dark
+    ? {
+        backgroundColor: 'rgba(12, 14, 28, 0.34)',
+        borderColor: GLASS_BORDER,
+      }
+    : {
+        backgroundColor: colors.surface,
+        borderColor: colors.border,
+      };
+  const ink = dark ? GLASS_INK : colors.text;
+  const muted = dark ? GLASS_MUTED : colors.textMuted;
+  const activeColor = dark ? '#C4F0FF' : colors.accent;
+  return (
+    <View style={styles.lTopBar}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={props.lyricsFocus ? '收起歌词' : '收起播放页'}
+        hitSlop={8}
+        onPress={props.lyricsFocus ? props.onExitLyricsFocus : props.onClose}
+        style={({ pressed }) => [
+          styles.lCircleButton,
+          glassStyle,
+          { transform: [{ scale: pressed ? 0.92 : 1 }] },
+        ]}
+      >
+        <Icon name="chevronDown" size={18} color={ink} />
+      </Pressable>
+      <View style={styles.lTopActions}>
+        {actions.map(item => {
+          const onPress =
+            item.key === 'lyrics' && props.lyricsFocus
+              ? props.onExitLyricsFocus
+              : item.onPress;
+          return (
+            <Pressable
+              key={item.key}
+              accessibilityRole="button"
+              accessibilityLabel={item.label}
+              hitSlop={4}
+              onPress={onPress}
+              style={({ pressed }) => [
+                styles.lActionButton,
+                glassStyle,
+                { opacity: pressed ? 0.65 : 1 },
+              ]}
+            >
+              <Icon
+                name={item.icon}
+                size={16}
+                color={item.active ? activeColor : muted}
+              />
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`切换播放页风格，当前为${
+            LAYOUT_LABELS[props.layout]
+          }`}
+          hitSlop={6}
+          onPress={props.onCycleLayout}
+          style={({ pressed }) => [
+            styles.lLayoutPill,
+            glassStyle,
+            { opacity: pressed ? 0.75 : 1 },
+          ]}
+        >
+          <Text style={[styles.layoutPillText, { color: ink }]}>
+            {LAYOUT_LABELS[props.layout]}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** 横屏 · 极简：左侧干净封面与大标题，右侧左对齐歌词 + 播控。 */
+function MinimalLandscape(props: PlayerLayoutProps) {
+  const { colors } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
+  const playing = props.status === 'playing' || props.status === 'buffering';
+  const coverSize = Math.max(92, Math.min(height - 180, width * 0.23, 176));
+  const lyricsWidth = lyricsFocus ? width - 160 : width * 0.54;
+
+  return (
+    <View
+      style={[
+        styles.flex,
+        {
+          backgroundColor: colors.background,
+          paddingTop: props.insetTop + space[6],
+          paddingBottom: props.insetBottom + space[6],
+        },
+      ]}
+    >
+      <LandscapeTopBar props={props} />
+      <View
+        style={[styles.lContent, lyricsFocus ? styles.lContentFocus : null]}
+      >
+        {!lyricsFocus ? (
+          <View style={styles.lArtCol}>
+            <Cover
+              uri={track.artworkUri}
+              title={track.title}
+              size={coverSize}
+              borderRadius={radius[24]}
+            />
+            <View style={[styles.lMetaRow, { width: coverSize }]}>
+              <View style={styles.lMetaText}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.minimalTitle, { color: colors.text }]}
+                >
+                  {track.title}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.minimalArtist, { color: colors.textMuted }]}
+                >
+                  {track.artist}
+                </Text>
+              </View>
+              <HeartButton
+                active={props.isFavorite}
+                onPress={props.onToggleFavorite}
+              />
+            </View>
+          </View>
+        ) : null}
+        <View
+          style={[styles.lRightCol, lyricsFocus ? styles.lRightColFocus : null]}
+        >
+          <View style={styles.lyricsFlex}>
+            {lines.length > 0 ? (
+              <LyricWindow
+                lines={lines}
+                activeIndex={activeLineIndex}
+                variant="minimal"
+                maxWidth={Math.min(lyricsWidth, 640)}
+                activeColor={colors.accent}
+                idleColor={colors.textMuted}
+                compact={height < 430}
+                onPressLine={line => props.onSeek(line.time)}
+              />
+            ) : (
+              <EmptyLyrics
+                loading={lyricsLoading}
+                color={colors.accent}
+                muted={colors.textMuted}
+                orbBg={colors.accentSoft}
+              />
+            )}
+          </View>
+          <Slider
+            value={props.position}
+            max={props.duration > 0 ? props.duration : 1}
+            color={colors.accent}
+            trackColor={colors.border}
+            onSlideEnd={props.onSeek}
+          />
+          <View style={styles.timeRow}>
+            <Text style={[styles.timeText, { color: colors.textMuted }]}>
+              {formatTime(props.position)}
+            </Text>
+            <Text style={[styles.timeText, { color: colors.textMuted }]}>
+              {formatDurationLabel(props.duration)}
+            </Text>
+          </View>
+          <CleanControls
+            compact
+            playing={playing}
+            repeat={props.repeat}
+            shuffle={props.shuffle}
+            tint={colors.accent}
+            muted={colors.textMuted}
+            playBg={colors.accent}
+            playInk={colors.onAccent}
+            onTogglePlay={props.onTogglePlay}
+            onNext={props.onNext}
+            onPrevious={props.onPrevious}
+            onCycleRepeat={props.onCycleRepeat}
+            onToggleShuffle={props.onToggleShuffle}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** 横屏 · 封面：左侧满幅封面渐隐，右侧杂志式歌词。 */
+function EditorialLandscape(props: PlayerLayoutProps) {
+  const { colors } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
+  const playing = props.status === 'playing' || props.status === 'buffering';
+  const artWidth = Math.max(180, Math.min(height * 0.82, width * 0.4));
+  const lyricsWidth = lyricsFocus ? width - 160 : width - artWidth - 120;
+
+  return (
+    <View
+      style={[
+        styles.flex,
+        {
+          backgroundColor: colors.background,
+          paddingTop: props.insetTop + space[6],
+          paddingBottom: props.insetBottom + space[6],
+        },
+      ]}
+    >
+      <LandscapeTopBar props={props} />
+      <View
+        style={[styles.lContent, lyricsFocus ? styles.lContentFocus : null]}
+      >
+        {!lyricsFocus ? (
+          <View style={[styles.lEditorialArt, { width: artWidth }]}>
+            {track.artworkUri ? (
+              <Image
+                source={{ uri: track.artworkUri }}
+                resizeMode="cover"
+                style={StyleSheet.absoluteFill}
+              />
+            ) : (
+              <View style={styles.lFallbackArt}>
+                <Cover
+                  uri={undefined}
+                  title={track.title}
+                  size={artWidth}
+                  borderRadius={0}
+                />
+              </View>
+            )}
+            <FadeStrips color={colors.background} height={128} />
+            <FadeSide color={colors.background} width={64} />
+            <View style={styles.lEditorialMeta}>
+              <View style={styles.lMetaText}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.editorialTitle, { color: colors.text }]}
+                >
+                  {track.title}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.editorialArtist, { color: colors.textMuted }]}
+                >
+                  {track.artist}
+                </Text>
+              </View>
+              <HeartButton
+                active={props.isFavorite}
+                onPress={props.onToggleFavorite}
+              />
+            </View>
+          </View>
+        ) : null}
+        <View
+          style={[styles.lRightCol, lyricsFocus ? styles.lRightColFocus : null]}
+        >
+          <View style={styles.lyricsFlex}>
+            {lines.length > 0 ? (
+              <LyricWindow
+                lines={lines}
+                activeIndex={activeLineIndex}
+                variant="editorial"
+                maxWidth={Math.min(lyricsWidth, 660)}
+                activeColor={colors.text}
+                idleColor={colors.textMuted}
+                compact={height < 440}
+                onPressLine={line => props.onSeek(line.time)}
+              />
+            ) : (
+              <EmptyLyrics
+                loading={lyricsLoading}
+                color={colors.accent}
+                muted={colors.textMuted}
+                orbBg={colors.accentSoft}
+              />
+            )}
+          </View>
+          <Slider
+            value={props.position}
+            max={props.duration > 0 ? props.duration : 1}
+            color={colors.accent}
+            trackColor={colors.border}
+            onSlideEnd={props.onSeek}
+          />
+          <View style={styles.timeRow}>
+            <Text style={[styles.timeText, { color: colors.textMuted }]}>
+              {formatTime(props.position)}
+            </Text>
+            <Text style={[styles.timeText, { color: colors.textMuted }]}>
+              {formatDurationLabel(props.duration)}
+            </Text>
+          </View>
+          <CleanControls
+            compact
+            playing={playing}
+            repeat={props.repeat}
+            shuffle={props.shuffle}
+            tint={colors.accent}
+            muted={colors.textMuted}
+            playBg={colors.accent}
+            playInk={colors.onAccent}
+            onTogglePlay={props.onTogglePlay}
+            onNext={props.onNext}
+            onPrevious={props.onPrevious}
+            onCycleRepeat={props.onCycleRepeat}
+            onToggleShuffle={props.onToggleShuffle}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** 横屏 · 液态玻璃：全屏模糊封面 + 左右玻璃面板。 */
+function GlassLandscape(props: PlayerLayoutProps) {
+  const { width, height } = useWindowDimensions();
+  const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
+  const playing = props.status === 'playing' || props.status === 'buffering';
+  const coverSize = Math.max(88, Math.min(height - 190, width * 0.21, 164));
+  const showWaves = height >= 430;
+  const lyricsWidth = lyricsFocus ? width - 160 : width * 0.54;
+
+  return (
+    <View style={[styles.flex, styles.glassRoot]}>
+      {track.artworkUri ? (
+        <Image
+          source={{ uri: track.artworkUri }}
+          resizeMode="cover"
+          blurRadius={36}
+          style={[StyleSheet.absoluteFill, { opacity: 0.72 }]}
+        />
+      ) : (
+        <View style={styles.glassFallbackArt}>
+          <Cover
+            uri={undefined}
+            title={track.title}
+            size={width * 0.7}
+            borderRadius={0}
+          />
+        </View>
+      )}
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: 'rgba(9, 11, 24, 0.5)' },
+        ]}
+      />
+      <View
+        style={[
+          styles.flex,
+          {
+            paddingTop: props.insetTop + space[6],
+            paddingBottom: props.insetBottom + space[6],
+          },
+        ]}
+      >
+        <LandscapeTopBar props={props} dark />
+        <View
+          style={[styles.lContent, lyricsFocus ? styles.lContentFocus : null]}
+        >
+          {!lyricsFocus ? (
+            <View style={styles.lArtCol}>
+              <View style={styles.glassCoverFrame}>
+                <Cover
+                  uri={track.artworkUri}
+                  title={track.title}
+                  size={coverSize}
+                  borderRadius={radius[20]}
+                />
+              </View>
+              <View style={[styles.lMetaRow, { width: coverSize + 4 }]}>
+                <View style={styles.lMetaText}>
+                  <Text numberOfLines={1} style={styles.glassTitle}>
+                    {track.title}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.glassArtist}>
+                    {track.artist}
+                  </Text>
+                </View>
+                <HeartButton
+                  active={props.isFavorite}
+                  onPress={props.onToggleFavorite}
+                  glass
+                />
+              </View>
+            </View>
+          ) : null}
+          <View
+            style={[
+              styles.lGlassPanel,
+              lyricsFocus ? styles.lRightColFocus : null,
+            ]}
+          >
+            {showWaves ? (
+              <View style={styles.lWaveTop}>
+                <EqualizerBars
+                  playing={playing}
+                  color="#C4F0FF"
+                  barCount={13}
+                  size={11}
+                />
+              </View>
+            ) : null}
+            <View style={styles.lyricsFlex}>
+              {lines.length > 0 ? (
+                <LyricWindow
+                  lines={lines}
+                  activeIndex={activeLineIndex}
+                  variant="glass"
+                  maxWidth={Math.min(lyricsWidth, 640)}
+                  activeColor={GLASS_INK}
+                  idleColor={GLASS_MUTED}
+                  compact={height < 520}
+                  onPressLine={line => props.onSeek(line.time)}
+                />
+              ) : (
+                <EmptyLyrics
+                  loading={lyricsLoading}
+                  color={GLASS_INK}
+                  muted={GLASS_MUTED}
+                  orbBg="rgba(255,255,255,0.14)"
+                />
+              )}
+            </View>
+            <Slider
+              value={props.position}
+              max={props.duration > 0 ? props.duration : 1}
+              color={GLASS_INK}
+              trackColor="rgba(255, 255, 255, 0.24)"
+              onSlideEnd={props.onSeek}
+            />
+            <View style={styles.timeRow}>
+              <Text style={[styles.timeText, styles.glassTime]}>
+                {formatTime(props.position)}
+              </Text>
+              <Text style={[styles.timeText, styles.glassTime]}>
+                {formatDurationLabel(props.duration)}
+              </Text>
+            </View>
+            <CleanControls
+              compact
+              glass
+              playing={playing}
+              repeat={props.repeat}
+              shuffle={props.shuffle}
+              tint={GLASS_INK}
+              muted={GLASS_MUTED}
+              playBg="rgba(255, 255, 255, 0.16)"
+              playInk={GLASS_INK}
+              onTogglePlay={props.onTogglePlay}
+              onNext={props.onNext}
+              onPrevious={props.onPrevious}
+              onCycleRepeat={props.onCycleRepeat}
+              onToggleShuffle={props.onToggleShuffle}
+            />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function PlayerThemeView(props: PlayerLayoutProps) {
   if (props.layout === 'minimal') {
     return <MinimalPortrait {...props} />;
@@ -995,6 +1502,16 @@ export function PlayerThemeView(props: PlayerLayoutProps) {
     return <GlassPortrait {...props} />;
   }
   return <EditorialPortrait {...props} />;
+}
+
+export function PlayerLandscapeThemeView(props: PlayerLayoutProps) {
+  if (props.layout === 'minimal') {
+    return <MinimalLandscape {...props} />;
+  }
+  if (props.layout === 'theater') {
+    return <GlassLandscape {...props} />;
+  }
+  return <EditorialLandscape {...props} />;
 }
 
 const styles = StyleSheet.create({
@@ -1008,6 +1525,117 @@ const styles = StyleSheet.create({
   },
   fadeReverse: {
     flexDirection: 'column-reverse',
+  },
+  fadeSide: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    flexDirection: 'row',
+  },
+  lTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space[20],
+  },
+  lTopActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[8],
+  },
+  lCircleButton: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lActionButton: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lLayoutPill: {
+    minHeight: 34,
+    paddingHorizontal: space[12],
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    justifyContent: 'center',
+    paddingHorizontal: space[20],
+    marginTop: space[8],
+  },
+  lContentFocus: {
+    justifyContent: 'center',
+  },
+  lArtCol: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: space[20],
+  },
+  lMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: space[12],
+  },
+  lMetaText: {
+    flex: 1,
+    marginRight: space[10],
+  },
+  lRightCol: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  lRightColFocus: {
+    width: '100%',
+    maxWidth: 680,
+  },
+  lEditorialArt: {
+    alignSelf: 'stretch',
+    borderRadius: radius[24],
+    overflow: 'hidden',
+    backgroundColor: '#000000',
+    marginRight: space[20],
+  },
+  lFallbackArt: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lEditorialMeta: {
+    position: 'absolute',
+    left: space[16],
+    right: space[16],
+    bottom: space[12],
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  lGlassPanel: {
+    flex: 1,
+    borderRadius: radius[30],
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: GLASS_BORDER,
+    backgroundColor: GLASS_FILL,
+    overflow: 'hidden',
+    paddingHorizontal: space[18],
+    paddingVertical: space[6],
+    justifyContent: 'center',
+  },
+  lWaveTop: {
+    alignItems: 'center',
+    paddingTop: space[4],
+    paddingBottom: space[2],
   },
   topBar: {
     flexDirection: 'row',
@@ -1117,17 +1745,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[4],
     marginTop: space[10],
   },
+  controlsRowCompact: {
+    marginTop: space[4],
+  },
   controlSide: {
     width: 44,
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  controlSideCompact: {
+    width: 38,
+    height: 38,
+  },
   controlTransport: {
     width: 48,
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  controlTransportCompact: {
+    width: 42,
+    height: 42,
   },
   playButton: {
     width: 64,
@@ -1139,6 +1778,13 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
     elevation: 8,
+  },
+  playButtonCompact: {
+    width: 52,
+    height: 52,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 6,
   },
   dockRow: {
     flexDirection: 'row',
