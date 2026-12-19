@@ -1,0 +1,379 @@
+import { musicFreeInvoke, musicFreeLoad } from '../../native/bridge';
+import type { Track } from '../types';
+import {
+  parseDurationValue,
+  type InstalledPlugin,
+  type MusicFreePluginMeta,
+  type PluginCapability,
+  type PluginManifest,
+} from './pluginRuntime';
+
+const ENV_JSON = JSON.stringify({
+  appVersion: '0.9.0',
+  os: 'android',
+  lang: 'zh-CN',
+  userVariables: {},
+});
+
+const loadedPluginIds = new Set<string>();
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function toText(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return '';
+}
+
+function hashSource(source: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index += 1) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function looksLikeMusicFreeSource(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return false;
+  }
+  if (trimmed.startsWith('{')) {
+    try {
+      JSON.parse(trimmed);
+      return false;
+    } catch {
+      // 可能是对象字面量形式的 JS，继续按脚本判断
+    }
+  }
+  return /module\s*\.\s*exports|exports\s*\.|__musicfree|getMediaSource|getLyric|getAlbumInfo|platform\s*[:=]/i.test(
+    trimmed,
+  );
+}
+
+export function musicFreePluginIdForSource(source: string): string {
+  return `mf-${hashSource(source.trim())}`;
+}
+
+function normalizeMeta(input: unknown): MusicFreePluginMeta {
+  if (!isRecord(input)) {
+    throw new Error('MusicFree 插件没有返回有效的元信息');
+  }
+  const platform = toText(input.platform).trim();
+  if (!platform) {
+    throw new Error('不是有效的 MusicFree 插件：缺少 platform');
+  }
+  const methods = Array.isArray(input.methods)
+    ? input.methods.filter((item): item is string => typeof item === 'string')
+    : [];
+  if (methods.length === 0) {
+    throw new Error('MusicFree 插件没有实现任何可调用的方法');
+  }
+  const version = toText(input.version).trim() || '0.0.1';
+  const primaryKey = Array.isArray(input.primaryKey)
+    ? input.primaryKey.filter(
+        (item): item is string => typeof item === 'string',
+      )
+    : [];
+  const supportedSearchType = Array.isArray(input.supportedSearchType)
+    ? input.supportedSearchType.filter(
+        (item): item is string => typeof item === 'string',
+      )
+    : [];
+  return {
+    platform,
+    version,
+    author: toText(input.author).trim() || undefined,
+    description: toText(input.description).trim() || undefined,
+    srcUrl: toText(input.srcUrl).trim() || undefined,
+    primaryKey,
+    supportedSearchType,
+    methods,
+  };
+}
+
+export function buildMusicFreeManifest(
+  meta: MusicFreePluginMeta,
+  source: string,
+): PluginManifest {
+  const methods = new Set(meta.methods);
+  const capabilities: PluginCapability[] = [];
+  if (methods.has('search')) {
+    capabilities.push('search');
+  }
+  if (methods.has('getMediaSource')) {
+    capabilities.push('resolve');
+  }
+  if (methods.has('getLyric')) {
+    capabilities.push('lyrics');
+  }
+  if (capabilities.length === 0) {
+    throw new Error('该 MusicFree 插件未实现搜索、播放解析或歌词能力');
+  }
+  const searchTypes = meta.supportedSearchType?.length
+    ? ` · 搜索类型 ${meta.supportedSearchType.join(' / ')}`
+    : '';
+  return {
+    id: musicFreePluginIdForSource(source),
+    name: meta.platform,
+    version: meta.version,
+    author: meta.author,
+    description:
+      meta.description ||
+      `MusicFree 兼容音源，运行于隔离沙箱，仅开放网络请求能力${searchTypes}`,
+    capabilities,
+  };
+}
+
+export async function loadMusicFreePlugin(source: string): Promise<{
+  manifest: PluginManifest;
+  meta: MusicFreePluginMeta;
+}> {
+  const trimmed = source.trim();
+  if (!trimmed) {
+    throw new Error('插件内容为空');
+  }
+  const pluginId = musicFreePluginIdForSource(trimmed);
+  const raw = await musicFreeLoad(pluginId, trimmed, ENV_JSON);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('MusicFree 插件元信息格式不正确');
+  }
+  const meta = normalizeMeta(parsed);
+  const manifest = buildMusicFreeManifest(meta, trimmed);
+  loadedPluginIds.add(pluginId);
+  return { manifest, meta };
+}
+
+async function ensureLoaded(
+  plugin: InstalledPlugin,
+): Promise<MusicFreePluginMeta> {
+  const source = plugin.musicFreeSource;
+  const meta = plugin.musicFreeMeta;
+  if (!source || !meta) {
+    throw new Error('MusicFree 插件数据不完整，请重新安装');
+  }
+  if (!loadedPluginIds.has(plugin.manifest.id)) {
+    const raw = await musicFreeLoad(plugin.manifest.id, source, ENV_JSON);
+    try {
+      normalizeMeta(JSON.parse(raw));
+    } catch {
+      throw new Error('MusicFree 插件重新加载失败，请重新安装');
+    }
+    loadedPluginIds.add(plugin.manifest.id);
+  }
+  return meta;
+}
+
+async function invokeMusicFree(
+  plugin: InstalledPlugin,
+  method: string,
+  args: unknown[],
+): Promise<unknown> {
+  await ensureLoaded(plugin);
+  const raw = await musicFreeInvoke(
+    plugin.manifest.id,
+    method,
+    JSON.stringify(args),
+  );
+  if (!raw) {
+    return null;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function flattenRaw(item: Record<string, unknown>): Record<string, string> {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of Object.entries(item)) {
+    if (
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean'
+    ) {
+      raw[key] = String(value);
+    }
+  }
+  return raw;
+}
+
+export function mapMusicFreeTrack(
+  manifest: PluginManifest,
+  item: unknown,
+): Track | null {
+  if (!isRecord(item)) {
+    return null;
+  }
+  const title = toText(item.title) || toText(item.name);
+  if (!title.trim()) {
+    return null;
+  }
+  const rawId =
+    toText(item.id) || toText(item.songId) || toText(item.musicId) || title;
+  const artist = toText(item.artist) || toText(item.singer) || '未知歌手';
+  const album = toText(item.album) || '';
+  const artwork =
+    toText(item.artwork) || toText(item.cover) || toText(item.pic) || undefined;
+  const directUrl = toText(item.url) || toText(item.playUrl) || '';
+  const duration = parseDurationValue(item.duration);
+  let pluginRaw: string | undefined;
+  try {
+    pluginRaw = JSON.stringify(item);
+  } catch {
+    pluginRaw = undefined;
+  }
+  return {
+    id: `plugin:${manifest.id}:${rawId}`,
+    source: 'plugin',
+    title: title.trim(),
+    artist: artist.trim() || '未知歌手',
+    album: album.trim(),
+    duration,
+    uri: /^https?:\/\//i.test(directUrl) ? directUrl : '',
+    artworkUri: artwork,
+    pluginId: manifest.id,
+    raw: flattenRaw(item),
+    pluginRaw,
+  };
+}
+
+export async function searchMusicFreePlugin(
+  plugin: InstalledPlugin,
+  keyword: string,
+): Promise<Track[]> {
+  const result = await invokeMusicFree(plugin, 'search', [keyword, 1, 'music']);
+  let list: unknown[] = [];
+  if (Array.isArray(result)) {
+    list = result;
+  } else if (isRecord(result)) {
+    if (Array.isArray(result.data)) {
+      list = result.data;
+    } else if (Array.isArray(result.list)) {
+      list = result.list;
+    }
+  }
+  const tracks: Track[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    const track = mapMusicFreeTrack(plugin.manifest, item);
+    if (track && !seen.has(track.id)) {
+      seen.add(track.id);
+      tracks.push(track);
+    }
+  }
+  return tracks;
+}
+
+export function musicFreeItemFromTrack(track: Track): Record<string, unknown> {
+  if (track.pluginRaw) {
+    try {
+      const parsed = JSON.parse(track.pluginRaw) as unknown;
+      if (isRecord(parsed)) {
+        return parsed;
+      }
+    } catch {
+      // 回退到基础字段
+    }
+  }
+  const item: Record<string, unknown> = {
+    ...(track.raw ?? {}),
+  };
+  if (!item.id) {
+    item.id = track.pluginId
+      ? track.id.replace(`plugin:${track.pluginId}:`, '')
+      : track.id;
+  }
+  item.title = track.title;
+  item.artist = track.artist;
+  item.album = track.album;
+  if (track.artworkUri) {
+    item.artwork = track.artworkUri;
+  }
+  if (track.duration) {
+    item.duration = track.duration;
+  }
+  if (track.uri) {
+    item.url = track.uri;
+  }
+  return item;
+}
+
+export async function resolveMusicFreeTrack(
+  plugin: InstalledPlugin,
+  track: Track,
+): Promise<Track> {
+  if (!plugin.musicFreeMeta?.methods.includes('getMediaSource')) {
+    throw new Error('该 MusicFree 插件不支持解析播放地址');
+  }
+  const item = musicFreeItemFromTrack(track);
+  const result = await invokeMusicFree(plugin, 'getMediaSource', [
+    item,
+    'standard',
+  ]);
+  let url = '';
+  let cover = '';
+  if (typeof result === 'string') {
+    url = result;
+  } else if (isRecord(result)) {
+    url = toText(result.url);
+    cover = toText(result.cover) || toText(result.artwork);
+  }
+  if (!/^https?:\/\//i.test(url)) {
+    throw new Error('未解析到可播放地址');
+  }
+  return {
+    ...track,
+    uri: url,
+    artworkUri: cover || track.artworkUri,
+  };
+}
+
+export function extractMusicFreeLyric(result: unknown): string {
+  if (typeof result === 'string') {
+    return result;
+  }
+  if (isRecord(result)) {
+    const keys = ['rawLrc', 'lrc', 'lyric', 'lyrics', 'text'];
+    for (const key of keys) {
+      const value = result[key];
+      if (typeof value === 'string' && value.trim()) {
+        return value;
+      }
+      if (isRecord(value)) {
+        const nested = extractMusicFreeLyric(value);
+        if (nested.trim()) {
+          return nested;
+        }
+      }
+    }
+    if (isRecord(result.data)) {
+      return extractMusicFreeLyric(result.data);
+    }
+  }
+  return '';
+}
+
+export async function fetchMusicFreeLyrics(
+  plugin: InstalledPlugin,
+  track: Track,
+): Promise<string> {
+  if (!plugin.musicFreeMeta?.methods.includes('getLyric')) {
+    return '';
+  }
+  const result = await invokeMusicFree(plugin, 'getLyric', [
+    musicFreeItemFromTrack(track),
+  ]);
+  return extractMusicFreeLyric(result);
+}

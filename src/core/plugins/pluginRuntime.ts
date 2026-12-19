@@ -47,11 +47,27 @@ export interface PluginManifest {
   lyrics?: PluginLyricsSpec;
 }
 
+export type PluginEngine = 'declarative' | 'musicfree';
+
+export interface MusicFreePluginMeta {
+  platform: string;
+  version: string;
+  author?: string;
+  description?: string;
+  srcUrl?: string;
+  primaryKey?: string[];
+  supportedSearchType?: string[];
+  methods: string[];
+}
+
 export interface InstalledPlugin {
   manifest: PluginManifest;
   enabled: boolean;
   installedAt: number;
   source?: string;
+  engine?: PluginEngine;
+  musicFreeSource?: string;
+  musicFreeMeta?: MusicFreePluginMeta;
 }
 
 export interface FetchResponseLike {

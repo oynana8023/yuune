@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.9（2026-12-19）
+> 版本：v0.10（2026-12-19）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -318,6 +318,7 @@ android/       原生播放服务、通知栏、媒体库能力
 | 2026-12-19 | v0.7 | 视觉与可玩性大改（纯 JS/TS，不新增依赖、权限、入口）：新增氛围柔光背景、纯 View 线性图标集、跳动均衡器、可切换黑胶唱片的大封面、播放动作栏；统一玻璃胶囊 Tab / 迷你播放器 / 底部弹层 / 输入框 / 卡片圆角与阴影层次；首页、播放页三布局、歌词舞台与全部子页同步重做视觉，全部动效尊重减弱动效开关 |
 | 2026-12-19 | v0.8 | 融合 Folia 风格歌词舞台与 UI 特效：新增舞台光束 + 漂浮粒子、封面氛围底图缓慢缩放、歌词当前行光晕 + 上浮淡入 + 主色短线动画、舞台底部声波 + 进度 + 播放控制条；播放键播放中双扩散声波环、封面光晕呼吸、播放页整体叠加柔光束；设计稿同步补充歌词舞台特效屏 |
 | 2026-12-19 | v0.9 | 音源适配改进：新增本地插件文件导入（系统文件选择器，无需新增存储权限），网络链接安装支持直接清单地址，并可输入 GitHub / Gitee 仓库、tree 目录、blob 文件链接自动查找并校验插件清单；插件卡片展示安装来源，安装弹窗补充输入提示，新增插件源解析单元测试 |
+| 2026-12-19 | v0.10 | 音源适配 MusicFree 兼容 + 图标补齐：新增 Android 隔离 WebView JS 插件沙箱与同步 HTTP 代理，内置 axios / cheerio / crypto-js / qs / he / dayjs 等兼容层，可直接导入 MusicFree `.js` 音源（本地 / 直链 / GitHub / Gitee blob 与单音源仓库自动发现），接入搜索、播放解析与歌词；替换默认启动图标为予音品牌自适应图标（含全密度方形 / 圆形 PNG），补齐 `play`、`file`、`link`、`repo`、`folder`、`trash`、`info`、`lock` 图标并用于插件入口与曲目菜单 |
 
 ---
 
@@ -341,13 +342,14 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - 取色：`getDominantColor` 纯本地解码封面缩略图并分桶取主色（失败时由 JS 按曲目标识生成稳定种子色）
 - 存储：`storageGet` / `storageSet` / `storageRemove` 使用 SharedPreferences（`yuune_store`）
 - 歌词：`setLyricLine` 通过独立的低优先级静音通知展示当前歌词行（不修改播放器元数据、不打断播放）
-- 插件文件：`pickPluginFile` 通过系统 SAF 文件选择器（`ACTION_OPEN_DOCUMENT`）读取本地插件文本，返回文件名与内容（上限 512 KB），取消返回 `null`，无需新增存储权限
+- 插件文件：`pickPluginFile` 通过系统 SAF 文件选择器（`ACTION_OPEN_DOCUMENT`）读取本地插件文本，返回文件名与内容（上限 1 MB），取消返回 `null`，无需新增存储权限
+- MusicFree 沙箱：`musicFreeLoad` / `musicFreeInvoke` 驱动 `MusicFreeSandbox`（不可见隔离 WebView，仅挂载 `YuuneHost.request` 同步 HTTP 代理与结果回调），`assets/musicfree/runtime.js` 提供 CommonJS 装载、axios / cheerio / crypto-js / dayjs / qs / he / big-integer / webdav(占位) 兼容层与 MusicFree 方法调用
 
 ### 12.3 关键设计决策
 
 | 事项 | 决策 |
 |---|---|
-| 插件沙箱 | 采用声明式 JSON 清单（HTTP 请求模板 + JSON 路径映射），宿主不执行任意脚本；能力 `search` / `resolve` / `lyrics`，能力缺失或未启用时入口自动隐藏；清单可通过本地文件、网络直链、GitHub / Gitee 仓库链接导入 |
+| 插件沙箱 | 声明式 JSON 清单（HTTP 请求模板 + JSON 路径映射）仍在宿主内安全解析执行；MusicFree JS 插件改为在隔离 WebView 沙箱中运行，仅开放网络请求桥接（无文件 / 设备权限），能力 `search` / `resolve` / `lyrics` 缺失或未启用时入口自动隐藏；清单与脚本可通过本地文件、网络直链、GitHub / Gitee 仓库链接导入 |
 | 播放核心与 UI 解耦 | `PlayerProvider` 统一封装解析阶梯（本地文件 → 插件直接地址 → 插件 resolve → 无源）与原生通道，UI 不直接调用桥接 |
 | 竖横双态 | `PlayerPortrait` 与 `PlayerLandscape` 为两个独立布局文件，互不共用布局逻辑，仅共享数据 props |
 | 睡眠定时 | JS 计时 + 原生 `setVolume` 末 30 秒渐弱后暂停，不新增常驻服务 |
@@ -357,13 +359,14 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 ### 12.4 目录落点
 
 - `src/design/`：`tokens.ts`、`color.ts`（色值 / 取色 / 明暗可读性）、`theme.tsx`、`components/`（Cover、TrackRow、BottomSheet、PageHeader、TransportIcon 等）
-- `src/core/`：`player/`（`PlayerProvider`、`queue`）、`library/`（`LibraryProvider`、`grouping`）、`plugins/`（`pluginRuntime`、`pluginSource`、`PluginProvider`、`examplePlugin`）、`search/searchAll`、`lyrics`、`stats/recap`、`settings/SettingsProvider`、`storage`
+- `src/core/`：`player/`（`PlayerProvider`、`queue`）、`library/`（`LibraryProvider`、`grouping`）、`plugins/`（`pluginRuntime`、`pluginSource`、`musicFreeRuntime`、`PluginProvider`、`examplePlugin`）、`search/searchAll`、`lyrics`、`stats/recap`、`settings/SettingsProvider`、`storage`
 - `src/features/`：`navigation/`、`music/`、`search/`、`me/`、`library/`、`playlist/`、`track/`、`player/`、`settings/`、`plugins/`、`recap/`
-- `android/.../yuune/app/`：`YuuneNativeModule.kt`、`YuunePackage.kt`、`media/ColorExtractor.kt`、`playback/PlaybackService.kt`、`playback/PlaybackBus.kt`
+- `android/.../yuune/app/`：`YuuneNativeModule.kt`、`YuunePackage.kt`、`MusicFreeSandbox.kt`、`media/ColorExtractor.kt`、`playback/PlaybackService.kt`、`playback/PlaybackBus.kt`
+- `android/app/src/main/assets/musicfree/`：`runtime.js`（MusicFree 兼容运行时）、`crypto-js.min.js`（MIT 协议，沙箱内置）
 
 ### 12.5 质量门禁
 
-- 单测：`__tests__/` 覆盖 LRC 解析、颜色工具、队列规则、听歌回顾聚合、插件运行时（校验 / 搜索 / 解析 / 歌词）、插件来源解析（本地 / 直链 / GitHub / Gitee 仓库与 blob 链接）、统一搜索与换源候选、App 外壳渲染
+- 单测：`__tests__/` 覆盖 LRC 解析、颜色工具、队列规则、听歌回顾聚合、插件运行时（校验 / 搜索 / 解析 / 歌词）、插件来源解析（本地 / 直链 / GitHub / Gitee 仓库与 blob 链接 / MusicFree JS 发现）、MusicFree 兼容映射（清单构建 / 曲目映射 / 歌词提取）、统一搜索与换源候选、App 外壳渲染
 - 本地网络不可用，类型检查 / Lint / 单测与 APK 打包统一由 GitHub Actions 验证；全部开发完成后才手动触发 `Android Build` 出包真机实测
 
 ### 12.6 M5 打磨记录（v0.5）
@@ -416,7 +419,7 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 
 ### 12.10 音源插件导入适配改进（v0.9）
 
-- 本地插件导入：`YuuneNativeModule.pickPluginFile` 用系统文件选择器读取 JSON / 文本文件（`ACTION_OPEN_DOCUMENT`，最多 512 KB，取消返回 `null`），`PluginProvider.installFromFile` 解析校验后安装；无需任何存储权限
+- 本地插件导入：`YuuneNativeModule.pickPluginFile` 用系统文件选择器读取 JSON / 文本 / JS 文件（`ACTION_OPEN_DOCUMENT`，最多 1 MB，取消返回 `null`），`PluginProvider.installFromFile` 解析校验后安装；无需任何存储权限
 - 网络链接：`installFromUrl` 改为 `pluginSource.fetchPluginSource`，保留清单直链安装；自动补全缺失的 `https://`，统一网络失败与状态码错误提示
 - GitHub / Gitee 仓库自动获取：
   - 支持仓库主页、`tree/{分支}/{目录}`、`blob/{分支}/{文件}`、`raw` 链接
@@ -424,4 +427,21 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
   - 仓库链接自动解析失败时给出明确提示（未找到清单 / 找到 JSON 但清单无效）
 - `PluginsScreen`：新增「导入本地文件」「网络链接」「GitHub / Gitee 仓库」入口组成导入操作区，保留粘贴 JSON 与示例模板；安装弹窗支持提示文案，插件卡片展示安装来源（如 `本地文件 · plugin.json`、`GitHub · owner/repo`）
 - 单测：新增 `__tests__/pluginSource.test.ts` 覆盖直链、GitHub / Gitee 仓库发现、blob 转换、子目录有效清单筛选与错误提示
-- 保持约束：仍不内置任何音源、不执行插件脚本、不新增依赖 / 权限 / 入口；插件格式与运行时能力不变
+- 保持约束：仍不内置任何音源、不新增权限 / 一级入口；声明式 JSON 格式与运行时能力不变
+
+### 12.11 MusicFree 音源兼容与图标补齐（v0.10）
+
+- MusicFree 兼容沙箱（Android）：
+  - `MusicFreeSandbox.kt` 在不可见 1×1 WebView 中加载本地打包的运行时，通过 `YuuneHost.request` 同步 HTTP 代理完成插件网络请求（支持重定向、gzip、字符集、4 MB 上限、15s 超时），结果通过 `onResult` 回调到 RN Promise；WebView 禁用文件访问、内容访问、新窗口与外部导航
+  - `assets/musicfree/runtime.js`：CommonJS 包装执行插件脚本，按 `module.exports.default ?? module.exports` 取定义；提供 axios 兼容层（get/post/put/delete/patch/request/create/interceptors/params/headers/timeout）、基于 DOMParser 的 cheerio 兼容层、crypto-js（随包内置 4.2.0，MIT）、dayjs / qs / he / big-integer 轻量兼容与 webdav 占位；同时覆盖 `fetch` 为原生代理实现，绕开 WebView CORS
+  - 支持 MusicFree 常见方法：`search`、`getMediaSource`、`getLyric`（其余方法记录在 meta 中，后续可扩展）
+- JS / TS 接入：
+  - `pluginSource.ts`：仓库 / 目录自动发现除 JSON 清单外，支持单音源 `.js` 自动下载（跳过 webpack 等配置脚本）；多音源仓库提示用户打开具体 `.js` 文件复制 blob / raw 链接；`blob` 链接已天然转换为 raw 直链
+  - `musicFreeRuntime.ts`：检测 MusicFree 脚本、通过沙箱加载并生成稳定的 `mf-*` 插件 id 与合成 manifest（按方法映射 search / resolve / lyrics 能力）；`search` 结果映射为 `Track` 并把原始曲目 JSON 存入 `Track.pluginRaw`，换源 / 播放解析时把原始对象传回 `getMediaSource`，歌词提取兼容字符串与 `{ rawLrc | lyric | data }`
+  - `PluginProvider`：`installFromText` 自动区分声明式 JSON 与 MusicFree JS；搜索、`resolveTrack`、歌词获取按 `engine === 'musicfree'` 分流；本地文件上限提升到 1 MB
+  - `PluginsScreen`：按钮改「导入本地插件 / 网络链接 / GitHub / Gitee 仓库 / 粘贴 JSON / JS 清单 / 示例模板」并配图标，插件卡片显示 `MusicFree · v版本` 与「MusicFree 沙箱 · 来源」
+- 图标补齐：
+  - 启动图标：替换默认图标为「奶油唱片 + 主色音符 + 星芒」品牌图标；生成 mdpi–xxxhdpi 方形 / 圆形 PNG，新增 `mipmap-anydpi-v26` 自适应图标（背景渐变 Vector + 前景 Vector）
+  - UI 图标：`Icon` 增至 32 个，新增 `play` / `file` / `link` / `repo` / `folder` / `trash` / `info` / `lock`；`PrimaryButton` 支持可选图标；曲目操作菜单（下一首播放 / 收藏 / 添加到歌单 / 同歌换源 / 查看歌手专辑 / 移除）与插件导入按钮全部配图标
+- 测试：`pluginSource.test.ts` 增加 MusicFree blob / 单音源仓库 / 多音源提示用例；新增 `musicFreeRuntime.test.ts` 覆盖脚本识别、manifest、曲目映射、原始数据回传与歌词提取；Node 本地校验了运行时对真实社区 `5sing.js` 插件（webpack/Parcel 产物，依赖 axios / cheerio / crypto-js）的装载
+- 安全边界与限制：MusicFree 插件属于第三方 JS，仅在隔离 WebView 中运行，桥接只提供 HTTP 请求与结果回传，不暴露文件系统、设备信息或执行任意原生方法；`usesCleartextTraffic` 开启以兼容部分 HTTP 音源接口；WebDAV / Navidrome 等依赖 webdav 库的高级音源暂仅提供占位，不支持时会返回明确错误

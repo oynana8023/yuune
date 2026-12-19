@@ -11,6 +11,8 @@ export interface Track {
   artworkUri?: string;
   pluginId?: string;
   raw?: Record<string, string>;
+  /** MusicFree 兼容插件返回的原始曲目 JSON，用于后续解析与歌词请求 */
+  pluginRaw?: string;
   dateAdded?: number;
   trackNumber?: number;
 }

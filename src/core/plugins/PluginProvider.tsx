@@ -16,6 +16,13 @@ import {
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import type { Track } from '../types';
 import { pickPluginFile } from '../../native/bridge';
+import {
+  fetchMusicFreeLyrics,
+  loadMusicFreePlugin,
+  looksLikeMusicFreeSource,
+  resolveMusicFreeTrack,
+  searchMusicFreePlugin,
+} from './musicFreeRuntime';
 import { fetchPluginSource } from './pluginSource';
 import {
   fetchLyricsWithPlugin,
@@ -24,11 +31,28 @@ import {
   resolveWithPlugin,
   searchWithPlugin,
   type InstalledPlugin,
+  type MusicFreePluginMeta,
   type PluginCapability,
+  type PluginEngine,
+  type PluginManifest,
 } from './pluginRuntime';
 
 interface PluginsData {
   installed: InstalledPlugin[];
+}
+
+function looksLikeDeclarativeManifest(text: string): boolean {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return (
+      Boolean(parsed) &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      Array.isArray((parsed as { capabilities?: unknown }).capabilities)
+    );
+  } catch {
+    return false;
+  }
 }
 
 interface PluginContextValue {
@@ -93,7 +117,27 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
 
   const installFromText = useCallback(
     async (text: string, source?: string): Promise<InstalledPlugin> => {
-      const manifest = parsePluginManifestText(text);
+      const trimmed = text.trim();
+      if (!trimmed) {
+        throw new Error('插件内容为空');
+      }
+      let manifest: PluginManifest;
+      let engine: PluginEngine = 'declarative';
+      let musicFreeSource: string | undefined;
+      let musicFreeMeta: MusicFreePluginMeta | undefined;
+
+      if (looksLikeDeclarativeManifest(trimmed)) {
+        manifest = parsePluginManifestText(trimmed);
+      } else if (looksLikeMusicFreeSource(trimmed)) {
+        const loaded = await loadMusicFreePlugin(trimmed);
+        manifest = loaded.manifest;
+        engine = 'musicfree';
+        musicFreeSource = trimmed;
+        musicFreeMeta = loaded.meta;
+      } else {
+        manifest = parsePluginManifestText(trimmed);
+      }
+
       const current = pluginsRef.current;
       const existing = current.find(item => item.manifest.id === manifest.id);
       let installed: InstalledPlugin;
@@ -103,6 +147,9 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
           ...existing,
           manifest,
           source: source ?? existing.source,
+          engine,
+          musicFreeSource,
+          musicFreeMeta,
         };
         next = current.map(item =>
           item.manifest.id === manifest.id ? installed : item,
@@ -113,6 +160,9 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
           enabled: true,
           installedAt: Date.now(),
           source,
+          engine,
+          musicFreeSource,
+          musicFreeMeta,
         };
         next = [...current, installed];
       }
@@ -140,8 +190,8 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       if (!file.content.trim()) {
         throw new Error('所选文件内容为空');
       }
-      if (file.content.length > 512 * 1024) {
-        throw new Error('插件文件过大（最多 512 KB）');
+      if (file.content.length > 1024 * 1024) {
+        throw new Error('插件文件过大（最多 1 MB）');
       }
       return installFromText(
         file.content,
@@ -175,7 +225,10 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         .map(item => ({
           pluginId: item.manifest.id,
           pluginName: item.manifest.name,
-          search: (query: string) => searchWithPlugin(item.manifest, query),
+          search: (query: string) =>
+            item.engine === 'musicfree'
+              ? searchMusicFreePlugin(item, query)
+              : searchWithPlugin(item.manifest, query),
         }));
       const result = await searchEverything(keyword, null, providers);
       return result.pluginGroups;
@@ -199,6 +252,13 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     if (!installed.enabled) {
       throw new Error('音源插件已停用');
     }
+    if (installed.engine === 'musicfree') {
+      const resolved = await resolveMusicFreeTrack(installed, track);
+      if (!resolved.uri) {
+        throw new Error('未解析到可播放地址');
+      }
+      return resolved;
+    }
     const resolved = await resolveWithPlugin(installed.manifest, track);
     if (!resolved.uri) {
       throw new Error('未解析到可播放地址');
@@ -221,7 +281,10 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       });
     for (const plugin of candidates) {
       try {
-        const lrc = await fetchLyricsWithPlugin(plugin.manifest, track);
+        const lrc =
+          plugin.engine === 'musicfree'
+            ? await fetchMusicFreeLyrics(plugin, track)
+            : await fetchLyricsWithPlugin(plugin.manifest, track);
         if (lrc.trim()) {
           cache.set(track.id, lrc);
           return lrc;

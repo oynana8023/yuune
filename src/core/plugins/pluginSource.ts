@@ -57,7 +57,29 @@ const IGNORED_JSON_NAMES = new Set([
   'manifest.webmanifest',
 ]);
 
+const PREFERRED_JS_NAMES = ['plugin.js', 'index.js', 'main.js', 'source.js'];
+
+const IGNORED_JS_NAMES = new Set([
+  'webpack.config.js',
+  'babel.config.js',
+  'metro.config.js',
+  'jest.config.js',
+  'eslint.config.js',
+  'rollup.config.js',
+  'vite.config.js',
+  'postcss.config.js',
+  'tailwind.config.js',
+  'next.config.js',
+  'nuxt.config.js',
+  'vue.config.js',
+  'prettier.config.js',
+  'commitlint.config.js',
+  'gulpfile.js',
+  'gruntfile.js',
+]);
+
 const MAX_REPO_FETCH_ATTEMPTS = 16;
+const MAX_JS_FETCH_ATTEMPTS = 8;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -340,6 +362,48 @@ function pickJsonCandidates(paths: string[], dir: string): string[] {
   return filtered.slice(0, 12);
 }
 
+function rankJsPath(path: string, dir: string): number {
+  const prefix = dir ? `${dir}/` : '';
+  const relative =
+    prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path;
+  const segments = relative.split('/');
+  const depth = Math.max(0, segments.length - 1);
+  const name = (segments[segments.length - 1] ?? '').toLowerCase();
+  const preferredIndex = PREFERRED_JS_NAMES.indexOf(name);
+  const nameRank = preferredIndex >= 0 ? preferredIndex : 50;
+  return depth * 10 + nameRank;
+}
+
+function pickJsCandidates(paths: string[], dir: string): string[] {
+  const prefix = dir ? `${dir.replace(/\/+$/, '')}/` : '';
+  const filtered = paths.filter(path => {
+    if (prefix && !path.startsWith(prefix)) {
+      return false;
+    }
+    const lower = path.toLowerCase();
+    if (!lower.endsWith('.js')) {
+      return false;
+    }
+    if (
+      lower.includes('node_modules/') ||
+      lower.startsWith('.') ||
+      lower.includes('/.')
+    ) {
+      return false;
+    }
+    if (/(^|\/)(__tests__|tests?|scripts?|examples?|docs?)\//.test(lower)) {
+      return false;
+    }
+    const name = lower.split('/').pop() ?? '';
+    return !IGNORED_JS_NAMES.has(name);
+  });
+  filtered.sort((a, b) => {
+    const diff = rankJsPath(a, dir) - rankJsPath(b, dir);
+    return diff !== 0 ? diff : a.localeCompare(b);
+  });
+  return filtered.slice(0, 12);
+}
+
 function rawManifestUrl(
   host: RepoHost,
   owner: string,
@@ -398,59 +462,126 @@ async function fetchFromRepo(
     }
   }
 
-  let fileCandidates: string[];
+  let jsonCandidates: string[];
   if (dir && dir.toLowerCase().endsWith('.json')) {
-    fileCandidates = [dir];
+    jsonCandidates = [dir];
+  } else if (repoPaths.length > 0) {
+    jsonCandidates = pickJsonCandidates(repoPaths, dir);
   } else {
-    const picked = pickJsonCandidates(repoPaths, dir);
-    if (picked.length > 0) {
-      fileCandidates = picked;
-    } else {
-      fileCandidates = PREFERRED_MANIFEST_NAMES.map(name =>
-        dir ? `${dir}/${name}` : name,
-      );
+    jsonCandidates = PREFERRED_MANIFEST_NAMES.map(name =>
+      dir ? `${dir}/${name}` : name,
+    );
+  }
+
+  const fetchCandidates = async (
+    candidates: string[],
+    validateManifest: boolean,
+    maxAttempts: number,
+  ): Promise<{
+    text: string | null;
+    foundContent: boolean;
+    lastParseError: Error | null;
+  }> => {
+    let attempts = 0;
+    let foundContent = false;
+    let lastParseError: Error | null = null;
+    const seen = new Set<string>();
+    for (const filePath of candidates) {
+      for (const ref of refs) {
+        if (attempts >= maxAttempts) {
+          return { text: null, foundContent, lastParseError };
+        }
+        const url = rawManifestUrl(host, owner, repo, ref, filePath);
+        if (seen.has(url)) {
+          continue;
+        }
+        seen.add(url);
+        attempts += 1;
+        const response = await requestText(url, fetchImpl);
+        if (!response.ok || !response.text.trim()) {
+          continue;
+        }
+        if (!validateManifest) {
+          return {
+            text: response.text,
+            foundContent: true,
+            lastParseError: null,
+          };
+        }
+        foundContent = true;
+        try {
+          parsePluginManifestText(response.text);
+          return {
+            text: response.text,
+            foundContent: true,
+            lastParseError: null,
+          };
+        } catch (error) {
+          lastParseError =
+            error instanceof Error ? error : new Error('插件内容格式不正确');
+        }
+      }
+    }
+    return { text: null, foundContent, lastParseError };
+  };
+
+  const jsonResult = await fetchCandidates(
+    jsonCandidates,
+    true,
+    MAX_REPO_FETCH_ATTEMPTS,
+  );
+  if (jsonResult.text !== null) {
+    return { text: jsonResult.text, source: parsed.source };
+  }
+
+  let jsCandidates: string[] = [];
+  if (dir && dir.toLowerCase().endsWith('.js')) {
+    jsCandidates = [dir];
+  } else {
+    const picked = pickJsCandidates(repoPaths, dir);
+    if (picked.length === 1) {
+      jsCandidates = [picked[0]];
+    } else if (picked.length > 1) {
+      const baseDir = dir.replace(/\/+$/, '');
+      const preferred = PREFERRED_JS_NAMES.map(name =>
+        baseDir ? `${baseDir}/${name}` : name,
+      ).find(target => picked.includes(target));
+      if (preferred) {
+        jsCandidates = [preferred];
+      } else {
+        throw new Error(
+          `该仓库或目录包含多个音源脚本（共 ${picked.length} 个），请打开具体的 .js 音源文件后复制 blob 或 raw 链接安装`,
+        );
+      }
+    } else if (repoPaths.length === 0) {
+      jsCandidates = dir
+        ? [`${dir}/plugin.js`, `${dir}/index.js`]
+        : ['plugin.js', 'index.js'];
     }
   }
 
-  const seen = new Set<string>();
-  let attempts = 0;
-  let lastParseError: Error | null = null;
-  let foundContent = false;
-  for (const ref of refs) {
-    for (const filePath of fileCandidates) {
-      if (attempts >= MAX_REPO_FETCH_ATTEMPTS) {
-        break;
-      }
-      const url = rawManifestUrl(host, owner, repo, ref, filePath);
-      if (seen.has(url)) {
-        continue;
-      }
-      seen.add(url);
-      attempts += 1;
-      const response = await requestText(url, fetchImpl);
-      if (!response.ok) {
-        continue;
-      }
-      foundContent = true;
-      try {
-        parsePluginManifestText(response.text);
-        return { text: response.text, source: parsed.source };
-      } catch (error) {
-        lastParseError =
-          error instanceof Error ? error : new Error('插件内容格式不正确');
-      }
+  if (jsCandidates.length > 0) {
+    const jsResult = await fetchCandidates(
+      jsCandidates,
+      false,
+      MAX_JS_FETCH_ATTEMPTS,
+    );
+    if (jsResult.text !== null) {
+      return { text: jsResult.text, source: parsed.source };
     }
   }
 
-  if (foundContent) {
+  if (jsonResult.foundContent) {
     throw new Error(
       `仓库中找到了 JSON，但不是有效的予音插件清单${
-        lastParseError ? `：${lastParseError.message}` : ''
+        jsonResult.lastParseError
+          ? `：${jsonResult.lastParseError.message}`
+          : ''
       }`,
     );
   }
   throw new Error(
-    '未在仓库中找到予音插件清单，请确认仓库或目录内包含 plugin.json 等清单文件',
+    '未在仓库中找到予音插件清单或 MusicFree 音源脚本，请确认仓库或目录内包含 plugin.json / .js 音源文件',
   );
 }
 

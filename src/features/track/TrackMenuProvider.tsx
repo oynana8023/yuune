@@ -19,6 +19,7 @@ import { usePlugins } from '../../core/plugins/PluginProvider';
 import type { Track } from '../../core/types';
 import { BottomSheet } from '../../design/components/BottomSheet';
 import { Cover } from '../../design/components/Cover';
+import { Icon, type IconName } from '../../design/components/Icon';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -43,11 +44,7 @@ interface TrackMenuContextValue {
 
 const TrackMenuContext = createContext<TrackMenuContextValue | null>(null);
 
-export function TrackMenuProvider({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
   const { colors } = useTheme();
   const navigation = useNavigation();
   const {
@@ -58,13 +55,8 @@ export function TrackMenuProvider({
     removeFromPlaylist,
     createPlaylist,
   } = useLibrary();
-  const {
-    currentTrack,
-    playNext,
-    playTrack,
-    replaceCurrentTrack,
-    showNotice,
-  } = usePlayer();
+  const { currentTrack, playNext, playTrack, replaceCurrentTrack, showNotice } =
+    usePlayer();
   const { findSourceCandidates, resolveTrack } = usePlugins();
 
   const [target, setTarget] = useState<MenuTarget | null>(null);
@@ -84,23 +76,20 @@ export function TrackMenuProvider({
     setBusyId(null);
   }, []);
 
-  const openTrackMenu = useCallback(
-    (track: Track, options?: MenuOptions) => {
-      setTarget({
-        track,
-        playlistId: options?.playlistId,
-        onRemoved: options?.onRemoved,
-      });
-      setSubmenu('main');
-      setCandidates(null);
-      setSourceError(null);
-      setSourceLoading(false);
-      setBusyId(null);
-      setNewPlaylistName('');
-      setVisible(true);
-    },
-    [],
-  );
+  const openTrackMenu = useCallback((track: Track, options?: MenuOptions) => {
+    setTarget({
+      track,
+      playlistId: options?.playlistId,
+      onRemoved: options?.onRemoved,
+    });
+    setSubmenu('main');
+    setCandidates(null);
+    setSourceError(null);
+    setSourceLoading(false);
+    setBusyId(null);
+    setNewPlaylistName('');
+    setVisible(true);
+  }, []);
 
   const loadCandidates = useCallback(
     async (track: Track) => {
@@ -134,7 +123,14 @@ export function TrackMenuProvider({
       showNotice(`已添加到「${name}」`);
     }
     close();
-  }, [target, newPlaylistName, createPlaylist, addToPlaylist, showNotice, close]);
+  }, [
+    target,
+    newPlaylistName,
+    createPlaylist,
+    addToPlaylist,
+    showNotice,
+    close,
+  ]);
 
   const handleChooseCandidate = useCallback(
     async (track: Track, candidate: Track) => {
@@ -155,7 +151,14 @@ export function TrackMenuProvider({
         setBusyId(null);
       }
     },
-    [resolveTrack, currentTrack, replaceCurrentTrack, playTrack, showNotice, close],
+    [
+      resolveTrack,
+      currentTrack,
+      replaceCurrentTrack,
+      playTrack,
+      showNotice,
+      close,
+    ],
   );
 
   const value = useMemo<TrackMenuContextValue>(
@@ -180,37 +183,43 @@ export function TrackMenuProvider({
   const renderRow = (
     label: string,
     onPress: () => void,
-    options?: { hint?: string; danger?: boolean; first?: boolean },
-  ) => (
-    <Pressable
-      key={label}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        {
-          borderTopWidth: options?.first ? 0 : StyleSheet.hairlineWidth,
-          borderTopColor: colors.border,
-          opacity: pressed ? 0.6 : 1,
-        },
-      ]}
-    >
-      <Text
-        style={[
-          styles.rowLabel,
-          { color: options?.danger ? colors.danger : colors.text },
+    options?: {
+      hint?: string;
+      danger?: boolean;
+      first?: boolean;
+      icon?: IconName;
+    },
+  ) => {
+    const tint = options?.danger ? colors.danger : colors.text;
+    return (
+      <Pressable
+        key={label}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.row,
+          {
+            borderTopWidth: options?.first ? 0 : StyleSheet.hairlineWidth,
+            borderTopColor: colors.border,
+            opacity: pressed ? 0.6 : 1,
+          },
         ]}
       >
-        {label}
-      </Text>
-      {options?.hint ? (
-        <Text style={[styles.rowHint, { color: colors.textMuted }]}>
-          {options.hint}
-        </Text>
-      ) : null}
-    </Pressable>
-  );
+        <View style={styles.rowMain}>
+          {options?.icon ? (
+            <Icon name={options.icon} size={18} color={tint} />
+          ) : null}
+          <Text style={[styles.rowLabel, { color: tint }]}>{label}</Text>
+        </View>
+        {options?.hint ? (
+          <Text style={[styles.rowHint, { color: colors.textMuted }]}>
+            {options.hint}
+          </Text>
+        ) : null}
+      </Pressable>
+    );
+  };
 
   return (
     <TrackMenuContext.Provider value={value}>
@@ -224,40 +233,60 @@ export function TrackMenuProvider({
                 close();
                 void playNext(targetTrack);
               },
-              { first: true },
+              { first: true, icon: 'play' },
             )}
-            {renderRow(isFavorite ? '取消收藏' : '收藏', () => {
-              close();
-              toggleFavorite(targetTrack);
-              showNotice(isFavorite ? '已取消收藏' : '已收藏');
-            })}
-            {renderRow('添加到歌单', () => {
-              setNewPlaylistName('');
-              setSubmenu('playlist');
-            })}
-            {renderRow('同歌换源', () => {
-              setSubmenu('source');
-              void loadCandidates(targetTrack);
-            })}
+            {renderRow(
+              isFavorite ? '取消收藏' : '收藏',
+              () => {
+                close();
+                toggleFavorite(targetTrack);
+                showNotice(isFavorite ? '已取消收藏' : '已收藏');
+              },
+              { icon: 'heart' },
+            )}
+            {renderRow(
+              '添加到歌单',
+              () => {
+                setNewPlaylistName('');
+                setSubmenu('playlist');
+              },
+              { icon: 'plus' },
+            )}
+            {renderRow(
+              '同歌换源',
+              () => {
+                setSubmenu('source');
+                void loadCandidates(targetTrack);
+              },
+              { icon: 'swap' },
+            )}
             {targetTrack.source === 'local'
-              ? renderRow('查看歌手', () => {
-                  close();
-                  navigation.push({
-                    name: 'collection',
-                    kind: 'artist',
-                    value: targetTrack.artist,
-                  });
-                })
+              ? renderRow(
+                  '查看歌手',
+                  () => {
+                    close();
+                    navigation.push({
+                      name: 'collection',
+                      kind: 'artist',
+                      value: targetTrack.artist,
+                    });
+                  },
+                  { icon: 'user' },
+                )
               : null}
             {targetTrack.source === 'local'
-              ? renderRow('查看专辑', () => {
-                  close();
-                  navigation.push({
-                    name: 'collection',
-                    kind: 'album',
-                    value: `${targetTrack.album}__${targetTrack.artist}`,
-                  });
-                })
+              ? renderRow(
+                  '查看专辑',
+                  () => {
+                    close();
+                    navigation.push({
+                      name: 'collection',
+                      kind: 'album',
+                      value: `${targetTrack.album}__${targetTrack.artist}`,
+                    });
+                  },
+                  { icon: 'disc' },
+                )
               : null}
             {activePlaylistId
               ? renderRow(
@@ -267,7 +296,7 @@ export function TrackMenuProvider({
                     removeFromPlaylist(activePlaylistId, targetTrack.id);
                     activeOnRemoved?.();
                   },
-                  { danger: true },
+                  { danger: true, icon: 'trash' },
                 )
               : null}
           </View>
@@ -358,7 +387,10 @@ export function TrackMenuProvider({
                 />
               </View>
             ) : null}
-            {!sourceLoading && !sourceError && candidates && candidates.length === 0 ? (
+            {!sourceLoading &&
+            !sourceError &&
+            candidates &&
+            candidates.length === 0 ? (
               <Text style={[styles.blank, { color: colors.textMuted }]}>
                 没有找到可替换的音源，请确认已安装并启用支持搜索的插件
               </Text>
@@ -433,6 +465,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: space[16],
     minHeight: 50,
+  },
+  rowMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[10],
   },
   rowLabel: {
     fontSize: 15,

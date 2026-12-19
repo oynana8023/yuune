@@ -35,7 +35,7 @@ class YuuneNativeModule(
     companion object {
         private const val NAME = "YuuneNative"
         private const val REQUEST_PICK_PLUGIN = 4711
-        private const val MAX_PLUGIN_FILE_BYTES = 512 * 1024
+        private const val MAX_PLUGIN_FILE_BYTES = 1024 * 1024
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -43,6 +43,7 @@ class YuuneNativeModule(
 
     private val prefs = reactContext.getSharedPreferences("yuune_store", Context.MODE_PRIVATE)
 
+    private var musicFreeSandbox: MusicFreeSandbox? = null
     private var pendingFilePromise: Promise? = null
 
     private val activityEventListener = object : ActivityEventListener {
@@ -102,6 +103,8 @@ class YuuneNativeModule(
         pendingFilePromise?.resolve(null)
         pendingFilePromise = null
         reactContext.removeActivityEventListener(activityEventListener)
+        musicFreeSandbox?.destroy()
+        musicFreeSandbox = null
         super.invalidate()
     }
 
@@ -353,7 +356,7 @@ class YuuneNativeModule(
                 }
                 total += read
                 if (total > maxBytes) {
-                    throw IllegalArgumentException("插件文件过大（最多 512 KB）")
+                    throw IllegalArgumentException("插件文件过大（最多 1 MB）")
                 }
                 output.write(chunk, 0, read)
             }
@@ -382,6 +385,42 @@ class YuuneNativeModule(
                 pendingFilePromise = null
                 promise.reject("E_PICK_PLUGIN", e.message ?: "无法打开文件选择器", e)
             }
+        }
+    }
+
+    // ---------- MusicFree JS 插件沙箱 ----------
+
+    private fun sandbox(): MusicFreeSandbox {
+        return musicFreeSandbox ?: MusicFreeSandbox(reactContext).also {
+            musicFreeSandbox = it
+        }
+    }
+
+    @ReactMethod
+    fun musicFreeLoad(
+        pluginId: String,
+        source: String,
+        envJson: String,
+        promise: Promise,
+    ) {
+        try {
+            sandbox().load(pluginId, source, envJson, promise)
+        } catch (e: Exception) {
+            promise.reject("E_MF_SANDBOX", e.message ?: "无法启动 MusicFree 插件沙箱", e)
+        }
+    }
+
+    @ReactMethod
+    fun musicFreeInvoke(
+        pluginId: String,
+        method: String,
+        argsJson: String,
+        promise: Promise,
+    ) {
+        try {
+            sandbox().invoke(pluginId, method, argsJson, promise)
+        } catch (e: Exception) {
+            promise.reject("E_MF_SANDBOX", e.message ?: "MusicFree 插件调用失败", e)
         }
     }
 

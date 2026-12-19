@@ -25,7 +25,15 @@ export type IconName =
   | 'chart'
   | 'disc'
   | 'clock'
-  | 'swap';
+  | 'swap'
+  | 'play'
+  | 'file'
+  | 'link'
+  | 'repo'
+  | 'folder'
+  | 'trash'
+  | 'info'
+  | 'lock';
 
 interface IconProps {
   name: IconName;
@@ -801,61 +809,393 @@ export function Icon({ name, size = 22, color }: IconProps) {
     );
   }
 
-  // swap：同歌换源
-  return (
-    <View style={{ width: s, height: s }}>
-      <View
-        style={{
-          position: 'absolute',
-          left: s * 0.14,
-          top: s * 0.3,
-          width: s * 0.58,
-          height: stroke,
-          borderRadius: cap,
-          backgroundColor: color,
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          left: s * 0.7,
-          top: s * 0.24,
-          width: 0,
-          height: 0,
-          borderLeftWidth: s * 0.15,
-          borderTopWidth: s * 0.1,
-          borderBottomWidth: s * 0.1,
-          borderLeftColor: color,
-          borderTopColor: 'transparent',
-          borderBottomColor: 'transparent',
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          left: s * 0.28,
-          top: s * 0.7,
-          width: s * 0.58,
-          height: stroke,
-          borderRadius: cap,
-          backgroundColor: color,
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          left: s * 0.13,
-          top: s * 0.64,
-          width: 0,
-          height: 0,
-          borderRightWidth: s * 0.15,
-          borderTopWidth: s * 0.1,
-          borderBottomWidth: s * 0.1,
-          borderRightColor: color,
-          borderTopColor: 'transparent',
-          borderBottomColor: 'transparent',
-        }}
-      />
-    </View>
-  );
+  if (name === 'swap') {
+    return (
+      <View style={{ width: s, height: s }}>
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.14,
+            top: s * 0.3,
+            width: s * 0.58,
+            height: stroke,
+            borderRadius: cap,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.7,
+            top: s * 0.24,
+            width: 0,
+            height: 0,
+            borderLeftWidth: s * 0.15,
+            borderTopWidth: s * 0.1,
+            borderBottomWidth: s * 0.1,
+            borderLeftColor: color,
+            borderTopColor: 'transparent',
+            borderBottomColor: 'transparent',
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.28,
+            top: s * 0.7,
+            width: s * 0.58,
+            height: stroke,
+            borderRadius: cap,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.13,
+            top: s * 0.64,
+            width: 0,
+            height: 0,
+            borderRightWidth: s * 0.15,
+            borderTopWidth: s * 0.1,
+            borderBottomWidth: s * 0.1,
+            borderRightColor: color,
+            borderTopColor: 'transparent',
+            borderBottomColor: 'transparent',
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'play') {
+    return (
+      <View style={{ width: s, height: s }}>
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.29,
+            top: s * 0.22,
+            width: 0,
+            height: 0,
+            borderTopWidth: s * 0.28,
+            borderBottomWidth: s * 0.28,
+            borderLeftWidth: s * 0.46,
+            borderTopColor: 'transparent',
+            borderBottomColor: 'transparent',
+            borderLeftColor: color,
+            borderRadius: cap,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'file') {
+    return (
+      <View style={{ width: s, height: s }}>
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.22,
+            top: s * 0.1,
+            width: s * 0.56,
+            height: s * 0.8,
+            borderWidth: stroke,
+            borderColor: color,
+            borderRadius: s * 0.14,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.36,
+            top: s * 0.44,
+            width: s * 0.26,
+            height: stroke,
+            borderRadius: cap,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.36,
+            top: s * 0.6,
+            width: s * 0.18,
+            height: stroke,
+            borderRadius: cap,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'link') {
+    return (
+      <View style={{ width: s, height: s }}>
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.08,
+            top: s * 0.4,
+            width: s * 0.42,
+            height: s * 0.26,
+            borderWidth: stroke,
+            borderColor: color,
+            borderRadius: s * 0.13,
+            transform: [{ rotate: '-45deg' }],
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.48,
+            top: s * 0.34,
+            width: s * 0.42,
+            height: s * 0.26,
+            borderWidth: stroke,
+            borderColor: color,
+            borderRadius: s * 0.13,
+            transform: [{ rotate: '-45deg' }],
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'repo') {
+    return (
+      <View style={{ width: s, height: s }}>
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.18,
+            top: s * 0.12,
+            width: s * 0.64,
+            height: s * 0.76,
+            borderWidth: stroke,
+            borderColor: color,
+            borderRadius: s * 0.14,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.38,
+            top: s * 0.12,
+            width: stroke,
+            height: s * 0.76,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.52,
+            top: s * 0.38,
+            width: s * 0.18,
+            height: stroke,
+            borderRadius: cap,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.52,
+            top: s * 0.54,
+            width: s * 0.12,
+            height: stroke,
+            borderRadius: cap,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'folder') {
+    return (
+      <View style={{ width: s, height: s }}>
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.14,
+            top: s * 0.22,
+            width: s * 0.34,
+            height: s * 0.18,
+            borderRadius: s * 0.08,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.1,
+            top: s * 0.32,
+            width: s * 0.8,
+            height: s * 0.54,
+            borderWidth: stroke,
+            borderColor: color,
+            borderRadius: s * 0.14,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'trash') {
+    return (
+      <View style={{ width: s, height: s }}>
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.39,
+            top: s * 0.1,
+            width: s * 0.22,
+            height: s * 0.14,
+            borderWidth: stroke,
+            borderBottomWidth: 0,
+            borderColor: color,
+            borderTopLeftRadius: s * 0.08,
+            borderTopRightRadius: s * 0.08,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.2,
+            top: s * 0.24,
+            width: s * 0.6,
+            height: stroke,
+            borderRadius: cap,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.26,
+            top: s * 0.34,
+            width: s * 0.48,
+            height: s * 0.54,
+            borderWidth: stroke,
+            borderColor: color,
+            borderRadius: s * 0.12,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.41,
+            top: s * 0.46,
+            width: stroke,
+            height: s * 0.28,
+            borderRadius: cap,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.59 - stroke,
+            top: s * 0.46,
+            width: stroke,
+            height: s * 0.28,
+            borderRadius: cap,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'info') {
+    return (
+      <View style={{ width: s, height: s }}>
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.1,
+            top: s * 0.1,
+            width: s * 0.8,
+            height: s * 0.8,
+            borderWidth: stroke,
+            borderColor: color,
+            borderRadius: s * 0.4,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.46,
+            top: s * 0.28,
+            width: s * 0.08,
+            height: s * 0.08,
+            borderRadius: s * 0.04,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.46,
+            top: s * 0.44,
+            width: s * 0.08,
+            height: s * 0.28,
+            borderRadius: s * 0.04,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (name === 'lock') {
+    return (
+      <View style={{ width: s, height: s }}>
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.3,
+            top: s * 0.12,
+            width: s * 0.4,
+            height: s * 0.34,
+            borderWidth: stroke,
+            borderBottomWidth: 0,
+            borderColor: color,
+            borderTopLeftRadius: s * 0.2,
+            borderTopRightRadius: s * 0.2,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.2,
+            top: s * 0.42,
+            width: s * 0.6,
+            height: s * 0.46,
+            borderWidth: stroke,
+            borderColor: color,
+            borderRadius: s * 0.14,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: s * 0.46,
+            top: s * 0.58,
+            width: s * 0.08,
+            height: s * 0.14,
+            borderRadius: s * 0.04,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+    );
+  }
+
+  return <View style={{ width: s, height: s }} />;
 }

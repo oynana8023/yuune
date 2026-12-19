@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { radius, space } from '../tokens';
 import { useTheme } from '../theme';
+import { Icon, type IconName } from './Icon';
 
 interface PrimaryButtonProps {
   label: string;
@@ -9,6 +10,7 @@ interface PrimaryButtonProps {
   variant?: 'solid' | 'ghost' | 'soft';
   disabled?: boolean;
   compact?: boolean;
+  icon?: IconName;
 }
 
 export function PrimaryButton({
@@ -17,6 +19,7 @@ export function PrimaryButton({
   variant = 'solid',
   disabled = false,
   compact = false,
+  icon,
 }: PrimaryButtonProps) {
   const { colors, mode } = useTheme();
 
@@ -59,15 +62,20 @@ export function PrimaryButton({
         },
       ]}
     >
-      <Text
-        style={[
-          styles.label,
-          compact ? styles.compactLabel : null,
-          { color: textColor },
-        ]}
-      >
-        {label}
-      </Text>
+      <View style={styles.content}>
+        {icon ? (
+          <Icon name={icon} size={compact ? 14 : 16} color={textColor} />
+        ) : null}
+        <Text
+          style={[
+            styles.label,
+            compact ? styles.compactLabel : null,
+            { color: textColor },
+          ]}
+        >
+          {label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -90,6 +98,11 @@ const styles = StyleSheet.create({
   },
   ghostBorder: {
     backgroundColor: 'transparent',
+  },
+  content: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[6],
   },
   label: {
     fontSize: 14,

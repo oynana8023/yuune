@@ -100,6 +100,64 @@ describe('plugin source links', () => {
     expect(JSON.parse(gitee.text).id).toBe('gitee-blob');
   });
 
+  it('fetches MusicFree js plugins from blob links and single-source repos', async () => {
+    const script = "module.exports = { platform: 'Test', search() {} };";
+    const blobRaw =
+      'https://raw.githubusercontent.com/owner/mf-plugin/main/plugins/source.js';
+    const repoRaw =
+      'https://raw.githubusercontent.com/owner/mf-single/main/plugin.js';
+    const fetchImpl = createFetch({
+      [blobRaw]: { text: script },
+      [repoRaw]: { text: script },
+      'https://api.github.com/repos/owner/mf-single': {
+        body: { default_branch: 'main' },
+      },
+      'https://api.github.com/repos/owner/mf-single/git/trees/main?recursive=1':
+        {
+          body: {
+            tree: [
+              { path: 'README.md', type: 'blob' },
+              { path: 'webpack.config.js', type: 'blob' },
+              { path: 'plugin.js', type: 'blob' },
+            ],
+          },
+        },
+    });
+    const blob = await fetchPluginSource(
+      'https://github.com/owner/mf-plugin/blob/main/plugins/source.js',
+      fetchImpl,
+    );
+    expect(blob.text).toBe(script);
+    expect(blob.source).toBe('GitHub · owner/mf-plugin');
+
+    const repo = await fetchPluginSource(
+      'https://github.com/owner/mf-single',
+      fetchImpl,
+    );
+    expect(repo.text).toBe(script);
+    expect(repo.source).toBe('GitHub · owner/mf-single');
+  });
+
+  it('asks for a specific file when a repo contains multiple MusicFree scripts', async () => {
+    const fetchImpl = createFetch({
+      'https://api.github.com/repos/owner/mf-multi': {
+        body: { default_branch: 'main' },
+      },
+      'https://api.github.com/repos/owner/mf-multi/git/trees/main?recursive=1':
+        {
+          body: {
+            tree: [
+              { path: 'alpha.js', type: 'blob' },
+              { path: 'beta.js', type: 'blob' },
+            ],
+          },
+        },
+    });
+    await expect(
+      fetchPluginSource('https://github.com/owner/mf-multi', fetchImpl),
+    ).rejects.toThrow('包含多个音源脚本');
+  });
+
   it('discovers a manifest in a github repository', async () => {
     const fetchImpl = createFetch({
       'https://api.github.com/repos/owner/yuune-src': {

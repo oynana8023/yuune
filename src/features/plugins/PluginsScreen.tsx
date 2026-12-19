@@ -99,11 +99,13 @@ export function PluginsScreen() {
             accessibilityRole="button"
             accessibilityLabel="安装插件"
             hitSlop={8}
+            style={styles.headerInstall}
             onPress={() => {
               setInstallInitial('');
               setInstallMode('json');
             }}
           >
+            <Icon name="plus" size={14} color={colors.accent} />
             <Text style={[styles.headerAction, { color: colors.accent }]}>
               安装
             </Text>
@@ -137,18 +139,21 @@ export function PluginsScreen() {
           </View>
           <Text style={[styles.bannerText, { color: colors.textMuted }]}>
             予音本体不内置任何音源。支持单独导入本地插件文件、粘贴网络链接，或输入
-            GitHub / Gitee 仓库链接自动读取仓库内的插件清单。插件用声明式 JSON
-            描述请求模板与字段映射，宿主不执行任意脚本。
+            GitHub / Gitee 仓库链接自动读取插件；兼容声明式 JSON 清单与
+            MusicFree 音源脚本（.js）。MusicFree
+            脚本运行在隔离沙箱中，仅开放网络请求能力。
           </Text>
           <View style={styles.bannerActions}>
             <PrimaryButton
-              label={pickingFile ? '选择文件中…' : '导入本地文件'}
+              label={pickingFile ? '选择文件中…' : '导入本地插件'}
+              icon="folder"
               compact
               disabled={pickingFile}
               onPress={handlePickFile}
             />
             <PrimaryButton
               label="网络链接"
+              icon="link"
               variant="soft"
               compact
               onPress={() => {
@@ -158,6 +163,7 @@ export function PluginsScreen() {
             />
             <PrimaryButton
               label="GitHub / Gitee 仓库"
+              icon="repo"
               variant="soft"
               compact
               onPress={() => {
@@ -166,7 +172,8 @@ export function PluginsScreen() {
               }}
             />
             <PrimaryButton
-              label="粘贴 JSON 清单"
+              label="粘贴 JSON / JS 清单"
+              icon="file"
               variant="ghost"
               compact
               onPress={() => {
@@ -176,6 +183,7 @@ export function PluginsScreen() {
             />
             <PrimaryButton
               label="填入示例模板"
+              icon="sparkle"
               variant="ghost"
               compact
               onPress={() => {
@@ -229,7 +237,8 @@ export function PluginsScreen() {
                     <Text
                       style={[styles.pluginMeta, { color: colors.textMuted }]}
                     >
-                      v{manifest.version}
+                      {plugin.engine === 'musicfree' ? 'MusicFree · ' : ''}v
+                      {manifest.version}
                       {manifest.author ? ` · ${manifest.author}` : ''}
                     </Text>
                     {plugin.source ? (
@@ -240,7 +249,9 @@ export function PluginsScreen() {
                           { color: colors.textMuted },
                         ]}
                       >
-                        {plugin.source}
+                        {plugin.engine === 'musicfree'
+                          ? `MusicFree 沙箱 · ${plugin.source}`
+                          : plugin.source}
                       </Text>
                     ) : null}
                   </View>
@@ -311,16 +322,18 @@ export function PluginsScreen() {
         }
         placeholder={
           installMode === 'url'
-            ? 'https://example.com/plugin.json'
+            ? 'https://example.com/plugin.json 或 source.js'
             : installMode === 'repo'
             ? 'https://github.com/owner/repo 或 https://gitee.com/owner/repo'
-            : '粘贴插件 JSON 清单…'
+            : '粘贴插件 JSON 清单或 MusicFree .js 脚本…'
         }
         hint={
           installMode === 'url'
-            ? '支持插件清单直链；GitHub / Gitee 的 blob、raw 链接也可以直接粘贴'
+            ? '支持 JSON 清单与 MusicFree .js 音源直链；GitHub / Gitee 的 blob、raw 链接也可以直接粘贴'
             : installMode === 'repo'
-            ? '支持仓库主页、tree 目录与 blob 文件链接，会自动查找并校验插件清单'
+            ? '支持仓库主页、tree 目录与 blob 文件链接；单音源仓库会自动识别 plugin.json 或 .js 音源，多音源仓库请粘贴具体文件链接'
+            : installMode === 'json'
+            ? '支持声明式 JSON 清单与 MusicFree JS 插件脚本；MusicFree 脚本仅能发起网络请求'
             : undefined
         }
         initialValue={installInitial}
@@ -336,6 +349,11 @@ export function PluginsScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  headerInstall: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[4],
   },
   headerAction: {
     fontSize: 13,
