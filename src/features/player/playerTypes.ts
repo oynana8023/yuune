@@ -16,6 +16,8 @@ export interface PlayerLayoutProps {
   shuffle: boolean;
   isFavorite: boolean;
   layout: PlayerLayout;
+  /** 沉浸歌词模式：隐藏底部动作坞、收起按钮改为退出歌词模式 */
+  lyricsFocus: boolean;
   lines: LyricLine[];
   activeLineIndex: number;
   lyricsLoading: boolean;
@@ -24,6 +26,7 @@ export interface PlayerLayoutProps {
   insetTop: number;
   insetBottom: number;
   onClose: () => void;
+  onExitLyricsFocus: () => void;
   onTogglePlay: () => void;
   onNext: () => void;
   onPrevious: () => void;

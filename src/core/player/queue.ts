@@ -77,9 +77,9 @@ export function nextLayout(layout: PlayerLayout): PlayerLayout {
 }
 
 export const LAYOUT_LABELS: Record<PlayerLayout, string> = {
-  minimal: '留白',
+  minimal: '极简',
   cover: '封面',
-  theater: '歌词剧场',
+  theater: '液态玻璃',
 };
 
 /** 在给定队列与循环模式下计算下一首下标；无下一首时返回 -1。 */

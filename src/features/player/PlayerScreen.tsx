@@ -31,7 +31,6 @@ import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { useTrackMenu } from '../track/TrackMenuProvider';
-import { LyricsStage } from './LyricsStage';
 import { PlayerLandscape } from './PlayerLandscape';
 import { PlayerPortrait } from './PlayerPortrait';
 import type { PlayerLayoutProps } from './playerTypes';
@@ -122,7 +121,7 @@ export function PlayerScreen() {
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) => {
-          if (queueVisible || sleepVisible || stageVisible) {
+          if (queueVisible || sleepVisible) {
             return false;
           }
           const absX = Math.abs(gesture.dx);
@@ -142,8 +141,12 @@ export function PlayerScreen() {
           }
           if (absY > 80 && absY > absX) {
             if (gesture.dy > 0) {
-              close();
-            } else {
+              if (stageVisible) {
+                setStageVisible(false);
+              } else {
+                close();
+              }
+            } else if (!stageVisible) {
               setStageVisible(true);
             }
           }
@@ -195,6 +198,7 @@ export function PlayerScreen() {
     shuffle,
     isFavorite: isFavorite(currentTrack.id),
     layout,
+    lyricsFocus: stageVisible,
     lines,
     activeLineIndex,
     lyricsLoading,
@@ -203,6 +207,7 @@ export function PlayerScreen() {
     insetTop: insets.top,
     insetBottom: insets.bottom,
     onClose: close,
+    onExitLyricsFocus: () => setStageVisible(false),
     onTogglePlay: handleTogglePlay,
     onNext: handleNext,
     onPrevious: handlePrevious,
@@ -244,23 +249,6 @@ export function PlayerScreen() {
           <PlayerPortrait {...layoutProps} />
         )}
       </Animated.View>
-
-      {stageVisible ? (
-        <LyricsStage
-          track={currentTrack}
-          lines={lines}
-          activeIndex={activeLineIndex}
-          loading={lyricsLoading}
-          playing={status === 'playing' || status === 'buffering'}
-          position={position}
-          duration={duration}
-          onTogglePlay={handleTogglePlay}
-          onNext={handleNext}
-          onPrevious={handlePrevious}
-          onClose={() => setStageVisible(false)}
-          onSeek={handleSeek}
-        />
-      ) : null}
 
       <BottomSheet
         visible={queueVisible}
