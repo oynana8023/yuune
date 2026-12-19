@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   },
   artist: {
     marginTop: 2,
-    fontSize: 11,
+    fontSize: 12,
   },
   playButton: {
     width: 38,

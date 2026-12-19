@@ -541,11 +541,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 2,
   },
-  slogan: {
-    marginTop: space[4],
-    fontSize: 12,
-    letterSpacing: 1,
-  },
   searchPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -602,7 +597,7 @@ const styles = StyleSheet.create({
     marginBottom: space[12],
   },
   heroLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     letterSpacing: 1.2,
   },
@@ -669,11 +664,6 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 18,
     fontWeight: '700',
-  },
-  emptyDesc: {
-    marginTop: space[4],
-    fontSize: 12,
-    lineHeight: 19,
   },
   emptyAction: {
     marginTop: space[16],
@@ -776,7 +766,7 @@ const styles = StyleSheet.create({
   },
   recentArtist: {
     marginTop: 3,
-    fontSize: 11,
+    fontSize: 12,
   },
   playlistCard: {
     width: 140,

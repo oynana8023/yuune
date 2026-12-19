@@ -158,19 +158,28 @@
     return body;
   }
 
+  function resolveRequestUrl(config) {
+    var url = config.url ? String(config.url) : '';
+    var base = config.baseURL ? String(config.baseURL) : '';
+    if (base && url && !/^https?:\/\//i.test(url) && url.indexOf('//') !== 0) {
+      url = base.replace(/\/+$/, '') + '/' + url.replace(/^\/+/, '');
+    }
+    if (config.params) {
+      url = appendParams(url, config.params);
+    }
+    if (url.indexOf('//') === 0) {
+      url = 'https:' + url;
+    }
+    return url;
+  }
+
   function requestNative(config) {
     config = config || {};
     return new Promise(function (resolve, reject) {
-      var url = config.url ? String(config.url) : '';
+      var url = resolveRequestUrl(config);
       if (!url) {
         reject(makeError('请求地址为空', config));
         return;
-      }
-      if (config.params) {
-        url = appendParams(url, config.params);
-      }
-      if (url.indexOf('//') === 0) {
-        url = 'https:' + url;
       }
       if (url.indexOf('http://') !== 0 && url.indexOf('https://') !== 0) {
         reject(makeError('仅支持 http(s) 网络请求', config));
@@ -376,8 +385,7 @@
       return createAxios(mergeConfig(instance.defaults, config || {}));
     };
     instance.getUri = function (config) {
-      config = config || {};
-      return appendParams(String(config.url || ''), config.params);
+      return resolveRequestUrl(mergeConfig(instance.defaults, config || {}));
     };
     return instance;
   }
@@ -402,13 +410,14 @@
 
   // ---------- cheerio 兼容层（基于 DOMParser） ----------
 
-  function parseHtmlDocument(html) {
+  function parseHtmlDocument(html, options) {
     if (typeof DOMParser === 'undefined') {
       return null;
     }
+    var xmlMode = !!(options && (options.xmlMode || options.xml));
     return new DOMParser().parseFromString(
       String(html == null ? '' : html),
-      'text/html'
+      xmlMode ? 'application/xml' : 'text/html'
     );
   }
 
@@ -423,6 +432,27 @@
     elements.forEach(function (element, index) {
       api[index] = element;
     });
+
+    function wrapResult(list) {
+      var wrapped = wrapNodes(list);
+      wrapped._document = api._document;
+      return wrapped;
+    }
+
+    function collect(parentTraversal) {
+      var found = [];
+      elements.forEach(function (element) {
+        if (!element) {
+          return;
+        }
+        parentTraversal(element).forEach(function (node) {
+          if (node && found.indexOf(node) < 0) {
+            found.push(node);
+          }
+        });
+      });
+      return found;
+    }
 
     api.each = function (fn) {
       elements.forEach(function (element, index) {
@@ -451,23 +481,61 @@
     api.last = function () {
       return api.eq(elements.length - 1);
     };
-    api.text = function () {
+    api.text = function (value) {
+      if (value !== undefined) {
+        var text = String(value == null ? '' : value);
+        elements.forEach(function (element) {
+          if (element) {
+            element.textContent = text;
+          }
+        });
+        return api;
+      }
       return elements
         .map(function (element) {
           return element ? element.textContent || '' : '';
         })
         .join('');
     };
-    api.html = function () {
+    api.html = function (value) {
+      if (value !== undefined) {
+        var markup = String(value == null ? '' : value);
+        elements.forEach(function (element) {
+          if (element) {
+            element.innerHTML = markup;
+          }
+        });
+        return api;
+      }
       return elements[0] ? elements[0].innerHTML : null;
     };
-    api.attr = function (name) {
+    api.attr = function (name, value) {
       var element = elements[0];
       if (!element || !element.getAttribute || name == null) {
         return undefined;
       }
-      var value = element.getAttribute(String(name));
-      return value === null ? undefined : value;
+      if (value !== undefined) {
+        elements.forEach(function (target) {
+          if (target && target.setAttribute) {
+            if (value === null) {
+              target.removeAttribute(String(name));
+            } else {
+              target.setAttribute(String(name), String(value));
+            }
+          }
+        });
+        return api;
+      }
+      var current = element.getAttribute(String(name));
+      return current === null ? undefined : current;
+    };
+    api.removeAttr = function (name) {
+      elements.forEach(function (element) {
+        if (element && element.removeAttribute) {
+          element.removeAttribute(String(name));
+        }
+      });
+      return api;
     };
     api.prop = function (name) {
       var element = elements[0];
@@ -570,10 +638,258 @@
     };
     api.hasClass = function (className) {
       var element = elements[0];
-      return !!(
-        element &&
-        element.classList &&
-        element.classList.contains(String(className))
+      if (!element || !element.classList) {
+        return false;
+      }
+      return String(className)
+        .split(/\s+/)
+        .filter(Boolean)
+        .every(function (name) {
+          return element.classList.contains(name);
+        });
+    };
+    api.addClass = function (className) {
+      var names = String(className || '')
+        .split(/\s+/)
+        .filter(Boolean);
+      elements.forEach(function (element) {
+        if (element && element.classList) {
+          names.forEach(function (name) {
+            element.classList.add(name);
+          });
+        }
+      });
+      return api;
+    };
+    api.removeClass = function (className) {
+      var names = String(className || '')
+        .split(/\s+/)
+        .filter(Boolean);
+      elements.forEach(function (element) {
+        if (!element || !element.classList) {
+          return;
+        }
+        if (!className) {
+          element.removeAttribute('class');
+          return;
+        }
+        names.forEach(function (name) {
+          element.classList.remove(name);
+        });
+      });
+      return api;
+    };
+    api.toggleClass = function (className, force) {
+      var names = String(className || '')
+        .split(/\s+/)
+        .filter(Boolean);
+      elements.forEach(function (element) {
+        if (!element || !element.classList) {
+          return;
+        }
+        names.forEach(function (name) {
+          if (force === undefined) {
+            element.classList.toggle(name);
+          } else if (force) {
+            element.classList.add(name);
+          } else {
+            element.classList.remove(name);
+          }
+        });
+      });
+      return api;
+    };
+    api.css = function (name, value) {
+      var element = elements[0];
+      if (!element || !name) {
+        return undefined;
+      }
+      var key = String(name);
+      if (value !== undefined) {
+        elements.forEach(function (target) {
+          if (target && target.style) {
+            target.style[key] = String(value);
+          }
+        });
+        return api;
+      }
+      if (element.style && element.style[key]) {
+        return element.style[key];
+      }
+      if (element.style && element.style.getPropertyValue) {
+        return element.style.getPropertyValue(key) || undefined;
+      }
+      return undefined;
+    };
+    api.next = function (selector) {
+      return wrapResult(
+        collect(function (element) {
+          return element.nextElementSibling ? [element.nextElementSibling] : [];
+        }).filter(function (node) {
+          return !selector || (node.matches && node.matches(String(selector)));
+        })
+      );
+    };
+    api.prev = function (selector) {
+      return wrapResult(
+        collect(function (element) {
+          return element.previousElementSibling
+            ? [element.previousElementSibling]
+            : [];
+        }).filter(function (node) {
+          return !selector || (node.matches && node.matches(String(selector)));
+        })
+      );
+    };
+    api.siblings = function (selector) {
+      return wrapResult(
+        collect(function (element) {
+          if (!element.parentElement) {
+            return [];
+          }
+          return Array.prototype.slice.call(element.parentElement.children);
+        }).filter(function (node) {
+          if (elements.indexOf(node) >= 0) {
+            return false;
+          }
+          return !selector || (node.matches && node.matches(String(selector)));
+        })
+      );
+    };
+    api.parents = function (selector) {
+      return wrapResult(
+        collect(function (element) {
+          var chain = [];
+          var cursor = element.parentElement;
+          while (cursor && cursor.nodeType === 1) {
+            chain.push(cursor);
+            cursor = cursor.parentElement;
+          }
+          return chain;
+        }).filter(function (node) {
+          return !selector || (node.matches && node.matches(String(selector)));
+        })
+      );
+    };
+    api.contents = function () {
+      return wrapResult(
+        collect(function (element) {
+          return Array.prototype.slice.call(element.childNodes || []);
+        })
+      );
+    };
+    api.is = function (selector) {
+      if (!selector) {
+        return false;
+      }
+      if (typeof selector === 'function') {
+        return elements.some(function (element, index) {
+          return selector.call(element, index, element);
+        });
+      }
+      if (selector._elements) {
+        return elements.some(function (element) {
+          return selector._elements.indexOf(element) >= 0;
+        });
+      }
+      if (selector.nodeType) {
+        return elements.indexOf(selector) >= 0;
+      }
+      return elements.some(function (element) {
+        return !!(element && element.matches && element.matches(String(selector)));
+      });
+    };
+    api.not = function (selector) {
+      return wrapResult(
+        elements.filter(function (element, index) {
+          if (!selector) {
+            return true;
+          }
+          if (typeof selector === 'function') {
+            return !selector.call(element, index, element);
+          }
+          if (selector._elements) {
+            return selector._elements.indexOf(element) < 0;
+          }
+          if (selector.nodeType) {
+            return element !== selector;
+          }
+          return !(element && element.matches && element.matches(String(selector)));
+        })
+      );
+    };
+    api.has = function (selector) {
+      return elements.some(function (element) {
+        return !!(
+          element &&
+          element.querySelector &&
+          element.querySelector(selector)
+        );
+      });
+    };
+    api.slice = function (start, end) {
+      return wrapResult(elements.slice(start, end));
+    };
+    api.remove = function (selector) {
+      var targets = selector ? api.filter(selector)._elements : elements;
+      targets.forEach(function (element) {
+        if (element && element.parentNode) {
+          element.parentNode.removeChild(element);
+        }
+      });
+      return api;
+    };
+    api.empty = function () {
+      elements.forEach(function (element) {
+        if (element) {
+          element.innerHTML = '';
+        }
+      });
+      return api;
+    };
+    function insertContent(content, prepend) {
+      elements.forEach(function (element) {
+        if (!element) {
+          return;
+        }
+        var nodes = null;
+        if (content && content._elements) {
+          nodes = content._elements;
+        } else if (content && content.nodeType) {
+          nodes = [content];
+        }
+        if (nodes) {
+          var frag = element.ownerDocument.createDocumentFragment();
+          nodes.forEach(function (node) {
+            frag.appendChild(node.cloneNode(true));
+          });
+          if (prepend && element.firstChild) {
+            element.insertBefore(frag, element.firstChild);
+          } else {
+            element.appendChild(frag);
+          }
+          return;
+        }
+        var markup = String(content == null ? '' : content);
+        if (prepend) {
+          element.innerHTML = markup + element.innerHTML;
+        } else {
+          element.innerHTML = element.innerHTML + markup;
+        }
+      });
+      return api;
+    }
+    api.append = function (content) {
+      return insertContent(content, false);
+    };
+    api.prepend = function (content) {
+      return insertContent(content, true);
+    };
+    api.clone = function () {
+      return wrapResult(
+        elements.map(function (element) {
+          return element ? element.cloneNode(true) : element;
+        })
       );
     };
     api.map = function (fn) {
@@ -617,11 +933,12 @@
       return listed;
     }
     if (typeof selector === 'string' && selector.trim().charAt(0) === '<') {
-      var container = doc ? doc.createElement('div') : null;
+      var ownerDoc = doc || (typeof document !== 'undefined' ? document : null);
+      var container = ownerDoc ? ownerDoc.createElement('div') : null;
       if (container) {
         container.innerHTML = selector;
         var created = wrapNodes(container.childNodes);
-        created._document = doc;
+        created._document = ownerDoc;
         return created;
       }
     }
@@ -652,8 +969,8 @@
     return wrapped;
   }
 
-  function cheerioLoad(html) {
-    var doc = parseHtmlDocument(html) || document;
+  function cheerioLoad(html, options) {
+    var doc = parseHtmlDocument(html, options) || document;
     function $(selector, context) {
       return queryWithin([doc.documentElement], selector, context, doc);
     }
@@ -665,8 +982,27 @@
         ? doc.body.textContent || ''
         : (doc.documentElement && doc.documentElement.textContent) || '';
     };
-    $.html = function () {
-      return doc.body ? doc.body.innerHTML : '';
+    $.html = function (selector) {
+      if (selector !== undefined) {
+        return $(selector).html();
+      }
+      if (doc.body) {
+        return doc.body.innerHTML;
+      }
+      if (doc.documentElement) {
+        if (typeof XMLSerializer !== 'undefined') {
+          try {
+            return new XMLSerializer().serializeToString(doc.documentElement);
+          } catch (e) {
+            // 回退到 outerHTML
+          }
+        }
+        return doc.documentElement.outerHTML || '';
+      }
+      return '';
+    };
+    $.xml = function () {
+      return $.html();
     };
     $.contains = function (container, contained) {
       return !!(container && contained && container.contains && container.contains(contained));

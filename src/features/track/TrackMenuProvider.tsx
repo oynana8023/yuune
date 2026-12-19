@@ -2,6 +2,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from 'react';
@@ -109,6 +110,27 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
     },
     [findSourceCandidates],
   );
+
+  useEffect(() => {
+    if (
+      visible &&
+      submenu === 'source' &&
+      target &&
+      candidates === null &&
+      !sourceLoading &&
+      !sourceError
+    ) {
+      void loadCandidates(target.track);
+    }
+  }, [
+    visible,
+    submenu,
+    target,
+    candidates,
+    sourceLoading,
+    sourceError,
+    loadCandidates,
+  ]);
 
   const handleCreatePlaylist = useCallback(() => {
     if (!target) {
@@ -253,14 +275,9 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
               },
               { icon: 'plus' },
             )}
-            {renderRow(
-              '同歌换源',
-              () => {
-                setSubmenu('source');
-                void loadCandidates(targetTrack);
-              },
-              { icon: 'swap' },
-            )}
+            {renderRow('同歌换源', () => setSubmenu('source'), {
+              icon: 'swap',
+            })}
             {targetTrack.source === 'local'
               ? renderRow(
                   '查看歌手',

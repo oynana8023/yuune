@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
@@ -96,7 +96,12 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
 
       {list.length === 0 ? (
         <View style={styles.emptyWrap}>
-          <EmptyState icon="disc" title="歌单还是空的" />
+          <EmptyState
+            icon="disc"
+            title="歌单还是空的"
+            actionLabel="去曲库添加"
+            onAction={() => navigation.push({ name: 'library' })}
+          />
         </View>
       ) : (
         <FlatList
@@ -143,30 +148,13 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
                 />
               </View>
               <View style={styles.heroInfo}>
-                <Text style={[styles.heroKicker, { color: colors.accent }]}>
-                  歌单
-                </Text>
-                <Text
-                  numberOfLines={2}
-                  style={[styles.heroTitle, { color: colors.text }]}
-                >
-                  {playlist.name}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.heroSub, { color: colors.textMuted }]}
-                >
-                  {list.length} 首歌曲
-                </Text>
-                <View style={styles.heroAction}>
-                  <PrimaryButton
-                    label="播放全部"
-                    compact
-                    onPress={() => {
-                      void playTrack(list[0], list);
-                    }}
-                  />
-                </View>
+                <PrimaryButton
+                  label="播放全部"
+                  compact
+                  onPress={() => {
+                    void playTrack(list[0], list);
+                  }}
+                />
               </View>
             </View>
           }
@@ -279,24 +267,7 @@ const styles = StyleSheet.create({
   heroInfo: {
     flex: 1,
     marginLeft: space[16],
-  },
-  heroKicker: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.4,
-    marginBottom: space[4],
-  },
-  heroTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-  heroSub: {
-    marginTop: space[4],
-    fontSize: 12,
-  },
-  heroAction: {
-    marginTop: space[12],
-    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'center',
   },
 });

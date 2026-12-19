@@ -74,10 +74,7 @@ export function SearchScreen() {
   }, [query, searchLocal, searchPlugins]);
 
   const enabledPlugins = plugins.filter(
-    item =>
-      item.enabled &&
-      (item.manifest.capabilities.includes('search') ||
-        item.manifest.capabilities.includes('resolve')),
+    item => item.enabled && item.manifest.capabilities.includes('search'),
   );
   const hasAnyResult = Boolean(
     result &&
@@ -347,9 +344,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     gap: space[12],
   },
-  loadingText: {
-    fontSize: 13,
-  },
   groupTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -392,10 +386,5 @@ const styles = StyleSheet.create({
     borderRadius: radius[16],
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  pluginHintText: {
-    fontSize: 12,
-    lineHeight: 19,
-    textAlign: 'center',
   },
 });

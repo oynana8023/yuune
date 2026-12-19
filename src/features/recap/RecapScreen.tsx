@@ -325,8 +325,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   chartCount: {
-    fontSize: 10,
-    height: 14,
+    fontSize: 12,
+    height: 16,
     fontVariant: ['tabular-nums'],
   },
   chartBarTrack: {
@@ -343,7 +343,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
   },
   chartLabel: {
-    fontSize: 11,
+    fontSize: 12,
   },
   listCard: {
     borderRadius: radius[24],

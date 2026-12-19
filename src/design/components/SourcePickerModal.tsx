@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
   },
   repo: {
     marginTop: space[4],
-    fontSize: 11.5,
+    fontSize: 12,
   },
   close: {
     width: 32,
@@ -237,7 +237,7 @@ const styles = StyleSheet.create({
   },
   path: {
     marginTop: 2,
-    fontSize: 11.5,
+    fontSize: 12,
   },
   dim: {
     opacity: 0.45,

@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   duration: {
-    fontSize: 11,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
   more: {

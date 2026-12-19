@@ -1,10 +1,14 @@
 import {
   buildMusicFreeManifest,
   extractMusicFreeLyric,
+  extractMusicFreeSearchList,
+  extractMusicFreeSource,
   looksLikeMusicFreeSource,
   mapMusicFreeTrack,
   musicFreeItemFromTrack,
   musicFreePluginIdForSource,
+  MUSICFREE_QUALITIES,
+  pickMusicFreeSearchType,
 } from '../src/core/plugins/musicFreeRuntime';
 import type { MusicFreePluginMeta } from '../src/core/plugins/pluginRuntime';
 
@@ -81,5 +85,85 @@ describe('musicfree compatibility helpers', () => {
       '[00:02.00]nested',
     );
     expect(extractMusicFreeLyric({})).toBe('');
+  });
+
+  it('picks supported search type and keeps music as default', () => {
+    expect(pickMusicFreeSearchType(undefined)).toBe('music');
+    expect(pickMusicFreeSearchType(meta)).toBe('music');
+    expect(pickMusicFreeSearchType({ ...meta, supportedSearchType: [] })).toBe(
+      'music',
+    );
+    expect(
+      pickMusicFreeSearchType({
+        ...meta,
+        supportedSearchType: ['album', 'music'],
+      }),
+    ).toBe('music');
+    expect(
+      pickMusicFreeSearchType({ ...meta, supportedSearchType: ['single'] }),
+    ).toBe('single');
+  });
+
+  it('extracts search lists from array and nested payload shapes', () => {
+    expect(extractMusicFreeSearchList([{ id: 1 }])).toEqual([{ id: 1 }]);
+    expect(extractMusicFreeSearchList({ data: [{ id: 2 }] })).toEqual([
+      { id: 2 },
+    ]);
+    expect(extractMusicFreeSearchList({ data: { list: [{ id: 3 }] } })).toEqual(
+      [{ id: 3 }],
+    );
+    expect(extractMusicFreeSearchList({ songs: [{ id: 4 }] })).toEqual([
+      { id: 4 },
+    ]);
+    expect(extractMusicFreeSearchList({ data: [] })).toEqual([]);
+    expect(extractMusicFreeSearchList(null)).toEqual([]);
+  });
+
+  it('extracts resolved media source and covers across return shapes', () => {
+    expect(extractMusicFreeSource('https://a.test/1.mp3')).toEqual({
+      url: 'https://a.test/1.mp3',
+      cover: '',
+    });
+    expect(extractMusicFreeSource({ playUrl: 'https://a.test/2.mp3' })).toEqual(
+      {
+        url: 'https://a.test/2.mp3',
+        cover: '',
+      },
+    );
+    expect(
+      extractMusicFreeSource({
+        data: { url: 'https://a.test/3.mp3', cover: '//img.test/3.jpg' },
+      }),
+    ).toEqual({
+      url: 'https://a.test/3.mp3',
+      cover: 'https://img.test/3.jpg',
+    });
+    expect(extractMusicFreeSource({})).toEqual({ url: '', cover: '' });
+    expect(MUSICFREE_QUALITIES).toContain('standard');
+    expect(MUSICFREE_QUALITIES).toContain('flac');
+  });
+
+  it('normalizes object artists, albums and cover fields', () => {
+    const manifest = buildMusicFreeManifest(meta, 'source');
+    const track = mapMusicFreeTrack(manifest, {
+      id: 'm2',
+      name: '夜曲',
+      artist: [{ name: '周杰伦' }, { name: '方文山' }],
+      album: { name: '十一月的萧邦' },
+      picUrl: '//img.test/2.jpg',
+      duration: 226,
+      playUrl: 'https://a.test/night.mp3',
+    });
+    if (!track) {
+      throw new Error('expected MusicFree track to be mapped');
+    }
+    expect(track).toMatchObject({
+      title: '夜曲',
+      artist: '周杰伦 / 方文山',
+      album: '十一月的萧邦',
+      artworkUri: 'https://img.test/2.jpg',
+      uri: 'https://a.test/night.mp3',
+      duration: 226000,
+    });
   });
 });

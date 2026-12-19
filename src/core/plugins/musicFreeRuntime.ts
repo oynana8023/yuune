@@ -17,6 +17,17 @@ const ENV_JSON = JSON.stringify({
 
 const loadedPluginIds = new Set<string>();
 
+/** 解析播放地址时依次尝试的音质档位，兼容不同 MusicFree 音源的命名习惯。 */
+export const MUSICFREE_QUALITIES = [
+  'standard',
+  'high',
+  'low',
+  'super',
+  '320k',
+  '128k',
+  'flac',
+];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -29,6 +40,106 @@ function toText(value: unknown): string {
     return String(value);
   }
   return '';
+}
+
+function pickFirstText(...values: unknown[]): string {
+  for (const value of values) {
+    const text = toText(value).trim();
+    if (text) {
+      return text;
+    }
+  }
+  return '';
+}
+
+function normalizeArtist(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value
+      .map(item =>
+        isRecord(item)
+          ? pickFirstText(item.name, item.title)
+          : toText(item).trim(),
+      )
+      .filter(Boolean)
+      .join(' / ');
+  }
+  if (isRecord(value)) {
+    return pickFirstText(value.name, value.title);
+  }
+  return toText(value).trim();
+}
+
+function normalizeEntityName(value: unknown): string {
+  if (isRecord(value)) {
+    return pickFirstText(value.name, value.title);
+  }
+  return toText(value).trim();
+}
+
+function normalizeCover(value: unknown): string {
+  const raw = isRecord(value)
+    ? pickFirstText(value.url, value.src)
+    : toText(value).trim();
+  if (!raw) {
+    return '';
+  }
+  return raw.startsWith('//') ? `https:${raw}` : raw;
+}
+
+export function pickMusicFreeSearchType(
+  meta: MusicFreePluginMeta | undefined,
+): string {
+  const supported = meta?.supportedSearchType ?? [];
+  if (supported.length === 0 || supported.includes('music')) {
+    return 'music';
+  }
+  return supported[0];
+}
+
+/** 兼容插件返回数组、{ data: [] }、{ data: { list: [] } } 等常见结构。 */
+export function extractMusicFreeSearchList(result: unknown): unknown[] {
+  const collect = (value: unknown, depth: number): unknown[] | null => {
+    if (Array.isArray(value)) {
+      return value;
+    }
+    if (!isRecord(value) || depth > 3) {
+      return null;
+    }
+    const keys = ['data', 'list', 'music', 'songs', 'result'];
+    for (const key of keys) {
+      if (value[key] !== undefined) {
+        const nested = collect(value[key], depth + 1);
+        if (nested && nested.length > 0) {
+          return nested;
+        }
+      }
+    }
+    return null;
+  };
+  return collect(result, 0) ?? [];
+}
+
+/** 兼容 getMediaSource 返回字符串、{ url, cover } 或 { data: { url } }。 */
+export function extractMusicFreeSource(result: unknown): {
+  url: string;
+  cover: string;
+} {
+  if (typeof result === 'string') {
+    return { url: result.trim(), cover: '' };
+  }
+  if (!isRecord(result)) {
+    return { url: '', cover: '' };
+  }
+  let url = pickFirstText(result.url, result.playUrl, result.src);
+  let cover = normalizeCover(
+    result.cover ?? result.artwork ?? result.pic ?? result.img,
+  );
+  if (!url && isRecord(result.data)) {
+    const nested = extractMusicFreeSource(result.data);
+    url = nested.url;
+    cover = cover || nested.cover;
+  }
+  return { url, cover };
 }
 
 function hashSource(source: string): string {
@@ -222,11 +333,19 @@ export function mapMusicFreeTrack(
   }
   const rawId =
     toText(item.id) || toText(item.songId) || toText(item.musicId) || title;
-  const artist = toText(item.artist) || toText(item.singer) || '未知歌手';
-  const album = toText(item.album) || '';
+  const artist =
+    normalizeArtist(item.artist ?? item.singer ?? item.artists) || '未知歌手';
+  const album = normalizeEntityName(item.album ?? item.albumName);
   const artwork =
-    toText(item.artwork) || toText(item.cover) || toText(item.pic) || undefined;
-  const directUrl = toText(item.url) || toText(item.playUrl) || '';
+    normalizeCover(
+      item.artwork ??
+        item.cover ??
+        item.pic ??
+        item.img ??
+        item.picUrl ??
+        item.coverUrl,
+    ) || undefined;
+  const directUrl = pickFirstText(item.url, item.playUrl, item.src);
   const duration = parseDurationValue(item.duration);
   let pluginRaw: string | undefined;
   try {
@@ -253,17 +372,12 @@ export async function searchMusicFreePlugin(
   plugin: InstalledPlugin,
   keyword: string,
 ): Promise<Track[]> {
-  const result = await invokeMusicFree(plugin, 'search', [keyword, 1, 'music']);
-  let list: unknown[] = [];
-  if (Array.isArray(result)) {
-    list = result;
-  } else if (isRecord(result)) {
-    if (Array.isArray(result.data)) {
-      list = result.data;
-    } else if (Array.isArray(result.list)) {
-      list = result.list;
-    }
-  }
+  const result = await invokeMusicFree(plugin, 'search', [
+    keyword,
+    1,
+    pickMusicFreeSearchType(plugin.musicFreeMeta),
+  ]);
+  const list = extractMusicFreeSearchList(result);
   const tracks: Track[] = [];
   const seen = new Set<string>();
   for (const item of list) {
@@ -318,17 +432,23 @@ export async function resolveMusicFreeTrack(
     throw new Error('该 MusicFree 插件不支持解析播放地址');
   }
   const item = musicFreeItemFromTrack(track);
-  const result = await invokeMusicFree(plugin, 'getMediaSource', [
-    item,
-    'standard',
-  ]);
   let url = '';
   let cover = '';
-  if (typeof result === 'string') {
-    url = result;
-  } else if (isRecord(result)) {
-    url = toText(result.url);
-    cover = toText(result.cover) || toText(result.artwork);
+  for (const quality of MUSICFREE_QUALITIES) {
+    try {
+      const result = await invokeMusicFree(plugin, 'getMediaSource', [
+        item,
+        quality,
+      ]);
+      const extracted = extractMusicFreeSource(result);
+      if (/^https?:\/\//i.test(extracted.url)) {
+        url = extracted.url;
+        cover = extracted.cover;
+        break;
+      }
+    } catch {
+      // 部分音源不支持当前音质档位，继续尝试下一档
+    }
   }
   if (!/^https?:\/\//i.test(url)) {
     throw new Error('未解析到可播放地址');

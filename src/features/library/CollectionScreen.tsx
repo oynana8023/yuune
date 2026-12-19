@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { groupAlbums } from '../../core/library/grouping';
 import { useLibrary } from '../../core/library/LibraryProvider';
@@ -20,13 +20,6 @@ interface CollectionScreenProps {
   kind: 'album' | 'artist' | 'favorites' | 'recent';
   value?: string;
 }
-
-const KICKERS: Record<CollectionScreenProps['kind'], string> = {
-  favorites: '我的收藏',
-  recent: '最近播放',
-  album: '专辑',
-  artist: '歌手',
-};
 
 export function CollectionScreen({ kind, value }: CollectionScreenProps) {
   const { colors, mode } = useTheme();
@@ -98,6 +91,14 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
           <EmptyState
             icon={kind === 'favorites' ? 'heart' : 'music'}
             title={emptyTitle}
+            actionLabel={
+              kind === 'favorites' || kind === 'recent' ? '去曲库' : undefined
+            }
+            onAction={
+              kind === 'favorites' || kind === 'recent'
+                ? () => navigation.push({ name: 'library' })
+                : undefined
+            }
           />
         </View>
       ) : (
@@ -145,28 +146,11 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
                 />
               </View>
               <View style={styles.heroInfo}>
-                <Text style={[styles.heroKicker, { color: colors.accent }]}>
-                  {KICKERS[kind]}
-                </Text>
-                <Text
-                  numberOfLines={2}
-                  style={[styles.heroTitle, { color: colors.text }]}
-                >
-                  {title}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.heroSub, { color: colors.textMuted }]}
-                >
-                  {subtitle}
-                </Text>
-                <View style={styles.heroAction}>
-                  <PrimaryButton
-                    label="播放全部"
-                    compact
-                    onPress={handlePlayAll}
-                  />
-                </View>
+                <PrimaryButton
+                  label="播放全部"
+                  compact
+                  onPress={handlePlayAll}
+                />
               </View>
             </View>
           }
@@ -238,24 +222,7 @@ const styles = StyleSheet.create({
   heroInfo: {
     flex: 1,
     marginLeft: space[16],
-  },
-  heroKicker: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.4,
-    marginBottom: space[4],
-  },
-  heroTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-  heroSub: {
-    marginTop: space[4],
-    fontSize: 12,
-  },
-  heroAction: {
-    marginTop: space[12],
-    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'center',
   },
 });

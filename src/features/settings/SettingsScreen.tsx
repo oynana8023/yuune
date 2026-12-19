@@ -34,11 +34,9 @@ export function SettingsScreen() {
   const navigation = useNavigation();
   const { settings, updateSettings, resetSettings } = useSettings();
   const { resetUserData } = useLibrary();
-  const { plugins, resetPlugins } = usePlugins();
+  const { resetPlugins } = usePlugins();
   const { resetPlayer, showNotice } = usePlayer();
   const [clearVisible, setClearVisible] = useState(false);
-
-  const enabledPlugins = plugins.filter(item => item.enabled).length;
 
   const renderPills = (
     options: PillOption[],
@@ -250,33 +248,6 @@ export function SettingsScreen() {
         </View>
 
         <Text style={[styles.groupTitle, { color: colors.textMuted }]}>
-          音源
-        </Text>
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="插件管理"
-            onPress={() => navigation.push({ name: 'plugins' })}
-            style={({ pressed }) => [
-              styles.entryRow,
-              { opacity: pressed ? 0.6 : 1 },
-            ]}
-          >
-            <Text style={[styles.rowLabel, { color: colors.text }]}>
-              插件管理
-            </Text>
-            <Text style={[styles.entryHint, { color: colors.textMuted }]}>
-              {enabledPlugins}/{plugins.length} ›
-            </Text>
-          </Pressable>
-        </View>
-
-        <Text style={[styles.groupTitle, { color: colors.textMuted }]}>
           数据
         </Text>
         <View
@@ -387,16 +358,6 @@ const styles = StyleSheet.create({
   switchInfo: {
     flex: 1,
   },
-  entryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: space[8],
-    minHeight: 44,
-  },
-  entryHint: {
-    fontSize: 12,
-  },
   clearRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -409,7 +370,7 @@ const styles = StyleSheet.create({
   },
   footer: {
     marginTop: space[24],
-    fontSize: 11,
+    fontSize: 12,
     textAlign: 'center',
     letterSpacing: 1,
   },

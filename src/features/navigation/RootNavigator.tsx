@@ -252,7 +252,7 @@ const styles = StyleSheet.create({
   },
   splashLatin: {
     marginTop: space[4],
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     letterSpacing: 8,
   },

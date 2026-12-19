@@ -33,7 +33,6 @@ import {
   searchWithPlugin,
   type InstalledPlugin,
   type MusicFreePluginMeta,
-  type PluginCapability,
   type PluginEngine,
   type PluginManifest,
 } from './pluginRuntime';
@@ -71,7 +70,6 @@ interface PluginContextValue {
   findBestMatch: (track: Track) => Promise<Track | null | undefined>;
   cacheRevision: number;
   findSourceCandidates: (track: Track) => Promise<Track[]>;
-  getCapabilityPlugins: (capability: PluginCapability) => InstalledPlugin[];
   resetPlugins: () => void;
 }
 
@@ -468,14 +466,6 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     [searchPlugins],
   );
 
-  const getCapabilityPlugins = useCallback(
-    (capability: PluginCapability) =>
-      plugins.filter(
-        item => item.enabled && pluginSupports(item.manifest, capability),
-      ),
-    [plugins],
-  );
-
   const resetPlugins = useCallback(() => {
     clearPluginCaches();
     commitPlugins([]);
@@ -497,7 +487,6 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       findBestMatch,
       cacheRevision,
       findSourceCandidates,
-      getCapabilityPlugins,
       resetPlugins,
     }),
     [
@@ -515,7 +504,6 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       findBestMatch,
       cacheRevision,
       findSourceCandidates,
-      getCapabilityPlugins,
       resetPlugins,
     ],
   );

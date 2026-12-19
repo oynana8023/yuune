@@ -1833,7 +1833,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   timeText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
     fontVariant: ['tabular-nums'],
   },

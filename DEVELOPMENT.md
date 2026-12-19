@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.20（2026-12-20）
+> 版本：v0.21（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -549,3 +549,21 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - **液态玻璃重制**：全屏高斯模糊封面 + 紫 / 粉 / 橙 / 青多层柔光球 + 斜向光束 + 双层毛玻璃歌词卡（外描边、内描边、顶部高光、底部反射、半透明底与阴影）+ 顶部彩色频谱 + 底部霓虹呼吸波 + 玻璃圆形顶栏与半透明圆形播控，对齐参考图。
 - **独立横屏系统**：重写 `PlayerLandscape.tsx`，不再调用竖屏主题布局；按屏宽响应式切换：手机横屏（< 720）两栏、小平板（720~1079）放大封面与字号、大平板（>= 1080）三栏（封面信息 / 歌词 / 播控面板）。横屏四套舞台各自拥有独立背景材质、封面 / 唱片造型与排布，只复用渐变 / 柔光 / 频谱 / 声波 / 歌词行等视觉原子。
 - **测试**：`queue.test.ts` 更新四舞台循环与中性标签断言。
+
+### 12.22 全项目审查、入口精简与 MusicFree 兼容增强（v0.21）
+
+- **清理死文件与死代码**：删除未被任何页面引用的 `StageFx.tsx`、`VinylCover.tsx`、`LyricsView.tsx`、`PlayerActions.tsx`、`TransportControls.tsx`；移除 `PluginProvider` 中从未被调用的 `getCapabilityPlugins` 接口与实现。
+- **入口收拢与去重**：
+  - 「我的」：统计卡内新增「听歌回顾」标题与箭头，移除列表里重复的「听歌回顾」入口
+  - 「设置」：移除与「我的 → 音源插件」重复的「插件管理」分组，设置页只保留外观 / 播放 / 数据；同步移除对应未用样式
+  - 「音源插件」：移除页头重复的「安装」按钮与空态重复的「安装插件」按钮，安装入口统一收拢到「添加音源」卡片；移除曲目卡片底部无用的内部插件 ID
+  - 「收藏 / 最近播放 / 专辑 / 歌手」与「歌单」：hero 卡片移除与页头重复的标题 / 分类小字 / 数量描述，只保留封面与「播放全部」；歌单空态增加「去曲库添加」按钮
+  - 「搜索」：无插件提示只统计真正支持 `search` 能力的插件
+  - 播放页「更多」面板：移除与底部控制区重复的收藏入口，保留 6 个歌曲操作；「换源」直达「同歌换源」子页并自动加载候选，不再绕到主菜单
+- **字号与可读性**：全项目 10 / 11 / 11.5 号小字提到 12 及以上（曲目时长、时间轴、图表计数与标签、来源路径、插件版本 / 能力标签、迷你播放器歌手、启动页英文等），删除未使用样式（`slogan`、`emptyDesc`、`loadingText`、`pluginHintText`、`bannerText`、`description`、`sub` 等）
+- **MusicFree 兼容增强**：
+  - 搜索类型按 `supportedSearchType` 选择（优先 `music`，否则取第一项），结果提取兼容数组、`{ data: [] }`、`{ data: { list: [] } }`、`{ songs: [] }` 等结构
+  - 播放解析按 `standard / high / low / super / 320k / 128k / flac` 依次尝试音质，兼容 `{ url, cover }`、`{ data: { url } }` 与字符串返回，封面字段并支持 `pic / img / picUrl / coverUrl` 及协议相对地址
+  - 曲目映射兼容 `artist` 为数组或对象（`{ name }`）、`album` 为对象、名称字段 `name`、播放地址 `playUrl / src`
+  - 沙箱运行时 `runtime.js`：axios 兼容层支持 `baseURL` 拼接与 `getUri`；cheerio 兼容层支持 `cheerio.load(html, { xmlMode: true })`，补齐 `next / prev / siblings / parents / contents / is / not / has / slice / css / remove / empty / append / prepend / addClass / removeClass / toggleClass / clone / removeAttr` 及 `attr / html / text` 的赋值写法
+- **测试**：`musicFreeRuntime.test.ts` 增加搜索类型选择、嵌套结果提取、解析结果 / 封面提取与对象字段归一化用例。

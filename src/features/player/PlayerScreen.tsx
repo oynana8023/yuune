@@ -244,7 +244,7 @@ export function PlayerScreen() {
     onOpenLyrics: () => setStageVisible(true),
     onOpenQueue: () => setQueueVisible(true),
     onOpenSleep: () => setSleepVisible(true),
-    onOpenSource: () => openTrackMenu(currentTrack),
+    onOpenSource: () => openTrackMenu(currentTrack, { submenu: 'source' }),
     onOpenMore: () => setMoreVisible(true),
     onSearchLyrics: handleSearchLyrics,
   };
@@ -271,7 +271,6 @@ export function PlayerScreen() {
           Math.abs(lyricDelayMs) / 1000
         ).toFixed(1)}s`;
 
-  const favoriteActive = isFavorite(currentTrack.id);
   const repeatLabel =
     repeat === 'off' ? '顺序播放' : repeat === 'all' ? '列表循环' : '单曲循环';
 
@@ -282,16 +281,6 @@ export function PlayerScreen() {
     active?: boolean;
     onPress: () => void;
   }[] = [
-    {
-      key: 'favorite',
-      label: favoriteActive ? '已收藏' : '收藏',
-      icon: 'heart',
-      active: favoriteActive,
-      onPress: () => {
-        toggleFavorite(currentTrack);
-        showNotice(favoriteActive ? '已取消收藏' : '已收藏');
-      },
-    },
     {
       key: 'playlist',
       label: '加入歌单',
@@ -344,7 +333,7 @@ export function PlayerScreen() {
       icon: 'swap',
       onPress: () => {
         setMoreVisible(false);
-        openTrackMenu(currentTrack);
+        openTrackMenu(currentTrack, { submenu: 'source' });
       },
     },
   ];

@@ -133,23 +133,6 @@ export function PluginsScreen() {
         title="音源插件"
         subtitle={`${plugins.length} 个插件`}
         onBack={navigation.pop}
-        right={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="安装插件"
-            hitSlop={8}
-            style={styles.headerInstall}
-            onPress={() => {
-              setInstallInitial('');
-              setInstallMode('json');
-            }}
-          >
-            <Icon name="plus" size={14} color={colors.accent} />
-            <Text style={[styles.headerAction, { color: colors.accent }]}>
-              安装
-            </Text>
-          </Pressable>
-        }
       />
 
       <ScrollView
@@ -173,7 +156,7 @@ export function PluginsScreen() {
               <Icon name="sparkle" size={20} color={colors.accent} />
             </View>
             <Text style={[styles.bannerTitle, { color: colors.text }]}>
-              音源插件
+              添加音源
             </Text>
           </View>
           <View style={styles.bannerActions}>
@@ -228,14 +211,7 @@ export function PluginsScreen() {
         </View>
 
         {plugins.length === 0 ? (
-          <EmptyState
-            title="还没有安装插件"
-            actionLabel="安装插件"
-            onAction={() => {
-              setInstallInitial('');
-              setInstallMode('json');
-            }}
-          />
+          <EmptyState title="还没有安装插件" />
         ) : (
           plugins.map(plugin => {
             const { manifest, enabled } = plugin;
@@ -313,9 +289,6 @@ export function PluginsScreen() {
                   ))}
                 </View>
                 <View style={styles.cardFooter}>
-                  <Text style={[styles.pluginId, { color: colors.textMuted }]}>
-                    {manifest.id}
-                  </Text>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`卸载 ${manifest.name}`}
@@ -380,15 +353,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  headerInstall: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[4],
-  },
-  headerAction: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
   content: {
     paddingHorizontal: space[20],
     paddingBottom: space[32],
@@ -419,10 +383,6 @@ const styles = StyleSheet.create({
   bannerTitle: {
     fontSize: 15,
     fontWeight: '700',
-  },
-  bannerText: {
-    fontSize: 12,
-    lineHeight: 20,
   },
   bannerActions: {
     flexDirection: 'row',
@@ -468,12 +428,7 @@ const styles = StyleSheet.create({
   },
   pluginSource: {
     marginTop: 2,
-    fontSize: 11,
-  },
-  description: {
-    marginTop: space[8],
     fontSize: 12,
-    lineHeight: 19,
   },
   capRow: {
     flexDirection: 'row',
@@ -487,23 +442,18 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
   },
   capText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
   },
   cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     marginTop: space[12],
     paddingTop: space[12],
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(128,128,128,0.15)',
     minHeight: 36,
-  },
-  pluginId: {
-    fontSize: 11,
-    flex: 1,
-    marginRight: space[12],
   },
   removeText: {
     fontSize: 13,

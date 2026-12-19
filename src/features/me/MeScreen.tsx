@@ -91,35 +91,46 @@ export function MeScreen() {
               style={[styles.statsBlob, { backgroundColor: colors.accentSoft }]}
             />
           </View>
-          <View style={styles.statItem}>
-            <Text style={[styles.statValue, { color: colors.text }]}>
-              {recap.totalPlays}
-            </Text>
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-              播放次数
-            </Text>
+          <View style={styles.statsHead}>
+            <View style={styles.statsHeadLabel}>
+              <Icon name="chart" size={14} color={colors.accent} />
+              <Text style={[styles.statsHeadText, { color: colors.accent }]}>
+                听歌回顾
+              </Text>
+            </View>
+            <Icon name="chevronRight" size={14} color={colors.textMuted} />
           </View>
-          <View
-            style={[styles.statDivider, { backgroundColor: colors.border }]}
-          />
-          <View style={styles.statItem}>
-            <Text style={[styles.statValue, { color: colors.text }]}>
-              {recap.totalMinutes}
-            </Text>
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-              听歌分钟
-            </Text>
-          </View>
-          <View
-            style={[styles.statDivider, { backgroundColor: colors.border }]}
-          />
-          <View style={styles.statItem}>
-            <Text style={[styles.statValue, { color: colors.accent }]}>
-              {favorites.length}
-            </Text>
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-              收藏
-            </Text>
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Text style={[styles.statValue, { color: colors.text }]}>
+                {recap.totalPlays}
+              </Text>
+              <Text style={[styles.statLabel, { color: colors.textMuted }]}>
+                播放次数
+              </Text>
+            </View>
+            <View
+              style={[styles.statDivider, { backgroundColor: colors.border }]}
+            />
+            <View style={styles.statItem}>
+              <Text style={[styles.statValue, { color: colors.text }]}>
+                {recap.totalMinutes}
+              </Text>
+              <Text style={[styles.statLabel, { color: colors.textMuted }]}>
+                听歌分钟
+              </Text>
+            </View>
+            <View
+              style={[styles.statDivider, { backgroundColor: colors.border }]}
+            />
+            <View style={styles.statItem}>
+              <Text style={[styles.statValue, { color: colors.accent }]}>
+                {favorites.length}
+              </Text>
+              <Text style={[styles.statLabel, { color: colors.textMuted }]}>
+                收藏
+              </Text>
+            </View>
           </View>
         </Pressable>
 
@@ -147,9 +158,6 @@ export function MeScreen() {
           )}
           {renderEntry('最近播放', `${recentTracks.length} 首`, 'clock', () =>
             navigation.push({ name: 'collection', kind: 'recent' }),
-          )}
-          {renderEntry('听歌回顾', '', 'chart', () =>
-            navigation.push({ name: 'recap' }),
           )}
           {renderEntry(
             '音源插件',
@@ -299,21 +307,36 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 1,
   },
-  sub: {
-    marginTop: space[4],
-    fontSize: 12,
-    letterSpacing: 0.3,
-  },
   statsCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
     marginTop: space[20],
-    paddingVertical: space[20],
+    paddingVertical: space[16],
+    paddingHorizontal: space[18],
     borderRadius: radius[28],
     borderWidth: StyleSheet.hairlineWidth,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 9 },
     elevation: 8,
+  },
+  statsHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: space[12],
+    paddingHorizontal: space[2],
+  },
+  statsHeadLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[6],
+  },
+  statsHeadText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   statsDecor: {
     position: 'absolute',
@@ -344,7 +367,7 @@ const styles = StyleSheet.create({
   },
   statLabel: {
     marginTop: space[5],
-    fontSize: 11,
+    fontSize: 12,
   },
   statDivider: {
     width: StyleSheet.hairlineWidth,
