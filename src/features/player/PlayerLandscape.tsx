@@ -1,8 +1,8 @@
 import React from 'react';
 import type { PlayerLayoutProps } from './playerTypes';
-import { PlayerLandscapeThemeView } from './PlayerThemes';
+import { PlayerStageLandscapeView } from './PlayerStageThemes';
 
-/** 横屏播放页入口：三套主题各有专属横屏布局，沉浸歌词模式自适应全宽。 */
+/** 横屏播放页入口：与竖屏共用四套歌词主题，内部自适应横屏排版。 */
 export function PlayerLandscape(props: PlayerLayoutProps) {
-  return <PlayerLandscapeThemeView {...props} />;
+  return <PlayerStageLandscapeView {...props} />;
 }

@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 const THEME_MODES: ThemePreference[] = ['system', 'light', 'dark'];
 const REPEAT_MODES: RepeatMode[] = ['off', 'all', 'one'];
-const LAYOUTS: PlayerLayout[] = ['minimal', 'cover', 'theater'];
+const LAYOUTS: PlayerLayout[] = ['theater', 'minimal', 'cover', 'disc'];
 
 function mergeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') {

@@ -12,6 +12,7 @@ interface SliderProps {
   max: number;
   color: string;
   trackColor: string;
+  thumbBorderColor?: string;
   onSlideEnd: (value: number) => void;
 }
 
@@ -22,6 +23,7 @@ export function Slider({
   max,
   color,
   trackColor,
+  thumbBorderColor,
   onSlideEnd,
 }: SliderProps) {
   const { colors } = useTheme();
@@ -144,7 +146,7 @@ export function Slider({
               styles.thumb,
               {
                 backgroundColor: color,
-                borderColor: colors.surface,
+                borderColor: thumbBorderColor ?? colors.surface,
                 shadowColor: colors.shadow,
               },
             ]}

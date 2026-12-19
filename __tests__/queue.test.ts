@@ -21,10 +21,11 @@ describe('repeat and layout cycles', () => {
   });
 
   it('cycles the three player layouts', () => {
-    expect(nextLayout('minimal')).toBe('cover');
-    expect(nextLayout('cover')).toBe('theater');
-    expect(nextLayout('theater')).toBe('minimal');
-    expect(Object.keys(LAYOUT_LABELS)).toHaveLength(3);
+    expect(nextLayout('minimal')).toBe('theater');
+    expect(nextLayout('theater')).toBe('cover');
+    expect(nextLayout('cover')).toBe('disc');
+    expect(nextLayout('disc')).toBe('minimal');
+    expect(Object.keys(LAYOUT_LABELS)).toHaveLength(4);
   });
 });
 

@@ -1,8 +1,8 @@
 import React from 'react';
 import type { PlayerLayoutProps } from './playerTypes';
-import { PlayerThemeView } from './PlayerThemes';
+import { PlayerStageView } from './PlayerStageThemes';
 
-/** 竖屏播放页入口：按当前布局渲染极简 / 封面 / 液态玻璃三种主题。 */
+/** 竖屏播放页入口：清透 / 液态玻璃 / 封面 / 圆盘四套歌词主题。 */
 export function PlayerPortrait(props: PlayerLayoutProps) {
-  return <PlayerThemeView {...props} />;
+  return <PlayerStageView {...props} />;
 }

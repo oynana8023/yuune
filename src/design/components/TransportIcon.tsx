@@ -1,136 +1,52 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import Svg, { Path, Rect } from 'react-native-svg';
+
+export type TransportIconName = 'prev' | 'play' | 'pause' | 'next';
 
 interface TransportIconProps {
-  name: 'play' | 'pause' | 'next' | 'prev';
+  name: TransportIconName;
   size?: number;
   color: string;
 }
 
-/** 用基础图形绘制播放控制图标，避免引入额外图标依赖。 */
-export function TransportIcon({
-  name,
-  size = 24,
-  color,
-}: TransportIconProps) {
-  if (name === 'play') {
-    return (
-      <View
-        style={[
-          styles.triangle,
-          {
-            borderLeftColor: color,
-            borderLeftWidth: size * 0.8,
-            borderTopWidth: size * 0.48,
-            borderBottomWidth: size * 0.48,
-            marginLeft: size * 0.14,
-          },
-        ]}
-      />
-    );
-  }
-
+/** 与 Icon 同一套 24 网格与圆角语言的播控图标。 */
+export function TransportIcon({ name, size = 26, color }: TransportIconProps) {
   if (name === 'pause') {
     return (
-      <View style={[styles.row, { width: size, height: size }]}>
-        <View
-          style={[
-            styles.pauseBar,
-            {
-              width: size * 0.26,
-              height: size * 0.82,
-              borderRadius: size * 0.08,
-              backgroundColor: color,
-            },
-          ]}
-        />
-        <View
-          style={[
-            styles.pauseBar,
-            {
-              width: size * 0.26,
-              height: size * 0.82,
-              borderRadius: size * 0.08,
-              backgroundColor: color,
-              marginLeft: size * 0.2,
-            },
-          ]}
-        />
-      </View>
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Rect x={6.2} y={5} width={4} height={14} rx={1.8} fill={color} />
+        <Rect x={13.8} y={5} width={4} height={14} rx={1.8} fill={color} />
+      </Svg>
     );
   }
-
   if (name === 'next') {
     return (
-      <View style={[styles.row, { width: size, height: size }]}>
-        <View
-          style={[
-            styles.triangle,
-            {
-              borderLeftColor: color,
-              borderLeftWidth: size * 0.6,
-              borderTopWidth: size * 0.38,
-              borderBottomWidth: size * 0.38,
-            },
-          ]}
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="M5.5 6.2v11.6c0 .8.9 1.3 1.6.8l8.6-5.8c.6-.4.6-1.2 0-1.6L7.1 5.4c-.7-.5-1.6 0-1.6.8z"
+          fill={color}
         />
-        <View
-          style={[
-            styles.bar,
-            {
-              width: Math.max(2, size * 0.12),
-              height: size * 0.76,
-              borderRadius: 2,
-              backgroundColor: color,
-              marginLeft: size * 0.14,
-            },
-          ]}
-        />
-      </View>
+        <Rect x={16.6} y={5.5} width={2.8} height={13} rx={1.4} fill={color} />
+      </Svg>
     );
   }
-
+  if (name === 'prev') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="M18.5 6.2v11.6c0 .8-.9 1.3-1.6.8L8.3 12.8c-.6-.4-.6-1.2 0-1.6l8.6-5.8c.7-.5 1.6 0 1.6.8z"
+          fill={color}
+        />
+        <Rect x={4.6} y={5.5} width={2.8} height={13} rx={1.4} fill={color} />
+      </Svg>
+    );
+  }
   return (
-    <View style={[styles.row, { width: size, height: size }]}>
-      <View
-        style={[
-          styles.bar,
-          {
-            width: Math.max(2, size * 0.12),
-            height: size * 0.76,
-            borderRadius: 2,
-            backgroundColor: color,
-            marginRight: size * 0.14,
-          },
-        ]}
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l10.4-6.8c.6-.4.6-1.4 0-1.8L9.6 4.3c-.7-.4-1.6.1-1.6.9z"
+        fill={color}
       />
-      <View
-        style={[
-          styles.triangle,
-          {
-            borderRightColor: color,
-            borderRightWidth: size * 0.6,
-            borderTopWidth: size * 0.38,
-            borderBottomWidth: size * 0.38,
-          },
-        ]}
-      />
-    </View>
+    </Svg>
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  triangle: {
-    width: 0,
-    height: 0,
-    borderTopColor: 'transparent',
-    borderBottomColor: 'transparent',
-  },
-  bar: {},
-  pauseBar: {},
-});

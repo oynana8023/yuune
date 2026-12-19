@@ -61,4 +61,4 @@ export interface LyricLine {
   text: string;
 }
 
-export type PlayerLayout = 'minimal' | 'cover' | 'theater';
+export type PlayerLayout = 'minimal' | 'cover' | 'theater' | 'disc';

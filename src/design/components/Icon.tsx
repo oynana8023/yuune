@@ -1,5 +1,12 @@
 import React from 'react';
-import { View, type ViewStyle } from 'react-native';
+import Svg, {
+  Circle,
+  Line,
+  Path,
+  Polygon,
+  Polyline,
+  Rect,
+} from 'react-native-svg';
 
 export type IconName =
   | 'search'
@@ -39,1163 +46,325 @@ interface IconProps {
   name: IconName;
   size?: number;
   color: string;
+  /** 仅心形图标支持填充状态 */
+  filled?: boolean;
 }
 
-/** 用基础 View 绘制的一套线性图标，避免引入图标依赖。 */
-export function Icon({ name, size = 22, color }: IconProps) {
-  const s = size;
-  const stroke = Math.max(1.6, s * 0.09);
-  const cap = stroke;
+const HEART_PATH =
+  'M20.8 5.1a5.4 5.4 0 0 0-7.6 0L12 6.3l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6l1.2 1.2L12 21.4l7.6-7.5 1.2-1.2a5.4 5.4 0 0 0 0-7.6z';
 
-  if (name === 'search') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            width: s * 0.66,
-            height: s * 0.66,
-            borderRadius: s * 0.33,
-            borderWidth: stroke,
-            borderColor: color,
-            top: s * 0.08,
-            left: s * 0.08,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            width: s * 0.34,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-            top: s * 0.74 - stroke / 2,
-            left: s * 0.57,
-            transform: [{ rotate: '45deg' }],
-          }}
-        />
-      </View>
-    );
-  }
+/** 统一线性图标：24 网格、圆角端点、同一线宽，替换旧的 View 拼接图标。 */
+export function Icon({ name, size = 22, color, filled = false }: IconProps) {
+  const stroke = color;
+  const strokeProps = {
+    stroke,
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    fill: 'none' as const,
+  };
 
-  if (name === 'music') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.32,
-            top: s * 0.12,
-            width: stroke,
-            height: s * 0.56,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.78,
-            top: s * 0.2,
-            width: stroke,
-            height: s * 0.5,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.32,
-            top: s * 0.12,
-            width: s * 0.48,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.1,
-            top: s * 0.58,
-            width: s * 0.28,
-            height: s * 0.28,
-            borderRadius: s * 0.14,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.56,
-            top: s * 0.64,
-            width: s * 0.28,
-            height: s * 0.28,
-            borderRadius: s * 0.14,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'user') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.31,
-            top: s * 0.1,
-            width: s * 0.38,
-            height: s * 0.38,
-            borderRadius: s * 0.19,
-            borderWidth: stroke,
-            borderColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.14,
-            top: s * 0.6,
-            width: s * 0.72,
-            height: s * 0.32,
-            overflow: 'hidden',
-          }}
-        >
-          <View
-            style={{
-              width: s * 0.72,
-              height: s * 0.72,
-              borderRadius: s * 0.36,
-              borderWidth: stroke,
-              borderColor: color,
-            }}
+  const render = () => {
+    switch (name) {
+      case 'search':
+        return (
+          <>
+            <Circle cx={11} cy={11} r={7} {...strokeProps} />
+            <Line x1={20} y1={20} x2={16.2} y2={16.2} {...strokeProps} />
+          </>
+        );
+      case 'music':
+        return (
+          <>
+            <Path d="M9 18V5l11-2v13" {...strokeProps} />
+            <Circle cx={6.5} cy={18} r={2.5} {...strokeProps} />
+            <Circle cx={17.5} cy={16} r={2.5} {...strokeProps} />
+          </>
+        );
+      case 'user':
+        return (
+          <>
+            <Circle cx={12} cy={8} r={4} {...strokeProps} />
+            <Path d="M4 21c0-4 3.6-6 8-6s8 2 8 6" {...strokeProps} />
+          </>
+        );
+      case 'heart':
+        return (
+          <Path
+            d={HEART_PATH}
+            {...strokeProps}
+            fill={filled ? color : 'none'}
           />
-        </View>
-      </View>
-    );
-  }
-
-  if (name === 'heart') {
-    return (
-      <View
-        style={{
-          width: s,
-          height: s,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.06,
-            top: s * 0.14,
-            width: s * 0.48,
-            height: s * 0.48,
-            borderRadius: s * 0.24,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.46,
-            top: s * 0.14,
-            width: s * 0.48,
-            height: s * 0.48,
-            borderRadius: s * 0.24,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.27,
-            top: s * 0.33,
-            width: s * 0.46,
-            height: s * 0.46,
-            backgroundColor: color,
-            transform: [{ rotate: '45deg' }],
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'more') {
-    const dot = Math.max(2.4, s * 0.14);
-    return (
-      <View
-        style={{
-          width: s,
-          height: s,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingHorizontal: s * 0.12,
-        }}
-      >
-        {[0, 1, 2].map(index => (
-          <View
-            key={index}
-            style={{
-              width: dot,
-              height: dot,
-              borderRadius: dot / 2,
-              backgroundColor: color,
-            }}
-          />
-        ))}
-      </View>
-    );
-  }
-
-  if (name === 'back' || name === 'chevronRight' || name === 'chevronDown') {
-    const len = s * 0.42;
-    const border: ViewStyle =
-      name === 'back'
-        ? { borderLeftWidth: stroke, borderBottomWidth: stroke }
-        : name === 'chevronRight'
-        ? { borderTopWidth: stroke, borderRightWidth: stroke }
-        : { borderRightWidth: stroke, borderBottomWidth: stroke };
-    return (
-      <View
-        style={{
-          width: s,
-          height: s,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <View
-          style={[
-            {
-              width: len,
-              height: len,
-              borderColor: color,
-              transform: [{ rotate: '45deg' }],
-            },
-            border,
-            name === 'back' ? { marginLeft: s * 0.08 } : null,
-            name === 'chevronDown' ? { marginTop: -s * 0.1 } : null,
-          ]}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'close') {
-    const len = s * 0.62;
-    return (
-      <View
-        style={{
-          width: s,
-          height: s,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <View
-          style={{
-            position: 'absolute',
-            width: len,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-            transform: [{ rotate: '45deg' }],
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            width: len,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-            transform: [{ rotate: '-45deg' }],
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'check') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.12,
-            top: s * 0.52,
-            width: s * 0.28,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-            transform: [{ rotate: '45deg' }],
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.3,
-            top: s * 0.46,
-            width: s * 0.54,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-            transform: [{ rotate: '-45deg' }],
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'queue') {
-    const widths = [0.72, 0.72, 0.5];
-    return (
-      <View style={{ width: s, height: s }}>
-        {widths.map((width, index) => (
-          <View
-            key={index}
-            style={{
-              position: 'absolute',
-              left: s * 0.14,
-              top: s * (0.24 + index * 0.24),
-              width: s * width,
-              height: stroke,
-              borderRadius: cap,
-              backgroundColor: color,
-            }}
-          />
-        ))}
-      </View>
-    );
-  }
-
-  if (name === 'lyrics') {
-    const lines = [
-      { width: 0.68, top: 0.24 },
-      { width: 0.5, top: 0.48 },
-      { width: 0.62, top: 0.72 },
-    ];
-    return (
-      <View style={{ width: s, height: s }}>
-        {lines.map((line, index) => (
-          <View
-            key={index}
-            style={{
-              position: 'absolute',
-              left: (s - s * line.width) / 2,
-              top: s * line.top,
-              width: s * line.width,
-              height: stroke,
-              borderRadius: cap,
-              backgroundColor: color,
-              opacity: index === 1 ? 0.55 : 1,
-            }}
-          />
-        ))}
-      </View>
-    );
-  }
-
-  if (name === 'timer' || name === 'clock') {
-    const d = s * (name === 'timer' ? 0.68 : 0.72);
-    const circleTop = name === 'timer' ? s * 0.18 : s * 0.14;
-    return (
-      <View style={{ width: s, height: s }}>
-        {name === 'timer' ? (
-          <View
-            style={{
-              position: 'absolute',
-              left: s * 0.38,
-              top: s * 0.04,
-              width: s * 0.24,
-              height: stroke,
-              borderRadius: cap,
-              backgroundColor: color,
-            }}
-          />
-        ) : null}
-        <View
-          style={{
-            position: 'absolute',
-            left: (s - d) / 2,
-            top: circleTop,
-            width: d,
-            height: d,
-            borderRadius: d / 2,
-            borderWidth: stroke,
-            borderColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.5 - stroke / 2,
-            top: circleTop + s * 0.12,
-            width: stroke,
-            height: s * 0.2,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        {name === 'clock' ? (
-          <View
-            style={{
-              position: 'absolute',
-              left: s * 0.5,
-              top: circleTop + d / 2 - stroke / 2,
-              width: s * 0.18,
-              height: stroke,
-              borderRadius: cap,
-              backgroundColor: color,
-            }}
-          />
-        ) : null}
-      </View>
-    );
-  }
-
-  if (name === 'repeat' || name === 'repeatOne') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.16,
-            top: s * 0.28,
-            width: s * 0.58,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.72,
-            top: s * 0.24,
-            width: 0,
-            height: 0,
-            borderLeftWidth: s * 0.16,
-            borderTopWidth: s * 0.11,
-            borderBottomWidth: s * 0.11,
-            borderLeftColor: color,
-            borderTopColor: 'transparent',
-            borderBottomColor: 'transparent',
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.26,
-            top: s * 0.72,
-            width: s * 0.58,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.12,
-            top: s * 0.68,
-            width: 0,
-            height: 0,
-            borderRightWidth: s * 0.16,
-            borderTopWidth: s * 0.11,
-            borderBottomWidth: s * 0.11,
-            borderRightColor: color,
-            borderTopColor: 'transparent',
-            borderBottomColor: 'transparent',
-          }}
-        />
-        {name === 'repeatOne' ? (
-          <View
-            style={{
-              position: 'absolute',
-              left: s * 0.43,
-              top: s * 0.43,
-              width: s * 0.14,
-              height: s * 0.14,
-              borderRadius: s * 0.07,
-              backgroundColor: color,
-            }}
-          />
-        ) : null}
-      </View>
-    );
-  }
-
-  if (name === 'shuffle') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.14,
-            top: s * 0.36,
-            width: s * 0.6,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-            transform: [{ rotate: '28deg' }],
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.14,
-            top: s * 0.52,
-            width: s * 0.6,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-            transform: [{ rotate: '-28deg' }],
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.74,
-            top: s * 0.18,
-            width: 0,
-            height: 0,
-            borderLeftWidth: s * 0.14,
-            borderTopWidth: s * 0.1,
-            borderBottomWidth: s * 0.1,
-            borderLeftColor: color,
-            borderTopColor: 'transparent',
-            borderBottomColor: 'transparent',
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.74,
-            top: s * 0.6,
-            width: 0,
-            height: 0,
-            borderLeftWidth: s * 0.14,
-            borderTopWidth: s * 0.1,
-            borderBottomWidth: s * 0.1,
-            borderLeftColor: color,
-            borderTopColor: 'transparent',
-            borderBottomColor: 'transparent',
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'plus') {
-    return (
-      <View
-        style={{
-          width: s,
-          height: s,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <View
-          style={{
-            position: 'absolute',
-            width: s * 0.58,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            width: stroke,
-            height: s * 0.58,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'library') {
-    const books = [
-      { left: 0.14, top: 0.2, width: 0.2, height: 0.64 },
-      { left: 0.4, top: 0.12, width: 0.2, height: 0.72 },
-      { left: 0.66, top: 0.28, width: 0.2, height: 0.56 },
-    ];
-    return (
-      <View style={{ width: s, height: s }}>
-        {books.map((book, index) => (
-          <View
-            key={index}
-            style={{
-              position: 'absolute',
-              left: s * book.left,
-              top: s * book.top,
-              width: s * book.width,
-              height: s * book.height,
-              borderRadius: s * 0.07,
-              borderWidth: stroke,
-              borderColor: color,
-            }}
-          />
-        ))}
-      </View>
-    );
-  }
-
-  if (name === 'sparkle') {
-    return (
-      <View
-        style={{
-          width: s,
-          height: s,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <View
-          style={{
-            position: 'absolute',
-            width: s * 0.18,
-            height: s * 0.76,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            width: s * 0.76,
-            height: s * 0.18,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            width: s * 0.34,
-            height: s * 0.34,
-            borderRadius: s * 0.06,
-            backgroundColor: color,
-            opacity: 0.9,
-            transform: [{ rotate: '45deg' }],
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.76,
-            top: s * 0.1,
-            width: s * 0.1,
-            height: s * 0.1,
-            borderRadius: s * 0.05,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'settings') {
-    const rows = [
-      { top: 0.24, knobLeft: 0.26 },
-      { top: 0.48, knobLeft: 0.56 },
-      { top: 0.72, knobLeft: 0.38 },
-    ];
-    const knob = s * 0.2;
-    return (
-      <View style={{ width: s, height: s }}>
-        {rows.map((row, index) => (
-          <React.Fragment key={index}>
-            <View
-              style={{
-                position: 'absolute',
-                left: s * 0.14,
-                top: s * row.top + knob / 2 - stroke / 2,
-                width: s * 0.72,
-                height: stroke,
-                borderRadius: cap,
-                backgroundColor: color,
-                opacity: 0.55,
-              }}
+        );
+      case 'more':
+        return (
+          <>
+            <Circle cx={5} cy={12} r={1.6} fill={color} />
+            <Circle cx={12} cy={12} r={1.6} fill={color} />
+            <Circle cx={19} cy={12} r={1.6} fill={color} />
+          </>
+        );
+      case 'back':
+        return <Path d="M15 5l-7 7 7 7" {...strokeProps} />;
+      case 'chevronRight':
+        return <Path d="M9 5l7 7-7 7" {...strokeProps} />;
+      case 'chevronDown':
+        return <Path d="M5 9l7 7 7-7" {...strokeProps} />;
+      case 'close':
+        return (
+          <>
+            <Line x1={6} y1={6} x2={18} y2={18} {...strokeProps} />
+            <Line x1={18} y1={6} x2={6} y2={18} {...strokeProps} />
+          </>
+        );
+      case 'check':
+        return <Path d="M4 12.5l5 5L20 6.5" {...strokeProps} />;
+      case 'queue':
+        return (
+          <>
+            <Line x1={8} y1={6} x2={20} y2={6} {...strokeProps} />
+            <Line x1={8} y1={12} x2={20} y2={12} {...strokeProps} />
+            <Line x1={8} y1={18} x2={20} y2={18} {...strokeProps} />
+            <Circle cx={3.8} cy={6} r={1.2} fill={color} />
+            <Circle cx={3.8} cy={12} r={1.2} fill={color} />
+            <Circle cx={3.8} cy={18} r={1.2} fill={color} />
+          </>
+        );
+      case 'lyrics':
+        return (
+          <>
+            <Line x1={4} y1={7} x2={20} y2={7} {...strokeProps} />
+            <Line x1={4} y1={12} x2={14} y2={12} {...strokeProps} />
+            <Line x1={4} y1={17} x2={17} y2={17} {...strokeProps} />
+          </>
+        );
+      case 'timer':
+        return (
+          <>
+            <Circle cx={12} cy={13.5} r={7.5} {...strokeProps} />
+            <Path d="M12 10v3.8l2.5 1.8" {...strokeProps} />
+            <Line x1={9.5} y1={3} x2={14.5} y2={3} {...strokeProps} />
+            <Line x1={12} y1={3} x2={12} y2={5.5} {...strokeProps} />
+          </>
+        );
+      case 'repeat':
+        return (
+          <>
+            <Polyline points="17 3 21 7 17 11" {...strokeProps} />
+            <Path d="M3 12V10a3 3 0 0 1 3-3h15" {...strokeProps} />
+            <Polyline points="7 21 3 17 7 13" {...strokeProps} />
+            <Path d="M21 12v2a3 3 0 0 1-3 3H3" {...strokeProps} />
+          </>
+        );
+      case 'repeatOne':
+        return (
+          <>
+            <Polyline points="17 3 21 7 17 11" {...strokeProps} />
+            <Path d="M3 12V10a3 3 0 0 1 3-3h15" {...strokeProps} />
+            <Polyline points="7 21 3 17 7 13" {...strokeProps} />
+            <Path d="M21 12v2a3 3 0 0 1-3 3H3" {...strokeProps} />
+            <Path d="M11.6 11l1.4-1v5" {...strokeProps} />
+          </>
+        );
+      case 'shuffle':
+        return (
+          <>
+            <Path d="M3 7h3.2c3.8 0 5.6 10 9.6 10H21" {...strokeProps} />
+            <Path
+              d="M3 17h3.2c2.2 0 3.6-3.2 5.2-5.8C13 8.7 14.4 7 16.2 7H21"
+              {...strokeProps}
             />
-            <View
-              style={{
-                position: 'absolute',
-                left: s * row.knobLeft,
-                top: s * row.top,
-                width: knob,
-                height: knob,
-                borderRadius: knob / 2,
-                backgroundColor: color,
-              }}
+            <Polyline points="18 4 21 7 18 10" {...strokeProps} />
+            <Polyline points="18 14 21 17 18 20" {...strokeProps} />
+          </>
+        );
+      case 'plus':
+        return (
+          <>
+            <Line x1={12} y1={5} x2={12} y2={19} {...strokeProps} />
+            <Line x1={5} y1={12} x2={19} y2={12} {...strokeProps} />
+          </>
+        );
+      case 'library':
+        return (
+          <>
+            <Line x1={4} y1={4} x2={4} y2={20} {...strokeProps} />
+            <Line x1={8.5} y1={6} x2={8.5} y2={20} {...strokeProps} />
+            <Line x1={13} y1={4} x2={13} y2={20} {...strokeProps} />
+            <Path d="M17 5l3.5 14" {...strokeProps} />
+          </>
+        );
+      case 'sparkle':
+        return (
+          <>
+            <Path
+              d="M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8L11 3z"
+              {...strokeProps}
             />
-          </React.Fragment>
-        ))}
-      </View>
-    );
-  }
-
-  if (name === 'chart') {
-    const bars = [
-      { left: 0.14, height: 0.34 },
-      { left: 0.41, height: 0.56 },
-      { left: 0.68, height: 0.44 },
-    ];
-    return (
-      <View style={{ width: s, height: s }}>
-        {bars.map((bar, index) => (
-          <View
-            key={index}
-            style={{
-              position: 'absolute',
-              left: s * bar.left,
-              bottom: s * 0.14,
-              width: s * 0.18,
-              height: s * bar.height,
-              borderRadius: s * 0.09,
-              backgroundColor: color,
-              opacity: index === 1 ? 1 : 0.6,
-            }}
+            <Path
+              d="M19 14l.7 2.3L22 17l-2.3.7L19 20l-.7-2.3L16 17l2.3-.7L19 14z"
+              {...strokeProps}
+            />
+          </>
+        );
+      case 'settings':
+        return (
+          <>
+            <Path d="M20 7h-8" {...strokeProps} />
+            <Path d="M16 17H4" {...strokeProps} />
+            <Circle cx={8} cy={7} r={3} {...strokeProps} />
+            <Circle cx={16} cy={17} r={3} {...strokeProps} />
+          </>
+        );
+      case 'chart':
+        return (
+          <>
+            <Line
+              x1={6}
+              y1={20}
+              x2={6}
+              y2={14}
+              {...strokeProps}
+              strokeWidth={2.2}
+            />
+            <Line
+              x1={12}
+              y1={20}
+              x2={12}
+              y2={4}
+              {...strokeProps}
+              strokeWidth={2.2}
+            />
+            <Line
+              x1={18}
+              y1={20}
+              x2={18}
+              y2={10}
+              {...strokeProps}
+              strokeWidth={2.2}
+            />
+          </>
+        );
+      case 'disc':
+        return (
+          <>
+            <Circle cx={12} cy={12} r={9} {...strokeProps} />
+            <Circle cx={12} cy={12} r={2.2} fill={color} />
+          </>
+        );
+      case 'clock':
+        return (
+          <>
+            <Circle cx={12} cy={12} r={9} {...strokeProps} />
+            <Path d="M12 7v5l3.5 2" {...strokeProps} />
+          </>
+        );
+      case 'swap':
+        return (
+          <>
+            <Path d="M4 7h15" {...strokeProps} />
+            <Polyline points="15 3 19 7 15 11" {...strokeProps} />
+            <Path d="M20 17H5" {...strokeProps} />
+            <Polyline points="9 13 5 17 9 21" {...strokeProps} />
+          </>
+        );
+      case 'play':
+        return (
+          <Polygon
+            points="7,4.5 20,12 7,19.5"
+            fill={color}
+            stroke={color}
+            strokeWidth={1.5}
+            strokeLinejoin="round"
           />
-        ))}
-      </View>
-    );
-  }
+        );
+      case 'file':
+        return (
+          <>
+            <Path
+              d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"
+              {...strokeProps}
+            />
+            <Path d="M14 3v5h5" {...strokeProps} />
+            <Line x1={9} y1={13} x2={15} y2={13} {...strokeProps} />
+            <Line x1={9} y1={17} x2={13} y2={17} {...strokeProps} />
+          </>
+        );
+      case 'link':
+        return (
+          <>
+            <Path
+              d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"
+              {...strokeProps}
+            />
+            <Path
+              d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"
+              {...strokeProps}
+            />
+          </>
+        );
+      case 'repo':
+        return (
+          <>
+            <Line x1={6} y1={3} x2={6} y2={15} {...strokeProps} />
+            <Circle cx={18} cy={6} r={3} {...strokeProps} />
+            <Circle cx={6} cy={18} r={3} {...strokeProps} />
+            <Path d="M18 9a9 9 0 0 1-9 9" {...strokeProps} />
+          </>
+        );
+      case 'folder':
+        return (
+          <Path
+            d="M3 7a2 2 0 0 1 2-2h4.5l2 2.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"
+            {...strokeProps}
+          />
+        );
+      case 'trash':
+        return (
+          <>
+            <Polyline points="4 7 20 7" {...strokeProps} />
+            <Path
+              d="M18 7l-1 13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 7"
+              {...strokeProps}
+            />
+            <Path
+              d="M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"
+              {...strokeProps}
+            />
+            <Line x1={10} y1={11} x2={10} y2={17} {...strokeProps} />
+            <Line x1={14} y1={11} x2={14} y2={17} {...strokeProps} />
+          </>
+        );
+      case 'info':
+        return (
+          <>
+            <Circle cx={12} cy={12} r={9} {...strokeProps} />
+            <Line x1={12} y1={11} x2={12} y2={16} {...strokeProps} />
+            <Circle cx={12} cy={8} r={0.9} fill={color} />
+          </>
+        );
+      case 'lock':
+        return (
+          <>
+            <Rect
+              x={4}
+              y={10.5}
+              width={16}
+              height={10.5}
+              rx={2.5}
+              {...strokeProps}
+            />
+            <Path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" {...strokeProps} />
+          </>
+        );
+      default:
+        return null;
+    }
+  };
 
-  if (name === 'disc') {
-    const d = s * 0.74;
-    const center = s * 0.22;
-    return (
-      <View
-        style={{
-          width: s,
-          height: s,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <View
-          style={{
-            position: 'absolute',
-            width: d,
-            height: d,
-            borderRadius: d / 2,
-            borderWidth: stroke,
-            borderColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            width: center,
-            height: center,
-            borderRadius: center / 2,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'swap') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.14,
-            top: s * 0.3,
-            width: s * 0.58,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.7,
-            top: s * 0.24,
-            width: 0,
-            height: 0,
-            borderLeftWidth: s * 0.15,
-            borderTopWidth: s * 0.1,
-            borderBottomWidth: s * 0.1,
-            borderLeftColor: color,
-            borderTopColor: 'transparent',
-            borderBottomColor: 'transparent',
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.28,
-            top: s * 0.7,
-            width: s * 0.58,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.13,
-            top: s * 0.64,
-            width: 0,
-            height: 0,
-            borderRightWidth: s * 0.15,
-            borderTopWidth: s * 0.1,
-            borderBottomWidth: s * 0.1,
-            borderRightColor: color,
-            borderTopColor: 'transparent',
-            borderBottomColor: 'transparent',
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'play') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.29,
-            top: s * 0.22,
-            width: 0,
-            height: 0,
-            borderTopWidth: s * 0.28,
-            borderBottomWidth: s * 0.28,
-            borderLeftWidth: s * 0.46,
-            borderTopColor: 'transparent',
-            borderBottomColor: 'transparent',
-            borderLeftColor: color,
-            borderRadius: cap,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'file') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.22,
-            top: s * 0.1,
-            width: s * 0.56,
-            height: s * 0.8,
-            borderWidth: stroke,
-            borderColor: color,
-            borderRadius: s * 0.14,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.36,
-            top: s * 0.44,
-            width: s * 0.26,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.36,
-            top: s * 0.6,
-            width: s * 0.18,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'link') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.08,
-            top: s * 0.4,
-            width: s * 0.42,
-            height: s * 0.26,
-            borderWidth: stroke,
-            borderColor: color,
-            borderRadius: s * 0.13,
-            transform: [{ rotate: '-45deg' }],
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.48,
-            top: s * 0.34,
-            width: s * 0.42,
-            height: s * 0.26,
-            borderWidth: stroke,
-            borderColor: color,
-            borderRadius: s * 0.13,
-            transform: [{ rotate: '-45deg' }],
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'repo') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.18,
-            top: s * 0.12,
-            width: s * 0.64,
-            height: s * 0.76,
-            borderWidth: stroke,
-            borderColor: color,
-            borderRadius: s * 0.14,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.38,
-            top: s * 0.12,
-            width: stroke,
-            height: s * 0.76,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.52,
-            top: s * 0.38,
-            width: s * 0.18,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.52,
-            top: s * 0.54,
-            width: s * 0.12,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'folder') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.14,
-            top: s * 0.22,
-            width: s * 0.34,
-            height: s * 0.18,
-            borderRadius: s * 0.08,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.1,
-            top: s * 0.32,
-            width: s * 0.8,
-            height: s * 0.54,
-            borderWidth: stroke,
-            borderColor: color,
-            borderRadius: s * 0.14,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'trash') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.39,
-            top: s * 0.1,
-            width: s * 0.22,
-            height: s * 0.14,
-            borderWidth: stroke,
-            borderBottomWidth: 0,
-            borderColor: color,
-            borderTopLeftRadius: s * 0.08,
-            borderTopRightRadius: s * 0.08,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.2,
-            top: s * 0.24,
-            width: s * 0.6,
-            height: stroke,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.26,
-            top: s * 0.34,
-            width: s * 0.48,
-            height: s * 0.54,
-            borderWidth: stroke,
-            borderColor: color,
-            borderRadius: s * 0.12,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.41,
-            top: s * 0.46,
-            width: stroke,
-            height: s * 0.28,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.59 - stroke,
-            top: s * 0.46,
-            width: stroke,
-            height: s * 0.28,
-            borderRadius: cap,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'info') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.1,
-            top: s * 0.1,
-            width: s * 0.8,
-            height: s * 0.8,
-            borderWidth: stroke,
-            borderColor: color,
-            borderRadius: s * 0.4,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.46,
-            top: s * 0.28,
-            width: s * 0.08,
-            height: s * 0.08,
-            borderRadius: s * 0.04,
-            backgroundColor: color,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.46,
-            top: s * 0.44,
-            width: s * 0.08,
-            height: s * 0.28,
-            borderRadius: s * 0.04,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    );
-  }
-
-  if (name === 'lock') {
-    return (
-      <View style={{ width: s, height: s }}>
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.3,
-            top: s * 0.12,
-            width: s * 0.4,
-            height: s * 0.34,
-            borderWidth: stroke,
-            borderBottomWidth: 0,
-            borderColor: color,
-            borderTopLeftRadius: s * 0.2,
-            borderTopRightRadius: s * 0.2,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.2,
-            top: s * 0.42,
-            width: s * 0.6,
-            height: s * 0.46,
-            borderWidth: stroke,
-            borderColor: color,
-            borderRadius: s * 0.14,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: s * 0.46,
-            top: s * 0.58,
-            width: s * 0.08,
-            height: s * 0.14,
-            borderRadius: s * 0.04,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    );
-  }
-
-  return <View style={{ width: s, height: s }} />;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      {render()}
+    </Svg>
+  );
 }

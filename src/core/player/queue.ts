@@ -68,18 +68,22 @@ export const REPEAT_LABELS: Record<RepeatMode, string> = {
 
 export function nextLayout(layout: PlayerLayout): PlayerLayout {
   if (layout === 'minimal') {
+    return 'theater';
+  }
+  if (layout === 'theater') {
     return 'cover';
   }
   if (layout === 'cover') {
-    return 'theater';
+    return 'disc';
   }
   return 'minimal';
 }
 
 export const LAYOUT_LABELS: Record<PlayerLayout, string> = {
-  minimal: '极简',
+  minimal: '清透',
   cover: '封面',
   theater: '液态玻璃',
+  disc: '圆盘',
 };
 
 /** 在给定队列与循环模式下计算下一首下标；无下一首时返回 -1。 */
