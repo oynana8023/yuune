@@ -78,17 +78,15 @@ export function SettingsScreen() {
 
   const renderSwitchRow = (
     label: string,
-    description: string,
     value: boolean,
     onChange: (next: boolean) => void,
   ) => (
     <View style={styles.switchRow}>
-      <View style={styles.switchInfo}>
-        <Text style={[styles.rowLabel, { color: colors.text }]}>{label}</Text>
-        <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
-          {description}
-        </Text>
-      </View>
+      <Text
+        style={[styles.rowLabel, styles.switchInfo, { color: colors.text }]}
+      >
+        {label}
+      </Text>
       <Switch
         value={value}
         onValueChange={onChange}
@@ -155,7 +153,6 @@ export function SettingsScreen() {
           </View>
           {renderSwitchRow(
             '封面取色主题',
-            '从当前封面提取主色，实时驱动界面主色',
             settings.appearance.dynamicColor,
             next => {
               updateSettings(prev => ({
@@ -166,7 +163,6 @@ export function SettingsScreen() {
           )}
           {renderSwitchRow(
             '减弱动效',
-            '关闭页面和播放器的展开过渡动画',
             settings.appearance.reducedMotion,
             next => {
               updateSettings(prev => ({
@@ -232,7 +228,6 @@ export function SettingsScreen() {
           </View>
           {renderSwitchRow(
             '随机播放',
-            '新开始播放时默认开启随机顺序',
             settings.playback.defaultShuffle,
             next => {
               updateSettings(prev => ({
@@ -243,7 +238,6 @@ export function SettingsScreen() {
           )}
           {renderSwitchRow(
             '状态栏歌词',
-            '播放时在系统通知栏显示当前歌词行（需歌词插件支持）',
             settings.playback.statusBarLyrics,
             next => {
               updateSettings(prev => ({
@@ -276,17 +270,13 @@ export function SettingsScreen() {
               插件管理
             </Text>
             <Text style={[styles.entryHint, { color: colors.textMuted }]}>
-              {enabledPlugins}/{plugins.length} 已启用 ›
+              {enabledPlugins}/{plugins.length} ›
             </Text>
           </Pressable>
-          <Text style={[styles.note, { color: colors.textMuted }]}>
-            予音本体不内置任何音源。插件通过声明式请求模板取源，只负责搜索与解析，不破解
-            VIP、不提供下载。
-          </Text>
         </View>
 
         <Text style={[styles.groupTitle, { color: colors.textMuted }]}>
-          隐私
+          数据
         </Text>
         <View
           style={[
@@ -294,33 +284,23 @@ export function SettingsScreen() {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
-          <Text style={[styles.note, { color: colors.textMuted }]}>
-            歌单、收藏、播放记录和设置全部只保存在本机，不联网上报，不接入统计或广告
-            SDK，不采集任何隐私数据。网络仅用于插件取源、在线补齐本地歌曲信息与加载封面。
-          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="清空本地数据"
             onPress={() => setClearVisible(true)}
             style={({ pressed }) => [
               styles.clearRow,
-              {
-                borderTopColor: colors.border,
-                opacity: pressed ? 0.6 : 1,
-              },
+              { opacity: pressed ? 0.6 : 1 },
             ]}
           >
             <Text style={[styles.clearText, { color: colors.danger }]}>
               清空本地数据
             </Text>
-            <Text style={[styles.entryHint, { color: colors.textMuted }]}>
-              歌单 · 收藏 · 记录 · 插件 · 设置 · 识别缓存
-            </Text>
           </Pressable>
         </View>
 
         <Text style={[styles.footer, { color: colors.textMuted }]}>
-          予音 Yuune 0.0.1
+          予音 Yuune
         </Text>
       </ScrollView>
 
@@ -331,7 +311,6 @@ export function SettingsScreen() {
         actions={[
           {
             label: '确认清空',
-            hint: '不会删除本机音乐文件',
             danger: true,
             onPress: handleClearData,
           },
@@ -376,11 +355,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
-  rowDesc: {
-    marginTop: 4,
-    fontSize: 12,
-    lineHeight: 18,
-  },
   pillWrap: {
     marginTop: space[8],
     marginBottom: space[8],
@@ -422,18 +396,10 @@ const styles = StyleSheet.create({
   entryHint: {
     fontSize: 12,
   },
-  note: {
-    fontSize: 12,
-    lineHeight: 19,
-    marginTop: space[4],
-  },
   clearRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: space[12],
-    paddingTop: space[12],
-    borderTopWidth: StyleSheet.hairlineWidth,
     minHeight: 44,
   },
   clearText: {

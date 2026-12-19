@@ -74,14 +74,11 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
         <Icon name="chevronDown" size={20} color={colors.text} />
       </Pressable>
       <View style={styles.headerCenter}>
-        <Text style={[styles.headerKicker, { color: colors.textMuted }]}>
-          正在播放
-        </Text>
         <Text
           numberOfLines={1}
-          style={[styles.headerLabel, { color: colors.text }]}
+          style={[styles.headerLabel, { color: colors.textMuted }]}
         >
-          {track.album || '予音'}
+          {track.album || '正在播放'}
         </Text>
       </View>
       <Pressable
@@ -169,9 +166,6 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
     if (layout === 'minimal') {
       return (
         <View style={styles.minimalBox}>
-          <Text style={[styles.minimalKicker, { color: colors.accent }]}>
-            予音 · 正在播放
-          </Text>
           <Text
             numberOfLines={2}
             style={[styles.minimalTitle, { color: colors.text }]}
@@ -206,9 +200,9 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
             >
               {activeText ||
                 (lyricsLoading
-                  ? '正在寻找歌词…'
+                  ? '正在加载歌词'
                   : lines.length === 0
-                  ? track.album || '予音 · 你喜欢音乐，我喜欢你~'
+                  ? track.album || ''
                   : '')}
             </Text>
           </View>
@@ -269,14 +263,7 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
                   <Icon name="lyrics" size={22} color={colors.accent} />
                 </View>
                 <Text style={[styles.lyricsEmptyTitle, { color: colors.text }]}>
-                  {lyricsLoading ? '正在寻找歌词…' : '暂无歌词'}
-                </Text>
-                <Text
-                  style={[styles.lyricsEmptyDesc, { color: colors.textMuted }]}
-                >
-                  {lyricsLoading
-                    ? '歌词会从具备歌词能力的插件获取'
-                    : '安装支持歌词能力的插件后，这里会随播放逐行高亮'}
+                  {lyricsLoading ? '正在加载歌词' : '暂无歌词'}
                 </Text>
               </View>
             )}
@@ -346,7 +333,7 @@ export function PlayerPortrait(props: PlayerLayoutProps) {
           >
             {activeText ||
               (lyricsLoading
-                ? '正在寻找歌词…'
+                ? '正在加载歌词'
                 : lines.length > 0
                 ? '· · ·'
                 : '暂无歌词')}

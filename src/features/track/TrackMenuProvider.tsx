@@ -328,7 +328,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
             </View>
             {playlists.length === 0 ? (
               <Text style={[styles.blank, { color: colors.textMuted }]}>
-                还没有歌单，先在上方创建一个吧
+                还没有歌单
               </Text>
             ) : (
               playlists.map(playlist => (
@@ -368,7 +368,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
               <View style={styles.loadingBox}>
                 <ActivityIndicator color={colors.accent} />
                 <Text style={[styles.blank, { color: colors.textMuted }]}>
-                  正在搜索可用音源…
+                  正在搜索…
                 </Text>
               </View>
             ) : null}
@@ -392,7 +392,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
             candidates &&
             candidates.length === 0 ? (
               <Text style={[styles.blank, { color: colors.textMuted }]}>
-                没有找到可替换的音源，请确认已安装并启用支持搜索的插件
+                没有找到可替换音源
               </Text>
             ) : null}
             {!sourceLoading && candidates

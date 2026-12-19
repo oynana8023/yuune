@@ -93,7 +93,8 @@ interface LibraryContextValue {
   deletePlaylist: (playlistId: string) => void;
   addToPlaylist: (playlistId: string, track: Track) => void;
   removeFromPlaylist: (playlistId: string, trackId: string) => void;
-  recordPlay: (track: Track) => void;
+  recordPlay: (track: Track) => number;
+  recordListenTime: (playedAt: number, deltaMs: number) => void;
   resetUserData: () => Promise<void>;
 }
 
@@ -165,12 +166,20 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       );
       setHistory(
         Array.isArray(stats.history)
-          ? stats.history.filter(
-              item =>
-                Boolean(item) &&
-                typeof item.trackId === 'string' &&
-                typeof item.playedAt === 'number',
-            )
+          ? stats.history
+              .filter(
+                item =>
+                  Boolean(item) &&
+                  typeof item.trackId === 'string' &&
+                  typeof item.playedAt === 'number',
+              )
+              .map(item => ({
+                ...item,
+                listenedMs:
+                  typeof item.listenedMs === 'number' && item.listenedMs >= 0
+                    ? item.listenedMs
+                    : 0,
+              }))
           : [],
       );
       setRecentTracks(
@@ -520,20 +529,37 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const recordPlay = useCallback((track: Track) => {
+  const recordPlay = useCallback((track: Track): number => {
+    const playedAt = Date.now();
     const event: PlayEvent = {
       trackId: track.id,
       title: track.title,
       artist: track.artist,
       album: track.album,
-      playedAt: Date.now(),
+      playedAt,
       durationMs: track.duration > 0 ? track.duration : 0,
+      listenedMs: 0,
     };
     setHistory(prev => [event, ...prev].slice(0, MAX_HISTORY));
     setRecentTracks(prev =>
       [track, ...prev.filter(item => item.id !== track.id)].slice(
         0,
         MAX_RECENT_TRACKS,
+      ),
+    );
+    return playedAt;
+  }, []);
+
+  const recordListenTime = useCallback((playedAt: number, deltaMs: number) => {
+    if (!Number.isFinite(deltaMs) || deltaMs <= 0) {
+      return;
+    }
+    const rounded = Math.round(deltaMs);
+    setHistory(prev =>
+      prev.map(event =>
+        event.playedAt === playedAt
+          ? { ...event, listenedMs: (event.listenedMs ?? 0) + rounded }
+          : event,
       ),
     );
   }, []);
@@ -580,6 +606,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       addToPlaylist,
       removeFromPlaylist,
       recordPlay,
+      recordListenTime,
       resetUserData,
     }),
     [
@@ -604,6 +631,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       addToPlaylist,
       removeFromPlaylist,
       recordPlay,
+      recordListenTime,
       resetUserData,
     ],
   );

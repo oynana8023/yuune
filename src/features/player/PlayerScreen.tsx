@@ -176,7 +176,6 @@ export function PlayerScreen() {
         <View style={styles.emptyWrap}>
           <EmptyState
             title="还没有正在播放的歌曲"
-            description="从曲库或搜索里挑一首歌开始播放"
             actionLabel="返回"
             onAction={close}
           />
@@ -256,6 +255,8 @@ export function PlayerScreen() {
           position={position}
           duration={duration}
           onTogglePlay={handleTogglePlay}
+          onNext={handleNext}
+          onPrevious={handlePrevious}
           onClose={() => setStageVisible(false)}
           onSeek={handleSeek}
         />
@@ -393,9 +394,6 @@ export function PlayerScreen() {
             </Text>
           </Pressable>
         ) : null}
-        <Text style={[styles.sleepNote, { color: colors.textMuted }]}>
-          最后 30 秒会渐弱音量后暂停播放；定时仅在本机生效，不常驻后台。
-        </Text>
       </BottomSheet>
     </View>
   );
@@ -460,10 +458,5 @@ const styles = StyleSheet.create({
   sleepLabel: {
     fontSize: 15,
     fontWeight: '500',
-  },
-  sleepNote: {
-    marginTop: space[12],
-    fontSize: 12,
-    lineHeight: 18,
   },
 });

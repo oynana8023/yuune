@@ -390,8 +390,9 @@ class PlaybackService : MediaSessionService() {
         manager.notify(LYRIC_NOTIFICATION_ID, notification)
     }
 
-    private fun publishState() {
-        val exo = player ?: return
+    /** 在主线程读取 ExoPlayer 的实时播放快照（位置 / 时长 / 状态）。 */
+    fun snapshotState(): PlaybackBus.State? {
+        val exo = player ?: return null
         val status = when {
             exo.playerError != null -> "error"
             exo.playbackState == Player.STATE_BUFFERING -> "buffering"
@@ -402,15 +403,18 @@ class PlaybackService : MediaSessionService() {
         }
         val rawDuration = exo.duration
         val duration = if (rawDuration == C.TIME_UNSET || rawDuration < 0) 0L else rawDuration
-        PlaybackBus.publish(
-            PlaybackBus.State(
-                status = status,
-                index = exo.currentMediaItemIndex,
-                position = exo.currentPosition.coerceAtLeast(0L),
-                duration = duration,
-                playing = exo.isPlaying,
-                buffering = exo.playbackState == Player.STATE_BUFFERING,
-            ),
+        return PlaybackBus.State(
+            status = status,
+            index = exo.currentMediaItemIndex.coerceAtLeast(0),
+            position = exo.currentPosition.coerceAtLeast(0L),
+            duration = duration,
+            playing = exo.isPlaying,
+            buffering = exo.playbackState == Player.STATE_BUFFERING,
         )
+    }
+
+    private fun publishState() {
+        val state = snapshotState() ?: return
+        PlaybackBus.publish(state)
     }
 }

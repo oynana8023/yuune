@@ -37,7 +37,10 @@ export function buildRecap(
   days = 7,
 ): RecapSummary {
   const totalPlays = history.length;
-  const totalMs = history.reduce((sum, item) => sum + (item.durationMs || 0), 0);
+  const totalMs = history.reduce(
+    (sum, item) => sum + Math.max(0, item.listenedMs ?? 0),
+    0,
+  );
 
   const trackMap = new Map<string, RankedItem>();
   const artistMap = new Map<string, number>();

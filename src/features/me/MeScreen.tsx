@@ -50,9 +50,11 @@ export function MeScreen() {
         <Icon name={icon} size={18} color={colors.accent} />
       </View>
       <Text style={[styles.entryLabel, { color: colors.text }]}>{label}</Text>
-      <Text style={[styles.entryHint, { color: colors.textMuted }]}>
-        {hint}
-      </Text>
+      {hint ? (
+        <Text style={[styles.entryHint, { color: colors.textMuted }]}>
+          {hint}
+        </Text>
+      ) : null}
       <Icon name="chevronRight" size={13} color={colors.textMuted} />
     </Pressable>
   );
@@ -68,9 +70,6 @@ export function MeScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text style={[styles.heading, { color: colors.text }]}>我的</Text>
-        <Text style={[styles.sub, { color: colors.textMuted }]}>
-          所有数据只保存在本机
-        </Text>
 
         <Pressable
           accessibilityRole="button"
@@ -149,7 +148,7 @@ export function MeScreen() {
           {renderEntry('最近播放', `${recentTracks.length} 首`, 'clock', () =>
             navigation.push({ name: 'collection', kind: 'recent' }),
           )}
-          {renderEntry('听歌回顾', '本地统计', 'chart', () =>
+          {renderEntry('听歌回顾', '', 'chart', () =>
             navigation.push({ name: 'recap' }),
           )}
           {renderEntry(

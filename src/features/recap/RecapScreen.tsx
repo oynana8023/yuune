@@ -28,17 +28,10 @@ export function RecapScreen() {
       ]}
     >
       <AmbientBackdrop intensity={0.6} />
-      <PageHeader
-        title="听歌回顾"
-        subtitle="仅保存在本机的播放统计"
-        onBack={navigation.pop}
-      />
+      <PageHeader title="听歌回顾" onBack={navigation.pop} />
       {history.length === 0 ? (
         <View style={styles.emptyWrap}>
-          <EmptyState
-            title="还没有听歌记录"
-            description="播放几首歌后，这里会出现你的本地听歌回顾：最常听的歌、常听的歌手和最近七天的节奏"
-          />
+          <EmptyState title="还没有听歌记录" />
         </View>
       ) : (
         <ScrollView
@@ -250,10 +243,6 @@ export function RecapScreen() {
               </View>
             ))}
           </View>
-
-          <Text style={[styles.footnote, { color: colors.textMuted }]}>
-            所有统计都在本机计算与保存，不上传任何数据。
-          </Text>
         </ScrollView>
       )}
     </View>
@@ -406,10 +395,5 @@ const styles = StyleSheet.create({
   rankCount: {
     fontSize: 12,
     fontVariant: ['tabular-nums'],
-  },
-  footnote: {
-    marginTop: space[24],
-    fontSize: 11,
-    textAlign: 'center',
   },
 });

@@ -172,13 +172,7 @@ export function SearchScreen() {
       );
     }
     if (item.type === 'empty') {
-      return (
-        <EmptyState
-          icon="search"
-          title="没有找到相关音乐"
-          description="换个关键词试试，或检查插件是否已启用"
-        />
-      );
+      return <EmptyState icon="search" title="没有找到相关音乐" />;
     }
     if (item.type === 'pluginHint') {
       return (
@@ -201,9 +195,6 @@ export function SearchScreen() {
           >
             <Icon name="sparkle" size={20} color={colors.accent} />
           </View>
-          <Text style={[styles.pluginHintText, { color: colors.textMuted }]}>
-            当前只搜索了本地曲库，还没有启用音源插件
-          </Text>
           <PrimaryButton
             label="安装音源插件"
             variant="soft"
@@ -249,7 +240,7 @@ export function SearchScreen() {
             value={query}
             onChangeText={setQuery}
             accessibilityLabel="搜索歌曲"
-            placeholder="搜索本地歌曲或插件音源"
+            placeholder="搜索歌曲、歌手、专辑"
             placeholderTextColor={colors.textMuted}
             returnKeyType="search"
             autoCorrect={false}
@@ -265,11 +256,6 @@ export function SearchScreen() {
           <EmptyState
             icon="search"
             title="想听点什么？"
-            description={
-              enabledPlugins.length > 0
-                ? '输入关键词，本地曲库与已启用的插件音源会同时搜索'
-                : '输入关键词搜索本地曲库；安装支持搜索的音源插件后，也能一起搜索外部音源'
-            }
             actionLabel={
               enabledPlugins.length === 0 ? '管理音源插件' : undefined
             }
@@ -292,9 +278,6 @@ export function SearchScreen() {
             ]}
           >
             <ActivityIndicator color={colors.accent} />
-            <Text style={[styles.loadingText, { color: colors.textMuted }]}>
-              正在搜索…
-            </Text>
           </View>
         </View>
       ) : (

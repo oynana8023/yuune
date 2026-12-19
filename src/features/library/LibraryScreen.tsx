@@ -92,7 +92,7 @@ export function LibraryScreen() {
         >
           <Icon name="sparkle" size={13} color={colors.accent} />
           <Text style={[styles.enrichText, { color: colors.accent }]}>
-            正在自动识别本地音乐
+            正在识别本地音乐
             {enrichedCount > 0 ? ` · 已补齐 ${enrichedCount} 首` : ''}
           </Text>
         </View>
@@ -288,7 +288,7 @@ export function LibraryScreen() {
         <View style={styles.centerBox}>
           <ActivityIndicator color={colors.accent} />
           <Text style={[styles.centerText, { color: colors.textMuted }]}>
-            正在扫描本地音乐…
+            扫描中…
           </Text>
         </View>
       );
@@ -302,11 +302,6 @@ export function LibraryScreen() {
               permissionGranted === false
                 ? '需要读取本地音乐权限'
                 : '还没有发现本地音乐'
-            }
-            description={
-              permissionGranted === false
-                ? '予音只读取本机音频文件用于播放，不会上传任何内容。若系统不再弹出授权框，请到系统设置中为「予音」开启读取音频权限'
-                : '把音频文件放进手机后，点击重新扫描'
             }
             actionLabel={
               permissionGranted === false ? '去系统设置授权' : '重新扫描'

@@ -49,7 +49,6 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
           <EmptyState
             icon="disc"
             title="歌单不存在"
-            description="它可能已经被删除"
             actionLabel="返回"
             onAction={navigation.pop}
           />
@@ -97,11 +96,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
 
       {list.length === 0 ? (
         <View style={styles.emptyWrap}>
-          <EmptyState
-            icon="disc"
-            title="歌单还是空的"
-            description="在任意曲目的菜单里选择「添加到歌单」，把喜欢的歌放进来"
-          />
+          <EmptyState icon="disc" title="歌单还是空的" />
         </View>
       ) : (
         <FlatList
@@ -201,7 +196,6 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
           },
           {
             label: '删除歌单',
-            hint: '不会删除本地音乐文件',
             danger: true,
             onPress: () => {
               deletePlaylist(playlist.id);

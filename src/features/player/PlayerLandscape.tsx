@@ -165,16 +165,13 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
                   <Text
                     style={[styles.emptyLyrics, { color: colors.textMuted }]}
                   >
-                    {lyricsLoading ? '正在寻找歌词…' : '暂无歌词'}
+                    {lyricsLoading ? '正在加载歌词' : '暂无歌词'}
                   </Text>
                 </View>
               )}
             </View>
           ) : layout === 'minimal' ? (
             <View style={styles.leftMinimal}>
-              <Text style={[styles.minimalKicker, { color: colors.accent }]}>
-                予音 · 正在播放
-              </Text>
               <Text
                 numberOfLines={2}
                 style={[styles.minimalTitle, { color: colors.text }]}
@@ -194,7 +191,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
                 numberOfLines={2}
                 style={[styles.minimalLyric, { color: colors.textMuted }]}
               >
-                {activeText || track.album || '予音'}
+                {activeText || track.album || ''}
               </Text>
             </View>
           ) : (
@@ -264,7 +261,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
               >
                 {activeText ||
                   (lyricsLoading
-                    ? '正在寻找歌词…'
+                    ? '正在加载歌词'
                     : lines.length > 0
                     ? '· · ·'
                     : '暂无歌词')}

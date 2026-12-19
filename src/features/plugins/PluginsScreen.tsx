@@ -137,12 +137,6 @@ export function PluginsScreen() {
               音源插件
             </Text>
           </View>
-          <Text style={[styles.bannerText, { color: colors.textMuted }]}>
-            予音本体不内置任何音源。支持单独导入本地插件文件、粘贴网络链接，或输入
-            GitHub / Gitee 仓库链接自动读取插件；兼容声明式 JSON 清单与
-            MusicFree 音源脚本（.js）。MusicFree
-            脚本运行在隔离沙箱中，仅开放网络请求能力。
-          </Text>
           <View style={styles.bannerActions}>
             <PrimaryButton
               label={pickingFile ? '选择文件中…' : '导入本地插件'}
@@ -197,7 +191,6 @@ export function PluginsScreen() {
         {plugins.length === 0 ? (
           <EmptyState
             title="还没有安装插件"
-            description="安装一个支持搜索与解析的音源插件后，就能在搜索页一起搜索外部音源，并在曲目菜单里同歌换源"
             actionLabel="安装插件"
             onAction={() => {
               setInstallInitial('');
@@ -265,13 +258,6 @@ export function PluginsScreen() {
                     thumbColor={colors.surface}
                   />
                 </View>
-                {manifest.description ? (
-                  <Text
-                    style={[styles.description, { color: colors.textMuted }]}
-                  >
-                    {manifest.description}
-                  </Text>
-                ) : null}
                 <View style={styles.capRow}>
                   {manifest.capabilities.map(capability => (
                     <View
@@ -326,15 +312,6 @@ export function PluginsScreen() {
             : installMode === 'repo'
             ? 'https://github.com/owner/repo 或 https://gitee.com/owner/repo'
             : '粘贴插件 JSON 清单或 MusicFree .js 脚本…'
-        }
-        hint={
-          installMode === 'url'
-            ? '支持 JSON 清单与 MusicFree .js 音源直链；GitHub / Gitee 的 blob、raw 链接也可以直接粘贴'
-            : installMode === 'repo'
-            ? '支持仓库主页、tree 目录与 blob 文件链接；单音源仓库会自动识别 plugin.json 或 .js 音源，多音源仓库请粘贴具体文件链接'
-            : installMode === 'json'
-            ? '支持声明式 JSON 清单与 MusicFree JS 插件脚本；MusicFree 脚本仅能发起网络请求'
-            : undefined
         }
         initialValue={installInitial}
         confirmLabel="安装"

@@ -93,9 +93,6 @@ export function MusicScreen() {
         <View style={styles.header}>
           <View style={styles.brandCol}>
             <Text style={[styles.brand, { color: colors.text }]}>予音</Text>
-            <Text style={[styles.slogan, { color: colors.textMuted }]}>
-              你喜欢音乐，我喜欢你~
-            </Text>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -248,11 +245,6 @@ export function MusicScreen() {
                 <Text style={[styles.emptyTitle, { color: colors.text }]}>
                   把喜欢的音乐放进来
                 </Text>
-                <Text style={[styles.emptyDesc, { color: colors.textMuted }]}>
-                  {permissionGranted === false
-                    ? '已拒绝读取音频权限。可再次授权；若系统不再弹出授权框，请到系统设置中为「予音」开启读取音频权限'
-                    : '授予读取音频权限后，予音会扫描出本机歌曲'}
-                </Text>
               </View>
             </View>
             <View style={styles.emptyAction}>
@@ -307,13 +299,15 @@ export function MusicScreen() {
             <Text style={[styles.entryTitle, { color: colors.text }]}>
               本地曲库
             </Text>
-            <Text style={[styles.entryDesc, { color: colors.textMuted }]}>
-              {scanning
-                ? '正在扫描本地音乐…'
-                : permissionGranted === false
-                ? '尚未授权读取本地音乐'
-                : `${tracks.length} 首歌曲`}
-            </Text>
+            {scanning ? (
+              <Text style={[styles.entryDesc, { color: colors.textMuted }]}>
+                扫描中…
+              </Text>
+            ) : tracks.length > 0 ? (
+              <Text style={[styles.entryDesc, { color: colors.textMuted }]}>
+                {tracks.length} 首歌曲
+              </Text>
+            ) : null}
           </View>
           <View
             style={[styles.entryArrow, { backgroundColor: colors.surfaceAlt }]}

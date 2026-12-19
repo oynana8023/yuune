@@ -93,7 +93,7 @@ interface SessionData {
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { settings, loaded: settingsLoaded } = useSettings();
-  const { recordPlay } = useLibrary();
+  const { recordPlay, recordListenTime } = useLibrary();
   const { resolveTrack } = usePlugins();
 
   const [sessionReady, setSessionReady] = useState(false);
@@ -121,6 +121,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const nativeLoadedRef = useRef(false);
   const defaultsAppliedRef = useRef(false);
   const lastRecordedRef = useRef<string | null>(null);
+  const listenEventRef = useRef<{ trackId: string; playedAt: number } | null>(
+    null,
+  );
+  const listenTickRef = useRef<number | null>(null);
   const lastPositionSaveRef = useRef(0);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const notificationAskedRef = useRef(false);
@@ -694,16 +698,54 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [status, applyPosition, applyStatus, persistSession]);
 
-  // 记录播放历史（每次切歌记录一次）
-  useEffect(() => {
-    if (!currentTrack) {
+  const flushListenTick = useCallback(() => {
+    const event = listenEventRef.current;
+    const tick = listenTickRef.current;
+    if (!event || tick == null) {
       return;
     }
-    if (status === 'playing' && lastRecordedRef.current !== currentTrack.id) {
-      lastRecordedRef.current = currentTrack.id;
-      recordPlay(currentTrack);
+    const now = Date.now();
+    const delta = now - tick;
+    listenTickRef.current = now;
+    if (delta > 0) {
+      recordListenTime(event.playedAt, delta);
     }
-  }, [currentTrack, status, recordPlay]);
+  }, [recordListenTime]);
+
+  // 记录播放历史，并按真实播放时间累计收听时长（每 10 秒落一次，暂停 / 切歌时结算）
+  useEffect(() => {
+    if (!currentTrack || status !== 'playing') {
+      if (listenTickRef.current != null) {
+        flushListenTick();
+      }
+      listenTickRef.current = null;
+      return;
+    }
+    if (lastRecordedRef.current !== currentTrack.id) {
+      if (listenTickRef.current != null) {
+        flushListenTick();
+      }
+      listenTickRef.current = null;
+      const playedAt = recordPlay(currentTrack);
+      listenEventRef.current = { trackId: currentTrack.id, playedAt };
+      lastRecordedRef.current = currentTrack.id;
+    } else if (
+      !listenEventRef.current ||
+      listenEventRef.current.trackId !== currentTrack.id
+    ) {
+      const playedAt = recordPlay(currentTrack);
+      listenEventRef.current = { trackId: currentTrack.id, playedAt };
+    }
+    if (listenTickRef.current == null) {
+      listenTickRef.current = Date.now();
+    }
+    const timer = setInterval(flushListenTick, 10000);
+    return () => {
+      clearInterval(timer);
+      flushListenTick();
+      listenTickRef.current = null;
+    };
+  }, [currentTrack, status, recordPlay, flushListenTick]);
 
   // 睡眠定时：最后 30 秒渐弱并暂停
   useEffect(() => {

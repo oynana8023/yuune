@@ -50,7 +50,10 @@ export interface PlayEvent {
   artist: string;
   album: string;
   playedAt: number;
+  /** 歌曲总时长（元数据） */
   durationMs: number;
+  /** 本次实际收听时长（毫秒），用于听歌统计 */
+  listenedMs?: number;
 }
 
 export interface LyricLine {

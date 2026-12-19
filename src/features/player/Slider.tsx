@@ -15,7 +15,7 @@ interface SliderProps {
   onSlideEnd: (value: number) => void;
 }
 
-const THUMB_SIZE = 14;
+const THUMB_SIZE = 12;
 
 export function Slider({
   value,
@@ -161,16 +161,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   track: {
-    height: 5,
-    borderRadius: 5,
+    height: 4,
+    borderRadius: 2,
     width: '100%',
-    opacity: 0.8,
+    opacity: 0.9,
   },
   fill: {
     position: 'absolute',
     left: 0,
-    height: 5,
-    borderRadius: 5,
+    height: 4,
+    borderRadius: 2,
   },
   thumbWrap: {
     position: 'absolute',

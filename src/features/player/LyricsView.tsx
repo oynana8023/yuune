@@ -5,17 +5,12 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import type { LyricLine } from '../../core/types';
-import { withAlpha } from '../../design/color';
 import { motionEnabled } from '../../design/motion';
-import {
-  radius,
-  space,
-  type ThemeColors,
-  type ThemeMode,
-} from '../../design/tokens';
+import { space, type ThemeColors } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 
 interface LyricsViewProps {
@@ -33,9 +28,23 @@ interface LyricRowProps {
   lineHeight: number;
   variant: LyricsViewProps['variant'];
   colors: ThemeColors;
-  mode: ThemeMode;
   animate: boolean;
   onPressLine?: (line: LyricLine) => void;
+}
+
+function displayUnits(text: string): number {
+  let units = 0;
+  for (const char of text) {
+    units += /[\u2e80-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/.test(char)
+      ? 1
+      : 0.56;
+  }
+  return Math.max(units, 1);
+}
+
+function fitFontSize(text: string, base: number, maxWidth: number): number {
+  const fitted = maxWidth / displayUnits(text);
+  return Math.max(Math.round(base * 0.72), Math.min(base, fitted));
 }
 
 function LyricRow({
@@ -46,13 +55,10 @@ function LyricRow({
   lineHeight,
   variant,
   colors,
-  mode,
   animate,
   onPressLine,
 }: LyricRowProps) {
-  const focus = useRef(
-    new Animated.Value(isActive && animate ? 0 : isActive ? 1 : 0),
-  ).current;
+  const focus = useRef(new Animated.Value(isActive ? 1 : 0)).current;
 
   useEffect(() => {
     if (!animate) {
@@ -61,7 +67,7 @@ function LyricRow({
     }
     Animated.timing(focus, {
       toValue: isActive ? 1 : 0,
-      duration: isActive ? 380 : 240,
+      duration: isActive ? 340 : 220,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
@@ -69,18 +75,19 @@ function LyricRow({
 
   const translateY = focus.interpolate({
     inputRange: [0, 1],
-    outputRange: [isActive ? 12 : 6, 0],
+    outputRange: [8, 0],
   });
   const scale = focus.interpolate({
     inputRange: [0, 1],
-    outputRange: isActive ? [0.94, 1] : [1, 1],
+    outputRange: [0.96, 1],
   });
-  const contentStyle =
-    variant === 'stage'
-      ? styles.stageContent
-      : variant === 'inline'
-      ? styles.inlineContent
-      : styles.landscapeContent;
+  const opacity = isActive
+    ? focus
+    : distance === 1
+    ? 0.5
+    : variant === 'stage'
+    ? 0.24
+    : 0.3;
 
   return (
     <Pressable
@@ -96,36 +103,10 @@ function LyricRow({
     >
       <Animated.View
         style={[
-          contentStyle,
-          {
-            opacity: isActive ? 1 : distance === 1 ? 0.62 : 0.32,
-            transform: [{ translateY }, { scale }],
-          },
+          variant === 'stage' ? styles.stageContent : styles.inlineContent,
+          { opacity, transform: [{ translateY }, { scale }] },
         ]}
       >
-        {isActive ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.activeHalo,
-              {
-                backgroundColor: withAlpha(
-                  colors.accent,
-                  mode === 'dark' ? 0.16 : 0.11,
-                ),
-                opacity: focus,
-                transform: [
-                  {
-                    scale: focus.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.82, 1],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          />
-        ) : null}
         <Text
           numberOfLines={2}
           style={[
@@ -135,44 +116,34 @@ function LyricRow({
               lineHeight,
               fontWeight: isActive ? '800' : '500',
               color: isActive ? colors.text : colors.textMuted,
-              letterSpacing: isActive && variant === 'stage' ? 0.8 : 0.3,
+              letterSpacing: isActive && variant === 'stage' ? 0.2 : 0,
             },
           ]}
         >
           {line.text}
         </Text>
       </Animated.View>
-      {isActive ? (
-        <Animated.View
-          style={[
-            styles.activeBar,
-            {
-              backgroundColor: colors.accent,
-              opacity: focus,
-              transform: [{ scaleX: focus }],
-            },
-          ]}
-        />
-      ) : null}
     </Pressable>
   );
 }
 
-/** 以当前位置为中心展示歌词窗口，当前行放大加粗、上浮淡入并带主色光晕。 */
+/** 以当前位置为中心的干净歌词窗口：当前行放大加粗，上下行按距离渐隐。 */
 export function LyricsView({
   lines,
   activeIndex,
   variant,
   onPressLine,
 }: LyricsViewProps) {
-  const { colors, mode, reducedMotion } = useTheme();
+  const { colors, reducedMotion } = useTheme();
+  const { width } = useWindowDimensions();
 
   if (lines.length === 0) {
     return null;
   }
 
-  const safeIndex = activeIndex < 0 ? 0 : activeIndex;
-  const radiusCount = variant === 'stage' ? 3 : 2;
+  const safeIndex =
+    activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
+  const radiusCount = variant === 'landscape' ? 1 : 2;
   const start = Math.max(0, safeIndex - radiusCount);
   const end = Math.min(lines.length - 1, safeIndex + radiusCount);
   const visible: { line: LyricLine; index: number }[] = [];
@@ -180,10 +151,15 @@ export function LyricsView({
     visible.push({ line: lines[i], index: i });
   }
 
-  const activeFontSize =
-    variant === 'stage' ? 31 : variant === 'landscape' ? 21 : 20;
-  const idleFontSize =
-    variant === 'stage' ? 17 : variant === 'landscape' ? 14 : 14;
+  const maxWidth =
+    variant === 'stage'
+      ? Math.max(220, width - 64)
+      : variant === 'landscape'
+      ? Math.max(180, width * 0.42)
+      : Math.max(200, width - 96);
+  const activeBase =
+    variant === 'stage' ? 30 : variant === 'landscape' ? 22 : 21;
+  const idleBase = variant === 'stage' ? 19 : variant === 'landscape' ? 15 : 15;
   const animate = motionEnabled(reducedMotion);
 
   return (
@@ -197,7 +173,8 @@ export function LyricsView({
       {visible.map(({ line, index }) => {
         const isActive = index === safeIndex;
         const distance = Math.abs(index - safeIndex);
-        const fontSize = isActive ? activeFontSize : idleFontSize;
+        const baseSize = isActive ? activeBase : idleBase;
+        const fontSize = fitFontSize(line.text, baseSize, maxWidth);
         return (
           <LyricRow
             key={`${index}-${line.time}`}
@@ -205,10 +182,9 @@ export function LyricsView({
             isActive={isActive}
             distance={distance}
             fontSize={fontSize}
-            lineHeight={isActive ? fontSize * 1.36 : fontSize * 1.55}
+            lineHeight={Math.round(fontSize * (isActive ? 1.34 : 1.5))}
             variant={variant}
             colors={colors}
-            mode={mode}
             animate={animate}
             onPressLine={onPressLine}
           />
@@ -228,49 +204,29 @@ const styles = StyleSheet.create({
     paddingVertical: space[8],
   },
   stageRoot: {
-    paddingVertical: space[12],
+    paddingVertical: space[8],
   },
   lineWrap: {
-    paddingVertical: space[8],
     alignItems: 'center',
-    alignSelf: 'stretch',
+    alignSelf: 'center',
+    paddingVertical: space[8],
+    maxWidth: '100%',
   },
   stageLineWrap: {
     paddingVertical: space[10],
   },
   activeWrap: {
-    paddingVertical: space[10],
+    paddingVertical: space[12],
   },
   inlineContent: {
     alignItems: 'center',
-    paddingHorizontal: space[12],
-    paddingVertical: space[2],
+    paddingHorizontal: space[8],
   },
   stageContent: {
     alignItems: 'center',
-    paddingHorizontal: space[20],
-    paddingVertical: space[4],
-  },
-  landscapeContent: {
-    alignItems: 'center',
-    paddingHorizontal: space[8],
-    paddingVertical: space[2],
-  },
-  activeHalo: {
-    position: 'absolute',
-    left: -space[16],
-    right: -space[16],
-    top: -space[8],
-    bottom: -space[8],
-    borderRadius: radius[32],
+    paddingHorizontal: space[4],
   },
   line: {
     textAlign: 'center',
-  },
-  activeBar: {
-    width: 22,
-    height: 3,
-    borderRadius: radius.full,
-    marginTop: space[8],
   },
 });

@@ -39,14 +39,13 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
   const shadowStyle =
     mode === 'dark' ? { shadowOpacity: 0.42 } : { shadowOpacity: 0.1 };
 
-  const { title, subtitle, list, emptyTitle, emptyDesc } = useMemo(() => {
+  const { title, subtitle, list, emptyTitle } = useMemo(() => {
     if (kind === 'favorites') {
       return {
         title: '我的收藏',
         subtitle: `${favorites.length} 首歌曲`,
         list: favorites,
         emptyTitle: '还没有收藏歌曲',
-        emptyDesc: '在曲目菜单里点「收藏」，喜欢的歌会出现在这里',
       };
     }
     if (kind === 'recent') {
@@ -55,7 +54,6 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
         subtitle: `${recentTracks.length} 首歌曲`,
         list: recentTracks,
         emptyTitle: '还没有播放记录',
-        emptyDesc: '播放过的歌曲会出现在这里，随时可以再听一遍',
       };
     }
     if (kind === 'album') {
@@ -67,7 +65,6 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
           : '未找到这张专辑',
         list: album?.tracks ?? [],
         emptyTitle: '未找到这张专辑',
-        emptyDesc: '它可能已经从曲库中移除',
       };
     }
     const artistTracks = tracks.filter(track => track.artist === value);
@@ -76,7 +73,6 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
       subtitle: `${artistTracks.length} 首歌曲`,
       list: artistTracks,
       emptyTitle: '未找到这位歌手',
-      emptyDesc: '它可能已经从曲库中移除',
     };
   }, [kind, value, tracks, favorites, recentTracks]);
 
@@ -102,7 +98,6 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
           <EmptyState
             icon={kind === 'favorites' ? 'heart' : 'music'}
             title={emptyTitle}
-            description={emptyDesc}
           />
         </View>
       ) : (

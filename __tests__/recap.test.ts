@@ -15,6 +15,7 @@ function event(
     album: '',
     playedAt,
     durationMs,
+    listenedMs: durationMs,
   };
 }
 
@@ -53,6 +54,27 @@ describe('buildRecap', () => {
     expect(recap.daily[5].count).toBe(1);
     expect(recap.daily[4].count).toBe(1);
     expect(recap.daily[0].count).toBe(0);
+  });
+
+  it('counts actual listened time instead of full track duration', () => {
+    const shortListens: PlayEvent[] = [
+      { ...event('1', '晴天', '周杰伦', now, 270000), listenedMs: 15000 },
+      {
+        ...event('2', '稻香', '周杰伦', now - 1000, 220000),
+        listenedMs: 20000,
+      },
+      {
+        trackId: '3',
+        title: '旧记录',
+        artist: '某歌手',
+        album: '',
+        playedAt: now - 2000,
+        durationMs: 240000,
+      },
+    ];
+    const recap = buildRecap(shortListens, now, 7);
+    expect(recap.totalMinutes).toBe(1);
+    expect(recap.totalPlays).toBe(3);
   });
 
   it('handles an empty history safely', () => {

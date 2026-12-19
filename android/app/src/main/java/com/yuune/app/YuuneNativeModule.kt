@@ -565,16 +565,19 @@ class YuuneNativeModule(
 
     @ReactMethod
     fun getPlaybackState(promise: Promise) {
-        val state = PlaybackBus.lastState
-        val payload = Arguments.createMap().apply {
-            putString("status", state.status)
-            putInt("index", state.index)
-            putDouble("position", state.position.toDouble())
-            putDouble("duration", state.duration.toDouble())
-            putBoolean("playing", state.playing)
-            putBoolean("buffering", state.buffering)
+        // ExoPlayer 必须在主线程访问，这里实时读取当前进度，而不是返回开始播放时的旧快照
+        mainHandler.post {
+            val state = PlaybackService.instance?.snapshotState() ?: PlaybackBus.lastState
+            val payload = Arguments.createMap().apply {
+                putString("status", state.status)
+                putInt("index", state.index)
+                putDouble("position", state.position.toDouble())
+                putDouble("duration", state.duration.toDouble())
+                putBoolean("playing", state.playing)
+                putBoolean("buffering", state.buffering)
+            }
+            promise.resolve(payload)
         }
-        promise.resolve(payload)
     }
 
     @ReactMethod
