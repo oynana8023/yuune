@@ -1,6 +1,7 @@
 import {
   fetchPluginSource,
   parsePluginSourceLink,
+  resolvePluginSource,
   type PluginSourceFetch,
 } from '../src/core/plugins/pluginSource';
 
@@ -156,6 +157,45 @@ describe('plugin source links', () => {
     await expect(
       fetchPluginSource('https://github.com/owner/mf-multi', fetchImpl),
     ).rejects.toThrow('包含多个音源脚本');
+  });
+
+  it('returns detected candidates for user selection when a repo has multiple sources', async () => {
+    const fetchImpl = createFetch({
+      'https://api.github.com/repos/owner/mf-multi': {
+        body: { default_branch: 'main' },
+      },
+      'https://api.github.com/repos/owner/mf-multi/git/trees/main?recursive=1':
+        {
+          body: {
+            tree: [
+              { path: 'sources/alpha.js', type: 'blob' },
+              { path: 'sources/beta.js', type: 'blob' },
+              { path: 'sources/gamma.js', type: 'blob' },
+              { path: 'sources/delta.js', type: 'blob' },
+            ],
+          },
+        },
+    });
+    const result = await resolvePluginSource(
+      'https://github.com/owner/mf-multi',
+      fetchImpl,
+    );
+    expect(result.kind).toBe('candidates');
+    if (result.kind === 'candidates') {
+      expect(result.candidates).toHaveLength(4);
+      expect(result.candidates.map(item => item.name)).toEqual([
+        'alpha',
+        'beta',
+        'delta',
+        'gamma',
+      ]);
+      expect(result.candidates[0]).toEqual({
+        path: 'sources/alpha.js',
+        name: 'alpha',
+        url: 'https://raw.githubusercontent.com/owner/mf-multi/main/sources/alpha.js',
+        source: 'GitHub · owner/mf-multi · alpha.js',
+      });
+    }
   });
 
   it('discovers a manifest in a github repository', async () => {

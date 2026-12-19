@@ -60,7 +60,7 @@ interface PluginContextValue {
   ready: boolean;
   plugins: InstalledPlugin[];
   installFromText: (text: string, source?: string) => Promise<InstalledPlugin>;
-  installFromUrl: (url: string) => Promise<InstalledPlugin>;
+  installFromUrl: (url: string, source?: string) => Promise<InstalledPlugin>;
   installFromFile: () => Promise<InstalledPlugin | null>;
   removePlugin: (id: string) => void;
   setPluginEnabled: (id: string, enabled: boolean) => void;
@@ -185,9 +185,9 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   );
 
   const installFromUrl = useCallback(
-    async (url: string): Promise<InstalledPlugin> => {
-      const { text, source } = await fetchPluginSource(url);
-      return installFromText(text, source);
+    async (url: string, source?: string): Promise<InstalledPlugin> => {
+      const fetched = await fetchPluginSource(url);
+      return installFromText(fetched.text, source ?? fetched.source);
     },
     [installFromText],
   );

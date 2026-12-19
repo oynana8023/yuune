@@ -11,6 +11,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import {
+  resolvePluginSource,
+  type PluginSourceCandidate,
+} from '../../core/plugins/pluginSource';
+import {
   CAPABILITY_LABELS,
   type PluginCapability,
 } from '../../core/plugins/pluginRuntime';
@@ -21,6 +25,7 @@ import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
 import { PromptModal } from '../../design/components/PromptModal';
+import { SourcePickerModal } from '../../design/components/SourcePickerModal';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
@@ -43,6 +48,9 @@ export function PluginsScreen() {
   const [installMode, setInstallMode] = useState<InstallMode>(null);
   const [installInitial, setInstallInitial] = useState('');
   const [pickingFile, setPickingFile] = useState(false);
+  const [candidates, setCandidates] = useState<PluginSourceCandidate[]>([]);
+  const [candidatesRepo, setCandidatesRepo] = useState('');
+  const [installingPath, setInstallingPath] = useState<string | null>(null);
 
   const handleInstall = (value: string) => {
     const mode = installMode;
@@ -52,13 +60,44 @@ export function PluginsScreen() {
     }
     void (async () => {
       try {
-        const installed =
-          mode === 'url' || mode === 'repo'
-            ? await installFromUrl(value)
-            : await installFromText(value);
+        if (mode === 'url' || mode === 'repo') {
+          showNotice('正在识别音源…');
+          const resolution = await resolvePluginSource(value);
+          if (resolution.kind === 'candidates') {
+            setCandidates(resolution.candidates);
+            setCandidatesRepo(resolution.source);
+            return;
+          }
+          const installed = await installFromText(
+            resolution.text,
+            resolution.source,
+          );
+          showNotice(`已安装「${installed.manifest.name}」`);
+          return;
+        }
+        const installed = await installFromText(value);
         showNotice(`已安装「${installed.manifest.name}」`);
       } catch (error) {
         showNotice(error instanceof Error ? error.message : '插件安装失败');
+      }
+    })();
+  };
+
+  const handleSelectCandidate = (candidate: PluginSourceCandidate) => {
+    if (installingPath) {
+      return;
+    }
+    setInstallingPath(candidate.path);
+    void (async () => {
+      try {
+        const installed = await installFromUrl(candidate.url, candidate.source);
+        setCandidates([]);
+        setCandidatesRepo('');
+        showNotice(`已安装「${installed.manifest.name}」`);
+      } catch (error) {
+        showNotice(error instanceof Error ? error.message : '插件安装失败');
+      } finally {
+        setInstallingPath(null);
       }
     })();
   };
@@ -318,6 +357,20 @@ export function PluginsScreen() {
         multiline={installMode === 'json'}
         onCancel={() => setInstallMode(null)}
         onConfirm={handleInstall}
+      />
+
+      <SourcePickerModal
+        visible={candidates.length > 0}
+        candidates={candidates}
+        repoLabel={candidatesRepo}
+        installingPath={installingPath}
+        onClose={() => {
+          if (!installingPath) {
+            setCandidates([]);
+            setCandidatesRepo('');
+          }
+        }}
+        onSelect={handleSelectCandidate}
       />
     </View>
   );

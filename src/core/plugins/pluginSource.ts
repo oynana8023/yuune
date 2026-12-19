@@ -16,6 +16,21 @@ export interface PluginSourceResult {
   source: string;
 }
 
+export interface PluginSourceCandidate {
+  /** 仓库内相对路径，例如 plugins/alpha.js */
+  path: string;
+  /** 展示名称，取文件名去掉 .js */
+  name: string;
+  /** 可直接拉取脚本内容的 raw 地址 */
+  url: string;
+  /** 安装后展示的来源文案 */
+  source: string;
+}
+
+export type PluginSourceResolution =
+  | { kind: 'source'; text: string; source: string }
+  | { kind: 'candidates'; candidates: PluginSourceCandidate[]; source: string };
+
 type RepoHost = 'github' | 'gitee';
 
 type ParsedPluginSource =
@@ -433,7 +448,7 @@ function rawManifestUrl(
 async function fetchFromRepo(
   parsed: Extract<ParsedPluginSource, { kind: 'repo' }>,
   fetchImpl: PluginSourceFetch,
-): Promise<PluginSourceResult> {
+): Promise<PluginSourceResolution> {
   const { host, owner, repo } = parsed;
   const dir = parsed.path.replace(/^\/+|\/+$/g, '');
   let refs: string[] = [];
@@ -540,7 +555,7 @@ async function fetchFromRepo(
     MAX_REPO_FETCH_ATTEMPTS,
   );
   if (jsonResult.text !== null) {
-    return { text: jsonResult.text, source: parsed.source };
+    return { kind: 'source', text: jsonResult.text, source: parsed.source };
   }
 
   let jsCandidates: string[] = [];
@@ -551,17 +566,18 @@ async function fetchFromRepo(
     if (picked.length === 1) {
       jsCandidates = [picked[0]];
     } else if (picked.length > 1) {
-      const baseDir = dir.replace(/\/+$/, '');
-      const preferred = PREFERRED_JS_NAMES.map(name =>
-        baseDir ? `${baseDir}/${name}` : name,
-      ).find(target => picked.includes(target));
-      if (preferred) {
-        jsCandidates = [preferred];
-      } else {
-        throw new Error(
-          `该仓库或目录包含多个音源脚本（共 ${picked.length} 个），请打开具体的 .js 音源文件后复制 blob 或 raw 链接安装`,
-        );
-      }
+      const rawRef = refs[0] ?? 'main';
+      const candidates: PluginSourceCandidate[] = picked.map(filePath => {
+        const decodedPath = decodeSegment(filePath);
+        const fileName = decodedPath.split('/').pop() ?? decodedPath;
+        return {
+          path: decodedPath,
+          name: fileName.replace(/\.js$/i, ''),
+          url: rawManifestUrl(host, owner, repo, rawRef, filePath),
+          source: `${parsed.source} · ${fileName}`,
+        };
+      });
+      return { kind: 'candidates', candidates, source: parsed.source };
     } else if (repoPaths.length === 0) {
       jsCandidates = dir
         ? [`${dir}/plugin.js`, `${dir}/index.js`]
@@ -576,7 +592,7 @@ async function fetchFromRepo(
       MAX_JS_FETCH_ATTEMPTS,
     );
     if (jsResult.text !== null) {
-      return { text: jsResult.text, source: parsed.source };
+      return { kind: 'source', text: jsResult.text, source: parsed.source };
     }
   }
 
@@ -594,13 +610,27 @@ async function fetchFromRepo(
   );
 }
 
+export async function resolvePluginSource(
+  input: string,
+  fetchImpl: PluginSourceFetch = defaultSourceFetch,
+): Promise<PluginSourceResolution> {
+  const parsed = parsePluginSourceLink(input);
+  if (parsed.kind === 'direct') {
+    const result = await fetchDirect(parsed.url, parsed.source, fetchImpl);
+    return { kind: 'source', text: result.text, source: result.source };
+  }
+  return fetchFromRepo(parsed, fetchImpl);
+}
+
 export async function fetchPluginSource(
   input: string,
   fetchImpl: PluginSourceFetch = defaultSourceFetch,
 ): Promise<PluginSourceResult> {
-  const parsed = parsePluginSourceLink(input);
-  if (parsed.kind === 'direct') {
-    return fetchDirect(parsed.url, parsed.source, fetchImpl);
+  const result = await resolvePluginSource(input, fetchImpl);
+  if (result.kind === 'candidates') {
+    throw new Error(
+      `该仓库或目录包含多个音源脚本（共 ${result.candidates.length} 个），请选择要导入的音源`,
+    );
   }
-  return fetchFromRepo(parsed, fetchImpl);
+  return { text: result.text, source: result.source };
 }

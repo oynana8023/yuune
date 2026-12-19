@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.18（2026-12-20）
+> 版本：v0.19（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -529,3 +529,11 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
   - 封面改为满幅容器 + 显式 100% 填充 `resizeMode="cover"`，并叠加 1.06→1.12 的缓慢呼吸放大，窄封面自动放大铺满、不再出现两边留白
   - 背景色不再依赖全局主题色：直接调用原生 `getDominantColor(track.artworkUri)` 读取当前封面主色，按亮度自动压暗 / 提亮后生成背景渐变，并做合法 hex 校验与异步竞态保护
   - 封面高度提高到约 58% 屏高，底部 62% 区域柔化过渡到封面颜色，顶部仅保留轻量关闭 / 风格按钮
+
+### 12.20 多音源仓库选择弹框（v0.19）
+
+- `pluginSource.ts` 新增 `resolvePluginSource()`：仓库未找到合法 JSON 清单且发现多个 `.js` 音源脚本时，不再直接抛错，而是返回 `{ kind: 'candidates', candidates, source }`，包含每个脚本的展示名（去 `.js`）、仓库内相对路径、raw 下载地址与来源文案；`fetchPluginSource()` 保留原有单结果行为与错误文案
+- 新增 `SourcePickerModal.tsx`：弹窗展示「检测到 N 个音源」、仓库来源以及可点选列表（图标 + 音源名 + 路径）；点击任意一行即拉取该 raw 脚本并自动识别为 MusicFree 或声明式插件完成安装，安装中显示加载指示，完成后关闭弹窗并提示「已安装」
+- `PluginsScreen`：仓库 / 网络链接安装先走 `resolvePluginSource`，识别到多个候选自动弹出选择框；`PluginProvider.installFromUrl` 支持传入来源文案，候选安装后来源显示为「GitHub · owner/repo · 文件名」
+- 仓库内若存在 `plugin.json` 等合法清单仍优先安装清单；仅单个脚本直接安装；多个脚本始终弹出选择器（不再跳过列表）
+- 测试：`pluginSource.test.ts` 增加四音源仓库返回候选列表、排序与 raw 地址断言
