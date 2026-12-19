@@ -47,7 +47,7 @@ class YuuneNativeModule(
 
     private val activityEventListener = object : ActivityEventListener {
         override fun onActivityResult(
-            activity: Activity?,
+            activity: Activity,
             requestCode: Int,
             resultCode: Int,
             data: Intent?,
