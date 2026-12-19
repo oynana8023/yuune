@@ -83,22 +83,28 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   const isDisc = props.layout === 'disc';
   const isEditorial = !isMint && !isGlass && !isDisc;
 
-  const compact = width < 720;
-  const wide = width >= 1080;
-  const tablet = !compact && !wide;
-  const lyricsCompact = height < 520;
-  const pad = wide ? 32 : tablet ? 24 : 16;
-  const gap = wide ? 28 : tablet ? 24 : 16;
+  // 以屏幕高度区分手机横屏与平板横屏：手机横屏高度通常 < 520dp，统一走独立的紧凑双栏布局
+  const compact = height < 520;
+  const wide = !compact && width >= 1080;
+  const lyricsCompact = compact;
+  const pad = wide ? 32 : compact ? 14 : 24;
+  const gap = wide ? 28 : compact ? 18 : 24;
 
   const usableHeight = height - props.insetTop - props.insetBottom;
-  const artMax = usableHeight - (compact ? 116 : wide ? 210 : 176);
+  const artMax = compact
+    ? usableHeight - 104
+    : usableHeight - (wide ? 210 : 176);
   const artSize = Math.max(
     96,
-    Math.min(artMax, compact ? height * 0.5 : wide ? 320 : 280),
+    Math.min(
+      artMax,
+      compact ? width * 0.3 : wide ? 320 : 280,
+      compact ? 252 : 400,
+    ),
   );
   const showArt = !lyricsFocus;
   const baseLeftWidth = compact
-    ? Math.max(artSize + 24, 190)
+    ? artSize
     : wide
     ? Math.max(artSize + 40, width * 0.26)
     : artSize + 36;
@@ -106,6 +112,9 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   const rightWidth = wide
     ? Math.min(340, Math.max(270, width * 0.24))
     : width - pad * 2 - leftWidth - gap;
+  const phoneLyricsWidth = showArt
+    ? width - pad * 2 - artSize - gap
+    : width - pad * 2;
   const centerWidth = wide
     ? width - pad * 2 - leftWidth - rightWidth - (showArt ? gap * 2 : gap)
     : 0;
@@ -306,30 +315,28 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     return <EditorialLyrics {...common} />;
   };
 
-  const glassPanel = (lyricsWidth: number) => (
-    <View style={styles.glassPanel}>
+  const glassPanel = (lyricsWidth: number, minimal = false) => (
+    <View style={[styles.glassPanel, minimal ? styles.phoneGlassPanel : null]}>
       <View pointerEvents="none" style={styles.glassPanelSheen} />
       <View pointerEvents="none" style={styles.glassPanelSheenLower} />
       <View pointerEvents="none" style={styles.glassPanelInner} />
       <View pointerEvents="none" style={styles.glassPanelEdge} />
       <View pointerEvents="none" style={styles.glassPanelBottomEdge} />
-      {!lyricsCompact ? (
+      {!minimal && !lyricsCompact ? (
         <View style={styles.glassSpectrum}>
-          <SpectrumBars
-            playing={playing}
-            count={tablet || wide ? 29 : 21}
-            height={22}
-          />
+          <SpectrumBars playing={playing} count={29} height={22} />
         </View>
       ) : null}
       <View style={styles.flex}>{renderLyrics(lyricsWidth)}</View>
-      <View style={styles.glassWave}>
-        <NeonWave
-          width={Math.min(lyricsWidth, 300)}
-          height={lyricsCompact ? 20 : 30}
-          playing={playing}
-        />
-      </View>
+      {!minimal ? (
+        <View style={styles.glassWave}>
+          <NeonWave
+            width={Math.min(lyricsWidth, 300)}
+            height={30}
+            playing={playing}
+          />
+        </View>
+      ) : null}
     </View>
   );
 
@@ -380,7 +387,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       style={[
         styles.meta,
         {
-          marginTop: compact ? 10 : wide ? 20 : 16,
+          marginTop: wide ? 20 : 16,
           width: leftWidth - 8,
         },
       ]}
@@ -391,7 +398,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           styles.metaTitle,
           {
             color: palette.title,
-            fontSize: wide ? 25 : tablet ? 21 : 17,
+            fontSize: wide ? 25 : 21,
           },
         ]}
       >
@@ -403,7 +410,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           styles.metaArtist,
           {
             color: palette.textMuted,
-            fontSize: wide ? 14 : tablet ? 13 : 12,
+            fontSize: wide ? 14 : 13,
           },
         ]}
       >
@@ -412,10 +419,11 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     </View>
   );
 
-  const footer = (footerCompact: boolean) => (
+  const footer = (footerCompact: boolean, dense = false) => (
     <StageFooter
       props={props}
       compact={footerCompact}
+      dense={dense}
       tint={palette.tint}
       muted={palette.muted}
       activeTint={palette.activeTint}
@@ -440,9 +448,9 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       style={({ pressed }) => [
         styles.circleButton,
         {
-          width: compact ? 36 : 40,
-          height: compact ? 36 : 40,
-          borderRadius: compact ? 18 : 20,
+          width: compact ? 34 : 40,
+          height: compact ? 34 : 40,
+          borderRadius: compact ? 17 : 20,
           backgroundColor: palette.closeBg,
           borderColor: palette.closeBorder,
           opacity: pressed ? 0.6 : 1,
@@ -451,7 +459,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     >
       <Icon
         name="chevronDown"
-        size={compact ? 19 : 21}
+        size={compact ? 18 : 21}
         color={palette.closeTint}
       />
     </Pressable>
@@ -466,16 +474,16 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       style={({ pressed }) => [
         styles.circleButton,
         {
-          width: compact ? 36 : 40,
-          height: compact ? 36 : 40,
-          borderRadius: compact ? 18 : 20,
+          width: compact ? 34 : 40,
+          height: compact ? 34 : 40,
+          borderRadius: compact ? 17 : 20,
           backgroundColor: palette.closeBg,
           borderColor: palette.closeBorder,
           opacity: pressed ? 0.6 : 1,
         },
       ]}
     >
-      <Icon name="stage" size={compact ? 17 : 19} color={palette.closeTint} />
+      <Icon name="stage" size={compact ? 16 : 19} color={palette.closeTint} />
     </Pressable>
   );
 
@@ -611,21 +619,66 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
             styles.topBar,
             {
               paddingTop: props.insetTop + (compact ? 4 : 8),
+              paddingBottom: compact ? 2 : 8,
               paddingHorizontal: pad,
             },
           ]}
         >
           {closeButton}
-          <Text
-            numberOfLines={1}
-            style={[styles.topBarCaption, { color: palette.textMuted }]}
-          >
-            {wide ? '正在播放' : ''}
-          </Text>
+          {wide ? (
+            <Text
+              numberOfLines={1}
+              style={[styles.topBarCaption, { color: palette.textMuted }]}
+            >
+              正在播放
+            </Text>
+          ) : null}
           {stageButton}
         </View>
 
-        {wide ? (
+        {compact ? (
+          <View
+            style={[
+              styles.flex,
+              styles.phoneBody,
+              { paddingHorizontal: pad, gap },
+            ]}
+          >
+            {showArt ? (
+              <View style={[styles.phoneArtPane, { width: artSize }]}>
+                {artNode}
+              </View>
+            ) : null}
+            <View style={styles.flex}>
+              <View style={styles.phoneHeader}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.phoneTitle, { color: palette.title }]}
+                >
+                  {track.title}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.phoneArtist, { color: palette.textMuted }]}
+                >
+                  {track.artist}
+                </Text>
+              </View>
+              <View style={styles.phoneLyrics}>
+                {isGlass ? (
+                  glassPanel(Math.max(140, phoneLyricsWidth - 32), true)
+                ) : (
+                  <View style={styles.flex}>
+                    {renderLyrics(
+                      Math.max(160, phoneLyricsWidth - (isDisc ? 22 : 10)),
+                    )}
+                  </View>
+                )}
+              </View>
+              {footer(true, true)}
+            </View>
+          </View>
+        ) : wide ? (
           <View
             style={[
               styles.flex,
@@ -683,13 +736,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
                   {renderLyrics(rightWidth - (isDisc ? 30 : 12))}
                 </View>
               )}
-              <View
-                style={{
-                  paddingTop: compact ? 2 : 8,
-                }}
-              >
-                {footer(compact)}
-              </View>
+              <View style={{ paddingTop: 8 }}>{footer(false)}</View>
             </View>
           </View>
         )}
@@ -719,6 +766,37 @@ const styles = StyleSheet.create({
   bodyRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
+  },
+  phoneBody: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  phoneArtPane: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phoneHeader: {
+    paddingHorizontal: 2,
+    paddingBottom: 4,
+  },
+  phoneTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  phoneArtist: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  phoneLyrics: {
+    flex: 1,
+    marginVertical: 2,
+  },
+  phoneGlassPanel: {
+    borderRadius: 22,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
   },
   artPane: {
     alignItems: 'center',

@@ -880,6 +880,7 @@ function StageTopBar({
 export function StageFooter({
   props,
   compact = false,
+  dense = false,
   tint,
   muted,
   activeTint,
@@ -895,6 +896,7 @@ export function StageFooter({
 }: {
   props: PlayerLayoutProps;
   compact?: boolean;
+  dense?: boolean;
   tint: string;
   muted: string;
   activeTint: string;
@@ -919,24 +921,41 @@ export function StageFooter({
         },
       ]
     : null;
+  const slider = (
+    <Slider
+      value={props.position}
+      max={props.duration > 0 ? props.duration : 1}
+      color={sliderColor}
+      trackColor={trackColor}
+      thumbBorderColor={thumbBorderColor}
+      onSlideEnd={props.onSeek}
+    />
+  );
   return (
     <View style={styles.stageFooter}>
-      <Slider
-        value={props.position}
-        max={props.duration > 0 ? props.duration : 1}
-        color={sliderColor}
-        trackColor={trackColor}
-        thumbBorderColor={thumbBorderColor}
-        onSlideEnd={props.onSeek}
-      />
-      <View style={styles.timeRow}>
-        <Text style={[styles.timeText, { color: timeColor }]}>
-          {formatTime(props.position)}
-        </Text>
-        <Text style={[styles.timeText, { color: timeColor }]}>
-          {formatDurationLabel(props.duration)}
-        </Text>
-      </View>
+      {dense ? (
+        <View style={styles.stageDenseProgress}>
+          <Text style={[styles.timeText, { color: timeColor }]}>
+            {formatTime(props.position)}
+          </Text>
+          <View style={styles.stageDenseSlider}>{slider}</View>
+          <Text style={[styles.timeText, { color: timeColor }]}>
+            {formatDurationLabel(props.duration)}
+          </Text>
+        </View>
+      ) : (
+        <>
+          {slider}
+          <View style={styles.timeRow}>
+            <Text style={[styles.timeText, { color: timeColor }]}>
+              {formatTime(props.position)}
+            </Text>
+            <Text style={[styles.timeText, { color: timeColor }]}>
+              {formatDurationLabel(props.duration)}
+            </Text>
+          </View>
+        </>
+      )}
       <View style={styles.stageTransportRow}>
         <Pressable
           accessibilityRole="button"
@@ -1772,6 +1791,16 @@ const styles = StyleSheet.create({
   /* 通用播控 */
   stageFooter: {
     paddingTop: 4,
+  },
+  stageDenseProgress: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 2,
+    height: 36,
+  },
+  stageDenseSlider: {
+    flex: 1,
   },
   stageTransportRow: {
     flexDirection: 'row',
