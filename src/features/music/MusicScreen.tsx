@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -260,9 +261,15 @@ export function MusicScreen() {
               ) : (
                 <PrimaryButton
                   label={
-                    permissionGranted === false ? '授权并扫描' : '扫描本地音乐'
+                    permissionGranted === false
+                      ? '去系统设置授权'
+                      : '扫描本地音乐'
                   }
                   onPress={() => {
+                    if (permissionGranted === false) {
+                      void Linking.openSettings();
+                      return;
+                    }
                     void refreshLibrary(true);
                   }}
                   compact

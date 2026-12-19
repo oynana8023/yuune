@@ -24,6 +24,7 @@ import {
   playerSetVolume,
   playerSkipNext,
   playerSkipPrevious,
+  requestNotificationPermission,
   subscribePlaybackState,
 } from '../../native/bridge';
 import { useLibrary } from '../library/LibraryProvider';
@@ -31,10 +32,16 @@ import { usePlugins } from '../plugins/PluginProvider';
 import { useSettings } from '../settings/SettingsProvider';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import type { PlaybackStatus, RepeatMode, Track } from '../types';
-import { nextRepeatMode, resolveNextIndex } from './queue';
+import {
+  mapWithConcurrency,
+  needsTrackResolution,
+  nextRepeatMode,
+  resolveNextIndex,
+} from './queue';
 
 const MAX_PERSISTED_QUEUE = 200;
 const SLEEP_FADE_MS = 30000;
+const PREPARE_CONCURRENCY = 4;
 
 export interface SleepTimerState {
   minutes: number;
@@ -78,10 +85,6 @@ interface PlayerProgressValue {
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 const PlayerProgressContext = createContext<PlayerProgressValue | null>(null);
 
-function isDirectUri(uri: string): boolean {
-  return /^https?:\/\//i.test(uri) || uri.startsWith('content://');
-}
-
 interface SessionData {
   queue?: Track[];
   index?: number;
@@ -120,6 +123,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const lastRecordedRef = useRef<string | null>(null);
   const lastPositionSaveRef = useRef(0);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notificationAskedRef = useRef(false);
+  const errorRetryRef = useRef<{ trackId: string; at: number } | null>(null);
 
   const applyStatus = useCallback((next: PlaybackStatus) => {
     statusRef.current = next;
@@ -266,39 +271,48 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const prepareQueue = useCallback(
     async (tracks: Track[], startIndex: number) => {
       const safeStart = Math.min(Math.max(startIndex, 0), tracks.length - 1);
-      const settled = await Promise.all(
-        tracks.map(async (track, index) => {
-          if (track.source !== 'plugin' || isDirectUri(track.uri)) {
-            return { index, track };
-          }
-          try {
-            const resolved = await resolveTrack(track);
-            if (!resolved.uri) {
-              if (index === safeStart) {
-                throw new Error('未解析到可播放地址');
-              }
-              return null;
-            }
-            return { index, track: resolved };
-          } catch (error) {
+      const resolvedByIndex: Array<Track | null> = new Array(
+        tracks.length,
+      ).fill(null);
+      const resolveOne = async (track: Track, index: number) => {
+        if (!needsTrackResolution(track)) {
+          resolvedByIndex[index] = track;
+          return;
+        }
+        try {
+          const resolved = await resolveTrack(track);
+          if (!resolved.uri) {
             if (index === safeStart) {
-              throw error;
+              throw new Error('未解析到可播放地址');
             }
-            return null;
+            return;
           }
-        }),
+          resolvedByIndex[index] = resolved;
+        } catch (error) {
+          if (index === safeStart) {
+            throw error;
+          }
+        }
+      };
+      // 当前曲目优先解析，其余曲目按有界并发补齐，避免大歌单一次性打爆插件
+      const order = [
+        safeStart,
+        ...tracks.map((_, index) => index).filter(index => index !== safeStart),
+      ];
+      await mapWithConcurrency(order, PREPARE_CONCURRENCY, index =>
+        resolveOne(tracks[index], index),
       );
       const playable: Track[] = [];
       let newStart = -1;
-      for (const item of settled) {
-        if (!item) {
-          continue;
+      resolvedByIndex.forEach((track, index) => {
+        if (!track) {
+          return;
         }
-        if (item.index === safeStart) {
+        if (index === safeStart) {
           newStart = playable.length;
         }
-        playable.push(item.track);
-      }
+        playable.push(track);
+      });
       if (newStart < 0 || playable.length === 0) {
         throw new Error('没有可播放的曲目');
       }
@@ -337,6 +351,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         await playerSetRepeatMode(repeatRef.current);
         await playerSetShuffle(shuffleRef.current);
         await playerSetVolume(1);
+        if (!notificationAskedRef.current) {
+          notificationAskedRef.current = true;
+          void requestNotificationPermission();
+        }
       } catch (error) {
         const message =
           error instanceof Error ? error.message : '播放失败，请稍后重试';
@@ -464,7 +482,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const playNext = useCallback(
     async (track: Track) => {
       let playable = track;
-      if (track.source === 'plugin' && !isDirectUri(track.uri)) {
+      if (needsTrackResolution(track)) {
         try {
           playable = await resolveTrack(track);
         } catch (error) {
@@ -594,6 +612,29 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const subscription = subscribePlaybackState(event => {
       if (event.status === 'error' && statusRef.current !== 'error') {
         showNotice('播放失败，请检查网络或音源');
+        const failedTrack = queueRef.current[indexRef.current];
+        const lastRetry = errorRetryRef.current;
+        if (
+          failedTrack &&
+          failedTrack.source === 'plugin' &&
+          failedTrack.pluginId &&
+          !(
+            lastRetry &&
+            lastRetry.trackId === failedTrack.id &&
+            Date.now() - lastRetry.at < 15000
+          )
+        ) {
+          // 临时播放地址可能已过期：重新解析当前曲目并原地替换一次
+          errorRetryRef.current = { trackId: failedTrack.id, at: Date.now() };
+          void resolveTrack({ ...failedTrack, resolved: true })
+            .then(resolved => {
+              if (queueRef.current[indexRef.current]?.id === failedTrack.id) {
+                return replaceCurrentTrack(resolved);
+              }
+              return undefined;
+            })
+            .catch(() => undefined);
+        }
       }
       if (event.status) {
         applyStatus(event.status);
@@ -619,7 +660,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
     });
     return () => subscription.remove();
-  }, [applyPosition, applyStatus, showNotice]);
+  }, [
+    applyPosition,
+    applyStatus,
+    showNotice,
+    resolveTrack,
+    replaceCurrentTrack,
+  ]);
 
   // 播放中轮询进度
   useEffect(() => {

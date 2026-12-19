@@ -15,6 +15,12 @@ export interface Track {
   raw?: Record<string, string>;
   /** MusicFree 兼容插件返回的原始曲目 JSON，用于后续解析与歌词请求 */
   pluginRaw?: string;
+  /** 当前 uri 是否为插件临时解析出的播放地址（可能过期，需要重新解析） */
+  resolved?: boolean;
+  /** 最近一次解析播放地址的时间戳 */
+  resolvedAt?: number;
+  /** 解析前的原始 uri，用于过期后重新解析 */
+  originalUri?: string;
   dateAdded?: number;
   trackNumber?: number;
 }

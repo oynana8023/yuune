@@ -252,7 +252,10 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     if (track.source !== 'plugin') {
       return track;
     }
-    if (/^https?:\/\//i.test(track.uri) || track.uri.startsWith('content://')) {
+    if (
+      !track.resolved &&
+      (/^https?:\/\//i.test(track.uri) || track.uri.startsWith('content://'))
+    ) {
       return track;
     }
     const installed = pluginsRef.current.find(
@@ -264,18 +267,32 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     if (!installed.enabled) {
       throw new Error('音源插件已停用');
     }
+    const originalUri = track.originalUri ?? track.uri;
+    const baseTrack: Track = track.resolved
+      ? { ...track, uri: originalUri }
+      : track;
     if (installed.engine === 'musicfree') {
-      const resolved = await resolveMusicFreeTrack(installed, track);
+      const resolved = await resolveMusicFreeTrack(installed, baseTrack);
       if (!resolved.uri) {
         throw new Error('未解析到可播放地址');
       }
-      return resolved;
+      return {
+        ...resolved,
+        resolved: true,
+        resolvedAt: Date.now(),
+        originalUri,
+      };
     }
-    const resolved = await resolveWithPlugin(installed.manifest, track);
+    const resolved = await resolveWithPlugin(installed.manifest, baseTrack);
     if (!resolved.uri) {
       throw new Error('未解析到可播放地址');
     }
-    return resolved;
+    return {
+      ...resolved,
+      resolved: true,
+      resolvedAt: Date.now(),
+      originalUri,
+    };
   }, []);
 
   const findBestMatch = useCallback(

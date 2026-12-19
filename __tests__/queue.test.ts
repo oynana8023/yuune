@@ -1,12 +1,16 @@
 import {
   LAYOUT_LABELS,
+  mapWithConcurrency,
+  needsTrackResolution,
   nextLayout,
   nextRepeatMode,
   REPEAT_LABELS,
+  RESOLVED_URL_TTL_MS,
   resolveNextIndex,
   resolvePreviousIndex,
   uniqTracks,
 } from '../src/core/player/queue';
+import type { Track } from '../src/core/types';
 
 describe('repeat and layout cycles', () => {
   it('cycles repeat modes', () => {
@@ -49,5 +53,71 @@ describe('queue index resolution', () => {
       { id: 'a', title: 'A2' },
     ];
     expect(uniqTracks(tracks).map(item => item.title)).toEqual(['A', 'B']);
+  });
+});
+
+function pluginTrack(overrides: Partial<Track> = {}): Track {
+  return {
+    id: 'plugin:demo:1',
+    source: 'plugin',
+    title: '晴天',
+    artist: '周杰伦',
+    album: '叶惠美',
+    duration: 269000,
+    uri: '',
+    pluginId: 'demo',
+    ...overrides,
+  };
+}
+
+describe('plugin playback resolution', () => {
+  it('skips local and unresolvable direct plugin tracks', () => {
+    expect(
+      needsTrackResolution({
+        ...pluginTrack(),
+        id: 'local:1',
+        source: 'local',
+        uri: 'content://media/1',
+      }),
+    ).toBe(false);
+    expect(
+      needsTrackResolution(pluginTrack({ uri: 'https://cdn.test/1.mp3' })),
+    ).toBe(false);
+    expect(needsTrackResolution(pluginTrack({ uri: '' }))).toBe(true);
+  });
+
+  it('refreshes expired resolved URLs while reusing fresh ones', () => {
+    const now = 10_000_000;
+    const resolved = pluginTrack({
+      uri: 'https://cdn.test/tmp.mp3',
+      resolved: true,
+      resolvedAt: now - 1000,
+      originalUri: '',
+    });
+    expect(needsTrackResolution(resolved, now)).toBe(false);
+    expect(needsTrackResolution(resolved, now + RESOLVED_URL_TTL_MS + 1)).toBe(
+      true,
+    );
+    expect(
+      needsTrackResolution({ ...resolved, resolvedAt: undefined }, now),
+    ).toBe(true);
+  });
+
+  it('maps with bounded concurrency and preserves order', async () => {
+    let active = 0;
+    let peak = 0;
+    const results = await mapWithConcurrency(
+      [1, 2, 3, 4, 5],
+      2,
+      async value => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await Promise.resolve();
+        active -= 1;
+        return value * 10;
+      },
+    );
+    expect(results).toEqual([10, 20, 30, 40, 50]);
+    expect(peak).toBeLessThanOrEqual(2);
   });
 });

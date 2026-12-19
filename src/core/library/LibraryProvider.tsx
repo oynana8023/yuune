@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 import { usePlugins } from '../plugins/PluginProvider';
 import {
   applyEnrichment,
@@ -122,6 +123,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const tracksRef = useRef<Track[]>([]);
   const enrichTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const enrichRunRef = useRef(0);
+  const permissionRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -205,6 +207,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         if (!granted && askPermission) {
           granted = await requestAudioPermission();
         }
+        permissionRef.current = granted;
         setPermissionGranted(granted);
         if (!granted) {
           return false;
@@ -242,6 +245,22 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     if (ready) {
       void refreshLibrary(false);
     }
+  }, [ready, refreshLibrary]);
+
+  // 从系统设置返回时若刚授予音频权限，自动重新扫描
+  useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    let lastState = AppState.currentState;
+    const subscription = AppState.addEventListener('change', nextState => {
+      const returning = lastState !== 'active' && nextState === 'active';
+      lastState = nextState;
+      if (returning && permissionRef.current !== true) {
+        void refreshLibrary(false);
+      }
+    });
+    return () => subscription.remove();
   }, [ready, refreshLibrary]);
 
   const schedulePersistEnrichment = useCallback(() => {

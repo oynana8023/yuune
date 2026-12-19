@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -308,9 +309,13 @@ export function LibraryScreen() {
                 : '把音频文件放进手机后，点击重新扫描'
             }
             actionLabel={
-              permissionGranted === false ? '授权并扫描' : '重新扫描'
+              permissionGranted === false ? '去系统设置授权' : '重新扫描'
             }
             onAction={() => {
+              if (permissionGranted === false) {
+                void Linking.openSettings();
+                return;
+              }
               void refreshLibrary(true);
             }}
           />

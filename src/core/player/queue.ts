@@ -1,4 +1,54 @@
-import type { PlayerLayout, RepeatMode } from '../types';
+import type { PlayerLayout, RepeatMode, Track } from '../types';
+
+/** 插件解析得到的临时播放地址有效时长，超过后播放前会重新解析。 */
+export const RESOLVED_URL_TTL_MS = 10 * 60 * 1000;
+
+export function isDirectPlayableUri(uri: string): boolean {
+  return /^https?:\/\//i.test(uri) || uri.startsWith('content://');
+}
+
+/** 判断曲目在加入原生播放队列前是否需要向插件解析（或重新解析）播放地址。 */
+export function needsTrackResolution(track: Track, now = Date.now()): boolean {
+  if (track.source !== 'plugin') {
+    return false;
+  }
+  if (!isDirectPlayableUri(track.uri)) {
+    return true;
+  }
+  if (track.resolved) {
+    return (
+      typeof track.resolvedAt !== 'number' ||
+      now - track.resolvedAt >= RESOLVED_URL_TTL_MS
+    );
+  }
+  return false;
+}
+
+/** 以固定并发度按顺序映射数组，避免一次性发起大量插件 / 网络请求。 */
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) {
+    return [];
+  }
+  const results = new Array<R>(items.length);
+  const safeLimit = Math.max(1, Math.min(limit, items.length));
+  let nextIndex = 0;
+  const workers = Array.from({ length: safeLimit }, async () => {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= items.length) {
+        return;
+      }
+      results[index] = await mapper(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 export function nextRepeatMode(mode: RepeatMode): RepeatMode {
   if (mode === 'off') {
