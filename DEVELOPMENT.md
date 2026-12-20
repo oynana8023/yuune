@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.29.3（2026-12-20）
+> 版本：v0.29.4（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -670,3 +670,14 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - **崩溃现象**：MuMu 模拟器（x86_64）安装后启动即闪退，日志为 `SoLoaderDSONotFoundError: couldn't find DSO to load: libreactnative.so`。
 - **根因**：`android/gradle.properties` 的 `reactNativeArchitectures` 只配置了 `arm64-v8a`，APK 未打包 x86_64 原生库；模拟器无法加载 React Native 核心 so。
 - **修复**：`reactNativeArchitectures=arm64-v8a,x86_64`，同一 APK 同时兼容真实 arm64 手机与 MuMu / x86_64 模拟器；版本升至 `0.29.3`（versionCode 5）。
+
+### 12.32 插件引擎残余兼容问题修复与沙箱回归测试（v0.29.4）
+
+针对 v0.29.2 复核发现的 6 个次级问题逐项补齐，并沉淀自动化回归测试：
+
+- **crypto 编码参数**：`createHash/createHmac` 的 `update(str, encoding)` 不再忽略编码参数，按 `hex / base64 / base64url / latin1(binary) / utf16le / utf16be / utf8` 解析字符串为 CryptoJS `WordArray`；HMAC key 与链式 update 同样生效。
+- **Response 视图偏移**：`new Response(body)` 支持 `Uint8Array / DataView` 等 TypedArray 视图，只读取 `byteOffset + byteLength` 范围内的字节，不再把整个底层 `ArrayBuffer` 当响应体；`arrayBuffer()/blob()/clone()` 同步复用统一切片逻辑。
+- **FormData 真实文件上传**：`serializeFormData` 改为异步组装 multipart 字节流，支持 `Blob / File`（`arrayBuffer()` 优先、`FileReader` 兜底）、`{ name, data/content/bytes/buffer/base64/arrayBuffer/uri }` 与 `data:` URI 文件对象，保留自定义 `filename` 与 `Content-Type`；原生 `FormData` 与垫片实现均可序列化，`fetch` / `axios` 共用 `prepareRequestBody`，二进制 body 统一以 Base64 经桥接传输，原生 Java/Kotlin 侧 `MusicFreeSandbox` 新增 `bodyBase64` 解码（含 301/302/303 跳转降级 GET 时清理 body）。
+- **fetch 文本编码嗅探**：`Response.text()/json()` 增加 BOM 识别、`Content-Type` charset 解析、HTML `<meta charset>` / XML `encoding` 嗅探、`gb2312/gbk → gb18030` 映射；无声明时先严格 UTF-8 解码，遇到非法 UTF-8 序列再以 GB18030 兜底，与 axios 路径的原生解码能力对齐。
+- **randomBytes 大尺寸随机**：`crypto.getRandomValues` 改为按 65536 字节分块填充，超过 64KB 不再整段退回 `Math.random`，仅在某块失败时对剩余字节兜底。
+- **回归测试**：新增 `__tests__/musicFreeSandboxRuntime.test.js`，用 Node `vm` 加载真实 `crypto-js.min.js` + `runtime.js` 并模拟 `YuuneHost` 桥接，覆盖 hex/latin1/base64 哈希、Response 视图偏移、GBK header/meta/无声明嗅探、fetch + axios FormData 二进制上传、70000 字节 randomBytes 分块 5 组用例；版本升至 `0.29.4`（versionCode 6）。

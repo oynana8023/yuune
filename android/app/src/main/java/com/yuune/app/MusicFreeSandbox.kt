@@ -330,6 +330,11 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
         } else {
             null
         }
+        var currentBodyBase64 = if (req.has("bodyBase64") && !req.isNull("bodyBase64")) {
+            req.optString("bodyBase64", "")
+        } else {
+            null
+        }
         var currentUrl = rawUrl
         var redirects = 0
         var finalResult: String? = null
@@ -380,9 +385,22 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                 if (!hasAcceptEncoding) {
                     conn.setRequestProperty("Accept-Encoding", "gzip, deflate")
                 }
-                if (currentBody != null && currentMethod != "GET" && currentMethod != "HEAD") {
+                if (
+                    (currentBody != null || currentBodyBase64 != null) &&
+                    currentMethod != "GET" &&
+                    currentMethod != "HEAD"
+                ) {
                     conn.doOutput = true
-                    val bytes = currentBody.toByteArray(Charsets.UTF_8)
+                    val encodedBody = currentBodyBase64
+                    val bytes = if (encodedBody != null) {
+                        try {
+                            Base64.decode(encodedBody, Base64.DEFAULT)
+                        } catch (_: Exception) {
+                            ByteArray(0)
+                        }
+                    } else {
+                        currentBody!!.toByteArray(Charsets.UTF_8)
+                    }
                     conn.setFixedLengthStreamingMode(bytes.size)
                     conn.outputStream.use { it.write(bytes) }
                 }
@@ -396,6 +414,7 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                         ) {
                             currentMethod = "GET"
                             currentBody = null
+                            currentBodyBase64 = null
                         }
                         currentUrl = URL(URL(currentUrl), location).toString()
                         redirects += 1

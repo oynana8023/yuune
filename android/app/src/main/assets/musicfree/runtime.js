@@ -252,29 +252,41 @@
       }
       this._entries = [];
     };
-    FormDataPolyfill.prototype.append = function (name, value) {
-      this._entries.push([String(name), value]);
-    };
-    FormDataPolyfill.prototype.set = function (name, value) {
-      var key = String(name);
-      this._entries = this._entries.filter(function (pair) {
-        return pair[0] !== key;
+    FormDataPolyfill.prototype._push = function (name, value, filename) {
+      this._entries.push({
+        name: String(name),
+        value: value,
+        filename:
+          filename === undefined || filename === null ? null : String(filename),
       });
-      this._entries.push([key, value]);
+    };
+    FormDataPolyfill.prototype.append = function (name, value, filename) {
+      this._push(name, value, filename);
+    };
+    FormDataPolyfill.prototype.set = function (name, value, filename) {
+      var key = String(name);
+      this._entries = this._entries.filter(function (entry) {
+        return entry.name !== key;
+      });
+      this._push(key, value, filename);
     };
     FormDataPolyfill.prototype.get = function (name) {
       var key = String(name);
-      var all = this.getAll(key);
-      return all.length > 0 ? all[0] : null;
+      for (var i = 0; i < this._entries.length; i += 1) {
+        if (this._entries[i].name === key) {
+          return this._entries[i].value;
+        }
+      }
+      return null;
     };
     FormDataPolyfill.prototype.getAll = function (name) {
       var key = String(name);
       return this._entries
-        .filter(function (pair) {
-          return pair[0] === key;
+        .filter(function (entry) {
+          return entry.name === key;
         })
-        .map(function (pair) {
-          return pair[1];
+        .map(function (entry) {
+          return entry.value;
         });
     };
     FormDataPolyfill.prototype.has = function (name) {
@@ -282,27 +294,29 @@
     };
     FormDataPolyfill.prototype.delete = function (name) {
       var key = String(name);
-      this._entries = this._entries.filter(function (pair) {
-        return pair[0] !== key;
+      this._entries = this._entries.filter(function (entry) {
+        return entry.name !== key;
       });
     };
     FormDataPolyfill.prototype.forEach = function (callback, thisArg) {
       var self = this;
-      this._entries.forEach(function (pair) {
-        callback.call(thisArg, pair[1], pair[0], self);
+      this._entries.forEach(function (entry) {
+        callback.call(thisArg, entry.value, entry.name, self);
       });
     };
     FormDataPolyfill.prototype.entries = function () {
-      return this._entries.slice();
+      return this._entries.map(function (entry) {
+        return [entry.name, entry.value];
+      });
     };
     FormDataPolyfill.prototype.keys = function () {
-      return this._entries.map(function (pair) {
-        return pair[0];
+      return this._entries.map(function (entry) {
+        return entry.name;
       });
     };
     FormDataPolyfill.prototype.values = function () {
-      return this._entries.map(function (pair) {
-        return pair[1];
+      return this._entries.map(function (entry) {
+        return entry.value;
       });
     };
     window.FormData = FormDataPolyfill;
@@ -436,6 +450,34 @@
     return bytes;
   }
 
+  function bytesToBase64(bytes) {
+    if (!bytes || bytes.length === 0) {
+      return '';
+    }
+    var binary = '';
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(
+        null,
+        Array.prototype.slice.call(bytes, i, i + chunk)
+      );
+    }
+    return btoa(binary);
+  }
+
+  function bytesToArrayBuffer(bytes) {
+    if (typeof ArrayBuffer === 'undefined') {
+      return bytes;
+    }
+    if (!bytes || bytes.byteLength === 0) {
+      return new ArrayBuffer(0);
+    }
+    return bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength
+    );
+  }
+
   function findHeaderKey(headers, target) {
     var lower = target.toLowerCase();
     return Object.keys(headers).find(function (key) {
@@ -524,6 +566,76 @@
     return url;
   }
 
+  function isBinaryData(value) {
+    if (
+      typeof ArrayBuffer === 'undefined' ||
+      !value ||
+      typeof value !== 'object'
+    ) {
+      return false;
+    }
+    return (
+      value instanceof ArrayBuffer ||
+      (typeof ArrayBuffer.isView === 'function' && ArrayBuffer.isView(value))
+    );
+  }
+
+  function prepareRequestBody(data, headers) {
+    if (data === undefined || data === null) {
+      return Promise.resolve({ body: null, bodyBase64: null });
+    }
+    if (typeof data === 'string') {
+      return Promise.resolve({ body: data, bodyBase64: null });
+    }
+    if (
+      typeof URLSearchParams !== 'undefined' &&
+      data instanceof URLSearchParams
+    ) {
+      if (!findHeaderKey(headers, 'content-type')) {
+        headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      }
+      return Promise.resolve({ body: data.toString(), bodyBase64: null });
+    }
+    if (typeof FormData !== 'undefined' && data instanceof FormData) {
+      return serializeFormData(data).then(function (multipart) {
+        if (!findHeaderKey(headers, 'content-type')) {
+          headers['Content-Type'] = multipart.contentType;
+        }
+        return {
+          body: null,
+          bodyBase64: bytesToBase64(multipart.bytes),
+        };
+      });
+    }
+    if (isBinaryData(data)) {
+      return Promise.resolve({
+        body: null,
+        bodyBase64: bytesToBase64(resolveFetchBytes(data)),
+      });
+    }
+    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+      return readBlobBytes(data).then(function (bytes) {
+        if (!findHeaderKey(headers, 'content-type') && data.type) {
+          headers['Content-Type'] = data.type;
+        }
+        return {
+          body: null,
+          bodyBase64: bytesToBase64(bytes),
+        };
+      });
+    }
+    var json;
+    try {
+      json = JSON.stringify(data);
+    } catch (e) {
+      json = String(data);
+    }
+    if (!findHeaderKey(headers, 'content-type')) {
+      headers['Content-Type'] = 'application/json';
+    }
+    return Promise.resolve({ body: json, bodyBase64: null });
+  }
+
   function requestNative(config) {
     config = config || {};
     return new Promise(function (resolve, reject) {
@@ -542,27 +654,6 @@
       }
       var method = String(config.method || 'GET').toUpperCase();
       var headers = normalizeHeaders(config.headers || {});
-      var data = config.data;
-      var body = null;
-      if (data !== undefined && data !== null) {
-        var contentTypeKey = findHeaderKey(headers, 'content-type');
-        if (typeof data === 'string') {
-          body = data;
-        } else if (
-          typeof URLSearchParams !== 'undefined' &&
-          data instanceof URLSearchParams
-        ) {
-          body = data.toString();
-          if (!contentTypeKey) {
-            headers['Content-Type'] = 'application/x-www-form-urlencoded';
-          }
-        } else {
-          body = JSON.stringify(data);
-          if (!contentTypeKey) {
-            headers['Content-Type'] = 'application/json';
-          }
-        }
-      }
       if (config.auth && config.auth.username !== undefined) {
         try {
           var basic = btoa(
@@ -577,70 +668,89 @@
       }
       var responseType = config.responseType;
       var binary = responseType === 'arraybuffer' || responseType === 'blob';
-      var payload = JSON.stringify({
-        url: url,
-        method: method,
-        headers: headers,
-        body: body,
-        timeout: config.timeout || 15000,
-        binary: binary,
-      });
-      var requestPromise = nativeRequestAsync(payload);
-      if (config.cancelToken && config.cancelToken.promise) {
-        requestPromise = Promise.race([
-          requestPromise,
-          config.cancelToken.promise.then(function (reason) {
-            throw reason;
-          }),
-        ]);
+      var preparePromise;
+      try {
+        preparePromise = prepareRequestBody(config.data, headers);
+      } catch (e) {
+        reject(makeError(errorMessage(e), config));
+        return;
       }
-      requestPromise.then(
-        function (rawText) {
-          var raw;
-          try {
-            raw = JSON.parse(rawText);
-          } catch (e) {
-            reject(makeError('网络响应格式错误', config));
-            return;
+      preparePromise.then(
+        function (prepared) {
+          var payload = JSON.stringify({
+            url: url,
+            method: method,
+            headers: headers,
+            body: prepared.body,
+            bodyBase64: prepared.bodyBase64,
+            timeout: config.timeout || 15000,
+            binary: binary,
+          });
+          var requestPromise = nativeRequestAsync(payload);
+          if (config.cancelToken && config.cancelToken.promise) {
+            requestPromise = Promise.race([
+              requestPromise,
+              config.cancelToken.promise.then(function (reason) {
+                throw reason;
+              }),
+            ]);
           }
-          if (!raw || raw.status === 0 || raw.error) {
-            reject(makeError((raw && raw.error) || '网络请求失败', config));
-            return;
-          }
-          var response = {
-            data: parseResponseBody(raw, responseType),
-            status: raw.status,
-            statusText: String(raw.status),
-            headers: raw.headers || {},
-            config: config,
-            request: {},
-          };
-          var validate =
-            typeof config.validateStatus === 'function'
-              ? config.validateStatus
-              : function (status) {
-                  return status >= 200 && status < 300;
-                };
-          var valid = false;
-          try {
-            valid = !!validate(raw.status);
-          } catch (e) {
-            valid = raw.status >= 200 && raw.status < 300;
-          }
-          if (valid) {
-            resolve(response);
-          } else {
-            reject(
-              makeError(
-                'Request failed with status code ' + raw.status,
-                config,
-                response
-              )
-            );
-          }
+          requestPromise.then(
+            function (rawText) {
+              var raw;
+              try {
+                raw = JSON.parse(rawText);
+              } catch (e) {
+                reject(makeError('网络响应格式错误', config));
+                return;
+              }
+              if (!raw || raw.status === 0 || raw.error) {
+                reject(makeError((raw && raw.error) || '网络请求失败', config));
+                return;
+              }
+              var response = {
+                data: parseResponseBody(raw, responseType),
+                status: raw.status,
+                statusText: String(raw.status),
+                headers: raw.headers || {},
+                config: config,
+                request: {},
+              };
+              var validate =
+                typeof config.validateStatus === 'function'
+                  ? config.validateStatus
+                  : function (status) {
+                      return status >= 200 && status < 300;
+                    };
+              var valid = false;
+              try {
+                valid = !!validate(raw.status);
+              } catch (e) {
+                valid = raw.status >= 200 && raw.status < 300;
+              }
+              if (valid) {
+                resolve(response);
+              } else {
+                reject(
+                  makeError(
+                    'Request failed with status code ' + raw.status,
+                    config,
+                    response
+                  )
+                );
+              }
+            },
+            function (error) {
+              reject(
+                error && error.isAxiosError
+                  ? error
+                  : makeError(errorMessage(error), config)
+              );
+            }
+          );
         },
         function (error) {
-          reject(error && error.isAxiosError ? error : makeError(errorMessage(error), config));
+          reject(makeError(errorMessage(error), config));
         }
       );
     });
@@ -1888,12 +1998,58 @@
     return data;
   }
 
+  function stringToWordArray(text, encoding) {
+    var lib = getCryptoLib();
+    if (!lib.enc) {
+      return null;
+    }
+    var value = text == null ? '' : String(text);
+    var name = String(encoding || 'utf8')
+      .toLowerCase()
+      .replace(/[-_]/g, '');
+    try {
+      if (name === 'hex' && lib.enc.Hex) {
+        return lib.enc.Hex.parse(value);
+      }
+      if (name === 'base64' && lib.enc.Base64) {
+        return lib.enc.Base64.parse(value);
+      }
+      if (name === 'base64url' && lib.enc.Base64url) {
+        return lib.enc.Base64url.parse(value);
+      }
+      if (
+        (name === 'latin1' ||
+          name === 'binary' ||
+          name === 'iso88591') &&
+        lib.enc.Latin1
+      ) {
+        return lib.enc.Latin1.parse(value);
+      }
+      if ((name === 'utf16le' || name === 'ucs2') && lib.enc.Utf16LE) {
+        return lib.enc.Utf16LE.parse(value);
+      }
+      if ((name === 'utf16be' || name === 'utf16') && lib.enc.Utf16BE) {
+        return lib.enc.Utf16BE.parse(value);
+      }
+      if (name === 'utf8' && lib.enc.Utf8) {
+        return lib.enc.Utf8.parse(value);
+      }
+    } catch (e) {
+      // 解析失败时回退到 UTF-8 处理
+    }
+    return null;
+  }
+
   function createHashLike(algo, keySource) {
     var chunks = [];
     return {
       update: function (data, encoding) {
-        if (keySource !== undefined && typeof data === 'string' && encoding) {
-          // crypto-js 风格 update(str, enc)，这里统一按 UTF-8 解析
+        if (typeof data === 'string' && encoding) {
+          var parsed = stringToWordArray(data, encoding);
+          if (parsed) {
+            chunks.push(parsed);
+            return this;
+          }
         }
         chunks.push(toWordArray(data));
         return this;
@@ -1959,15 +2115,20 @@
       } catch (e) {
         cryptoObj = null;
       }
+      var offset = 0;
       if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
-        try {
-          cryptoObj.getRandomValues(bytes);
-          return bytes;
-        } catch (e) {
-          // 回退到 Math.random
+        // WebCrypto 单次最多填充 65536 字节，超出部分分块调用，避免整段退回弱随机
+        while (offset < length) {
+          var end = Math.min(offset + 65536, length);
+          try {
+            cryptoObj.getRandomValues(bytes.subarray(offset, end));
+            offset = end;
+          } catch (e) {
+            break;
+          }
         }
       }
-      for (var i = 0; i < length; i += 1) {
+      for (var i = offset; i < length; i += 1) {
         bytes[i] = Math.floor(Math.random() * 256);
       }
       return bytes;
@@ -2768,13 +2929,107 @@
     }
   }
 
-  function decodeFetchText(bytes) {
-    if (typeof TextDecoder !== 'undefined') {
-      try {
-        return new TextDecoder('utf-8').decode(bytes);
-      } catch (e) {
-        // 回退到手动解码
+  function normalizeCharsetName(name) {
+    var value = String(name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^["']|["']$/g, '');
+    if (!value) {
+      return '';
+    }
+    if (
+      value === 'gb2312' ||
+      value === 'gbk' ||
+      value === 'x-gbk' ||
+      value === 'gb_2312-80' ||
+      value === 'cp936'
+    ) {
+      return 'gb18030';
+    }
+    if (value === 'utf8' || value === 'utf-8') {
+      return 'utf-8';
+    }
+    return value;
+  }
+
+  function sniffCharsetLabel(bytes, contentType) {
+    var declared = /charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(
+      String(contentType || '')
+    );
+    if (declared && declared[1]) {
+      return normalizeCharsetName(declared[1]);
+    }
+    var headLength = Math.min(bytes.length, 4096);
+    var head = '';
+    for (var i = 0; i < headLength; i += 1) {
+      head += String.fromCharCode(bytes[i]);
+    }
+    var meta =
+      /<meta[^>]+charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(head) ||
+      /<\?xml[^>]+encoding\s*=\s*["']\s*([\w.:-]+)/i.exec(head);
+    if (meta && meta[1]) {
+      return normalizeCharsetName(meta[1]);
+    }
+    return '';
+  }
+
+  function decodeBytesWithLabel(bytes, label, fatal) {
+    if (typeof TextDecoder === 'undefined' || !label) {
+      return null;
+    }
+    try {
+      return new TextDecoder(label, { fatal: !!fatal }).decode(bytes);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function decodeFetchText(bytes, contentType) {
+    if (!bytes || bytes.length === 0) {
+      return '';
+    }
+    if (
+      bytes.length >= 3 &&
+      bytes[0] === 0xef &&
+      bytes[1] === 0xbb &&
+      bytes[2] === 0xbf
+    ) {
+      var utf8Bom = decodeBytesWithLabel(bytes.subarray(3), 'utf-8');
+      if (utf8Bom !== null) {
+        return utf8Bom;
       }
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+      var utf16le = decodeBytesWithLabel(bytes.subarray(2), 'utf-16le');
+      if (utf16le !== null) {
+        return utf16le;
+      }
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+      var utf16be = decodeBytesWithLabel(bytes.subarray(2), 'utf-16be');
+      if (utf16be !== null) {
+        return utf16be;
+      }
+    }
+    var label = sniffCharsetLabel(bytes, contentType);
+    if (label) {
+      var declaredText = decodeBytesWithLabel(bytes, label);
+      if (declaredText !== null) {
+        return declaredText;
+      }
+    }
+    // 未声明编码时先严格按 UTF-8 解码；非法 UTF-8 再尝试 GB18030 兜底
+    var strictUtf8 = decodeBytesWithLabel(bytes, 'utf-8', true);
+    if (strictUtf8 !== null) {
+      return strictUtf8;
+    }
+    var gbText = decodeBytesWithLabel(bytes, 'gb18030');
+    if (gbText !== null && gbText.indexOf('\ufffd') === -1) {
+      return gbText;
+    }
+    var fallbackUtf8 = decodeBytesWithLabel(bytes, 'utf-8');
+    if (fallbackUtf8 !== null) {
+      return fallbackUtf8;
     }
     var binary = '';
     for (var i = 0; i < bytes.length; i += 1) {
@@ -2789,12 +3044,13 @@
 
   function createFetchResponse(rawResponse, requestUrl) {
     var headerMap = rawResponse.headers || {};
+    var contentTypeHeader = getHeaderValue(headerMap, 'content-type');
     var bodyBytes = resolveFetchBytes(rawResponse.data);
     var bodyTextCache = null;
     var bodyUsed = false;
     function getBodyText() {
       if (bodyTextCache === null) {
-        bodyTextCache = decodeFetchText(bodyBytes);
+        bodyTextCache = decodeFetchText(bodyBytes, contentTypeHeader);
       }
       return bodyTextCache;
     }
@@ -2842,10 +3098,7 @@
       bodyUsed = true;
     }
     function copyBuffer() {
-      return bodyBytes.buffer.slice(
-        bodyBytes.byteOffset,
-        bodyBytes.byteOffset + bodyBytes.byteLength
-      );
+      return bytesToArrayBuffer(bodyBytes);
     }
     var responseObject = {
       ok: rawResponse.status >= 200 && rawResponse.status < 300,
@@ -2921,7 +3174,7 @@
           status: init.status || 200,
           statusText: init.statusText || '',
           headers: mergedHeaders,
-          data: resolveFetchBytes(body).buffer,
+          data: bytesToArrayBuffer(resolveFetchBytes(body)),
         },
         init.url || ''
       );
@@ -2929,50 +3182,287 @@
     window.Response = ResponsePolyfill;
   }
 
-  function serializeFormData(formData) {
-    var boundary =
-      '----YuuneFormBoundary' + Math.random().toString(16).slice(2);
-    var lines = [];
-    function pushPair(key, value) {
-      var text;
-      if (typeof value === 'string') {
-        text = value;
-      } else if (value && typeof value === 'object' && typeof value.name === 'string') {
-        text = '[file:' + value.name + ']';
-      } else {
-        text = String(value == null ? '' : value);
+  function concatByteChunks(chunks) {
+    var total = 0;
+    chunks.forEach(function (chunk) {
+      total += chunk.length;
+    });
+    var output = new Uint8Array(total);
+    var offset = 0;
+    chunks.forEach(function (chunk) {
+      output.set(chunk, offset);
+      offset += chunk.length;
+    });
+    return output;
+  }
+
+  function readBlobBytes(blob) {
+    if (blob && typeof blob.arrayBuffer === 'function') {
+      try {
+        return Promise.resolve(blob.arrayBuffer()).then(
+          function (buffer) {
+            return new Uint8Array(buffer);
+          },
+          function () {
+            return readBlobViaFileReader(blob);
+          }
+        );
+      } catch (e) {
+        // 回退到 FileReader
       }
-      lines.push(
-        '--' +
-          boundary +
-          '\r\nContent-Disposition: form-data; name="' +
-          String(key).replace(/"/g, '%22') +
-          '"\r\n\r\n' +
-          text +
-          '\r\n'
-      );
+    }
+    return readBlobViaFileReader(blob);
+  }
+
+  function readBlobViaFileReader(blob) {
+    return new Promise(function (resolve) {
+      if (typeof FileReader === 'undefined') {
+        resolve(new Uint8Array(0));
+        return;
+      }
+      try {
+        var reader = new FileReader();
+        reader.onload = function () {
+          try {
+            resolve(new Uint8Array(reader.result));
+          } catch (e) {
+            resolve(new Uint8Array(0));
+          }
+        };
+        reader.onerror = function () {
+          resolve(new Uint8Array(0));
+        };
+        reader.readAsArrayBuffer(blob);
+      } catch (e) {
+        resolve(new Uint8Array(0));
+      }
+    });
+  }
+
+  function isBlobLike(value) {
+    if (!value || typeof value !== 'object') {
+      return false;
+    }
+    if (typeof Blob !== 'undefined' && value instanceof Blob) {
+      return true;
+    }
+    return (
+      typeof value.arrayBuffer === 'function' &&
+      typeof value.size === 'number' &&
+      typeof value.slice === 'function'
+    );
+  }
+
+  function isFileEntry(value) {
+    if (!value || typeof value !== 'object') {
+      return false;
+    }
+    return isBlobLike(value) || typeof value.name === 'string';
+  }
+
+  function dataUriToBytes(uri) {
+    var comma = uri.indexOf(',');
+    if (comma < 0) {
+      return textToBytes(uri);
+    }
+    var meta = uri.slice(5, comma);
+    var payload = uri.slice(comma + 1);
+    if (/;base64/i.test(meta)) {
+      try {
+        return base64ToBytes(decodeURIComponent(payload));
+      } catch (e) {
+        return base64ToBytes(payload);
+      }
+    }
+    try {
+      return textToBytes(decodeURIComponent(payload));
+    } catch (e) {
+      return textToBytes(payload);
+    }
+  }
+
+  function bytesFromValue(value) {
+    if (value === undefined || value === null) {
+      return new Uint8Array(0);
+    }
+    if (typeof value === 'string') {
+      return textToBytes(value);
+    }
+    if (isBinaryData(value)) {
+      return resolveFetchBytes(value);
+    }
+    if (Array.isArray(value)) {
+      return new Uint8Array(value);
+    }
+    return textToBytes(String(value));
+  }
+
+  function readFileEntry(value, filenameOverride) {
+    var filename =
+      filenameOverride ||
+      (value && typeof value.name === 'string' ? value.name : '') ||
+      'file';
+    var contentType =
+      (value && typeof value.type === 'string' && value.type) ||
+      (value && typeof value.mime === 'string' && value.mime) ||
+      'application/octet-stream';
+    var bytesPromise;
+    if (isBlobLike(value)) {
+      bytesPromise = readBlobBytes(value);
+      if (!filenameOverride && value && typeof value.name === 'string') {
+        filename = value.name;
+      }
+      if (value && typeof value.type === 'string' && value.type) {
+        contentType = value.type;
+      }
+    } else if (typeof value.arrayBuffer === 'function') {
+      bytesPromise = Promise.resolve()
+        .then(function () {
+          return value.arrayBuffer();
+        })
+        .then(
+          function (buffer) {
+            return new Uint8Array(buffer);
+          },
+          function () {
+            return new Uint8Array(0);
+          }
+        );
+    } else if (typeof value.base64 === 'string') {
+      bytesPromise = Promise.resolve(base64ToBytes(value.base64));
+    } else if (typeof value.uri === 'string' && value.uri.indexOf('data:') === 0) {
+      bytesPromise = Promise.resolve(dataUriToBytes(value.uri));
+      if (!value.type && !value.mime) {
+        var mimeMatch = /^data:([^;,]+)/i.exec(value.uri);
+        if (mimeMatch && mimeMatch[1]) {
+          contentType = mimeMatch[1];
+        }
+      }
+    } else if (value.bytes !== undefined) {
+      bytesPromise = Promise.resolve(bytesFromValue(value.bytes));
+    } else if (value.buffer !== undefined) {
+      bytesPromise = Promise.resolve(bytesFromValue(value.buffer));
+    } else if (value.data !== undefined) {
+      bytesPromise = Promise.resolve(bytesFromValue(value.data));
+    } else if (value.content !== undefined) {
+      bytesPromise = Promise.resolve(bytesFromValue(value.content));
+    } else {
+      bytesPromise = Promise.resolve(new Uint8Array(0));
+    }
+    return bytesPromise.then(function (bytes) {
+      return {
+        bytes: bytes,
+        filename: filename,
+        contentType: contentType,
+      };
+    });
+  }
+
+  function collectFormDataEntries(formData) {
+    var entries = [];
+    if (formData && Array.isArray(formData._entries)) {
+      formData._entries.forEach(function (entry) {
+        if (Array.isArray(entry)) {
+          entries.push({
+            name: entry[0],
+            value: entry[1],
+            filename: entry.length > 2 ? entry[2] : null,
+          });
+        } else if (entry && typeof entry === 'object') {
+          entries.push({
+            name: entry.name,
+            value: entry.value,
+            filename: entry.filename === undefined ? null : entry.filename,
+          });
+        }
+      });
+      return entries;
     }
     if (formData && typeof formData.forEach === 'function') {
       formData.forEach(function (value, key) {
-        pushPair(key, value);
+        entries.push({
+          name: key,
+          value: value,
+          filename:
+            value && typeof value === 'object' && typeof value.name === 'string'
+              ? value.name
+              : null,
+        });
       });
     } else if (formData && typeof formData.entries === 'function') {
       try {
         var iterator = formData.entries();
         var step = iterator.next();
         while (!step.done) {
-          pushPair(step.value[0], step.value[1]);
+          var entryValue = step.value[1];
+          entries.push({
+            name: step.value[0],
+            value: entryValue,
+            filename:
+              entryValue &&
+              typeof entryValue === 'object' &&
+              typeof entryValue.name === 'string'
+                ? entryValue.name
+                : null,
+          });
           step = iterator.next();
         }
       } catch (e) {
         // 忽略不可遍历的 FormData
       }
     }
-    lines.push('--' + boundary + '--\r\n');
-    return {
-      body: lines.join(''),
-      contentType: 'multipart/form-data; boundary=' + boundary,
-    };
+    return entries;
+  }
+
+  function escapeFormHeader(value) {
+    return String(value == null ? '' : value)
+      .replace(/\r|\n/g, '')
+      .replace(/"/g, '%22');
+  }
+
+  function serializeFormData(formData) {
+    var boundary =
+      '----YuuneFormBoundary' + Math.random().toString(16).slice(2);
+    var entries = collectFormDataEntries(formData);
+    var parts = entries.map(function (entry) {
+      var name = escapeFormHeader(entry.name);
+      var value = entry.value;
+      var contentDisposition =
+        '--' +
+        boundary +
+        '\r\nContent-Disposition: form-data; name="' +
+        name +
+        '"';
+      if (!isFileEntry(value)) {
+        var text = String(value == null ? '' : value);
+        return Promise.resolve([
+          textToBytes(contentDisposition + '\r\n\r\n' + text + '\r\n'),
+        ]);
+      }
+      return readFileEntry(value, entry.filename).then(function (file) {
+        var header =
+          contentDisposition +
+          '; filename="' +
+          escapeFormHeader(file.filename) +
+          '"\r\nContent-Type: ' +
+          file.contentType +
+          '\r\n\r\n';
+        return [textToBytes(header), file.bytes, textToBytes('\r\n')];
+      });
+    });
+    return Promise.all(parts).then(function (partList) {
+      var chunks = [];
+      partList.forEach(function (chunksInPart) {
+        chunksInPart.forEach(function (chunk) {
+          chunks.push(chunk);
+        });
+      });
+      chunks.push(textToBytes('--' + boundary + '--\r\n'));
+      return {
+        bytes: concatByteChunks(chunks),
+        contentType: 'multipart/form-data; boundary=' + boundary,
+      };
+    });
   }
 
   try {
@@ -2993,42 +3483,11 @@
         var method = String(
           init.method || (isRequestObject && input.method) || 'GET'
         ).toUpperCase();
-        var body = init.body;
-        if (body !== undefined && body !== null) {
-          if (
-            typeof URLSearchParams !== 'undefined' &&
-            body instanceof URLSearchParams
-          ) {
-            body = body.toString();
-            if (!findHeaderKey(headers, 'content-type')) {
-              headers['Content-Type'] = 'application/x-www-form-urlencoded';
-            }
-          } else if (typeof FormData !== 'undefined' && body instanceof FormData) {
-            var multipart = serializeFormData(body);
-            body = multipart.body;
-            if (!findHeaderKey(headers, 'content-type')) {
-              headers['Content-Type'] = multipart.contentType;
-            }
-          } else if (typeof body !== 'string') {
-            if (
-              typeof ArrayBuffer !== 'undefined' &&
-              (body instanceof ArrayBuffer ||
-                (ArrayBuffer.isView && ArrayBuffer.isView(body)))
-            ) {
-              body = decodeFetchText(resolveFetchBytes(body));
-            } else {
-              body = JSON.stringify(body);
-              if (!findHeaderKey(headers, 'content-type')) {
-                headers['Content-Type'] = 'application/json';
-              }
-            }
-          }
-        }
         return requestNative({
           url: url,
           method: method,
           headers: headers,
-          data: body,
+          data: init.body,
           timeout: 15000,
           responseType: 'arraybuffer',
           validateStatus: function () {
