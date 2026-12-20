@@ -20,7 +20,7 @@
         android:clipToOutline="true"
         android:contentDescription="封面"
         android:scaleType="centerCrop"
-        android:src="@mipmap/ic_launcher" />
+        android:src="@drawable/ic_brand_badge" />
 
     <LinearLayout
         android:layout_width="0dp"

@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.27（2026-12-20）
+> 版本：v0.28（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -631,3 +631,9 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
   - 旧版密度图标：用 Edge 渲染 `design/app-icon.html` 1024 透明底稿后重采样生成 mdpi / hdpi / xhdpi / xxhdpi / xxxhdpi 的 `ic_launcher.png` 与 `ic_launcher_round.png`
   - 通知栏：`ic_stat_yuune.xml` 单色小图标、`ic_brand_badge.xml` 通知大图兜底徽章，`PlaybackService` 使用两者；旧 `ic_stat_note.xml` 已删除
   - `design/app-icon.html` 更新为 Orbit 徽章预览；`ic_launcher_colors.xml` 主题色更新为 `#1F141C`
+
+### 12.28 Logo 收尾与系统图标缓存刷新（v0.28）
+
+- **刷新系统图标缓存**：`android/app/build.gradle` 的 `versionCode` 由 `1` 提升为 `2`、`versionName` 为 `0.28.0`。此前所有版本 `versionCode` 恒为 1，部分系统（MIUI / HyperOS 等）会沿用首次安装时的默认占位图标，导致桌面与通知栏仍显示旧机器人图标；提升版本号后安装更新会触发系统重新加载 Orbit 图标。
+- **通知栏兜底统一**：`notification_player.xml` 占位封面由 `@mipmap/ic_launcher` 改为 `@drawable/ic_brand_badge`；`PlaybackService` 在无封面时同时把 `largeIcon` 设为品牌徽章，避免系统媒体样式回退到应用旧图标或默认占位图。
+- **排查结论**：已确认 `android/app/src/main` 下无其他旧图标或默认占位图资源；应用内仅剩空状态装饰性音符图标（非品牌 Logo）。

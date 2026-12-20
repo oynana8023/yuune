@@ -584,6 +584,10 @@ class PlaybackService : MediaSessionService() {
             .addAction(actions[2])
         if (bitmap != null) {
             builder.setLargeIcon(bitmap)
+        } else {
+            builder.setLargeIcon(
+                Icon.createWithResource(this, R.drawable.ic_brand_badge),
+            )
         }
         return builder.build()
     }
