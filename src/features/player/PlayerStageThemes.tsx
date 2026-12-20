@@ -895,6 +895,7 @@ export function StageFooter({
   props,
   compact = false,
   dense = false,
+  narrow = false,
   tint,
   muted,
   activeTint,
@@ -911,6 +912,7 @@ export function StageFooter({
   props: PlayerLayoutProps;
   compact?: boolean;
   dense?: boolean;
+  narrow?: boolean;
   tint: string;
   muted: string;
   activeTint: string;
@@ -925,7 +927,13 @@ export function StageFooter({
   sideCircle?: { backgroundColor: string; borderColor: string };
 }) {
   const playing = props.status === 'playing' || props.status === 'buffering';
-  const playSize = compact ? 48 : 58;
+  const playSize = narrow ? 42 : compact ? 48 : 58;
+  const sideSize = narrow ? 34 : 44;
+  const stepSize = narrow ? 36 : 46;
+  const narrowSide = narrow
+    ? { width: sideSize, height: sideSize, borderRadius: sideSize / 2 }
+    : null;
+  const narrowStep = narrow ? { width: stepSize, height: stepSize } : null;
   const sideStyle = sideCircle
     ? [
         styles.stageSideCircle,
@@ -979,12 +987,13 @@ export function StageFooter({
           style={({ pressed }) => [
             styles.stageTransportSide,
             sideStyle,
+            narrowSide,
             { transform: [{ scale: pressed ? 0.86 : 1 }] },
           ]}
         >
           <Icon
             name="heart"
-            size={compact ? 20 : 22}
+            size={narrow ? 18 : compact ? 20 : 22}
             color={props.isFavorite ? activeTint : tint}
             filled={props.isFavorite}
           />
@@ -996,10 +1005,15 @@ export function StageFooter({
           onPress={props.onPrevious}
           style={({ pressed }) => [
             styles.stageTransportStep,
+            narrowStep,
             { transform: [{ scale: pressed ? 0.88 : 1 }] },
           ]}
         >
-          <TransportIcon name="prev" size={compact ? 23 : 27} color={tint} />
+          <TransportIcon
+            name="prev"
+            size={narrow ? 19 : compact ? 23 : 27}
+            color={tint}
+          />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -1021,7 +1035,7 @@ export function StageFooter({
         >
           <TransportIcon
             name={playing ? 'pause' : 'play'}
-            size={compact ? 20 : 24}
+            size={narrow ? 18 : compact ? 20 : 24}
             color={playInk}
           />
         </Pressable>
@@ -1032,10 +1046,15 @@ export function StageFooter({
           onPress={props.onNext}
           style={({ pressed }) => [
             styles.stageTransportStep,
+            narrowStep,
             { transform: [{ scale: pressed ? 0.88 : 1 }] },
           ]}
         >
-          <TransportIcon name="next" size={compact ? 23 : 27} color={tint} />
+          <TransportIcon
+            name="next"
+            size={narrow ? 19 : compact ? 23 : 27}
+            color={tint}
+          />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -1045,10 +1064,15 @@ export function StageFooter({
           style={({ pressed }) => [
             styles.stageTransportSide,
             sideStyle,
+            narrowSide,
             { transform: [{ scale: pressed ? 0.86 : 1 }] },
           ]}
         >
-          <Icon name="more" size={compact ? 21 : 23} color={muted} />
+          <Icon
+            name="more"
+            size={narrow ? 18 : compact ? 21 : 23}
+            color={muted}
+          />
         </Pressable>
       </View>
     </View>

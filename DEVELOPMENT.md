@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.29.4（2026-12-20）
+> 版本：v0.30.0（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -681,3 +681,12 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - **fetch 文本编码嗅探**：`Response.text()/json()` 增加 BOM 识别、`Content-Type` charset 解析、HTML `<meta charset>` / XML `encoding` 嗅探、`gb2312/gbk → gb18030` 映射；无声明时先严格 UTF-8 解码，遇到非法 UTF-8 序列再以 GB18030 兜底，与 axios 路径的原生解码能力对齐。
 - **randomBytes 大尺寸随机**：`crypto.getRandomValues` 改为按 65536 字节分块填充，超过 64KB 不再整段退回 `Math.random`，仅在某块失败时对剩余字节兜底。
 - **回归测试**：新增 `__tests__/musicFreeSandboxRuntime.test.js`，用 Node `vm` 加载真实 `crypto-js.min.js` + `runtime.js` 并模拟 `YuuneHost` 桥接，覆盖 hex/latin1/base64 哈希、Response 视图偏移、GBK header/meta/无声明嗅探、fetch + axios FormData 二进制上传、70000 字节 randomBytes 分块 5 组用例；版本升至 `0.29.4`（versionCode 6）。
+
+### 12.33 横屏四舞台布局重设计（v0.30.0）
+
+仅调整横屏播放页，竖屏仍由 `PlayerStageThemes` 的 `MintTheme / GlassTheme / DiscTheme / EditorialTheme` 独立渲染，不受影响：
+
+- **统一结构**：`PlayerLandscape` 不再区分手机双栏 / 平板三栏，清透、玻璃、唱片、封面四个舞台统一为左侧 1/3 封面 + 封面下方播控按钮，右侧 2/3 整块为歌词区，歌名与歌手居中显示在歌词区上方。
+- **尺寸自适应**：根据横屏可用高度动态计算封面尺寸，保证封面 + 播控不溢出；左侧栏过窄时 `StageFooter` 启用 `narrow` 紧凑按钮与图标（默认关闭，竖屏调用保持原样）。
+- **舞台差异保留**：四舞台的背景材质、配色、封面样式（圆盘 / 玻璃封面 / 普通封面）与歌词组件（`MintLyrics / GlassLyrics / KineticLyrics / EditorialLyrics`）继续保留各自风格；歌词专注模式（上滑）下隐藏左侧栏，歌词与歌名占满全宽，底部保留播控。
+- **版本**：升至 `0.30.0`（versionCode 7）。

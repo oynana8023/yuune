@@ -69,9 +69,8 @@ interface LandscapePalette {
 
 /**
  * 横屏播放页：与竖屏完全独立的另一套布局系统。
- * - 手机横屏（width < 720）：左侧封面/圆盘，右侧歌词与播控。
- * - 小平板（720 ~ 1079）：放大封面与歌词字号，加宽留白。
- * - 大平板（>= 1080）：三栏布局（封面信息 / 歌词 / 播控面板）。
+ * 四个舞台统一采用：左侧 1/3 为封面且封面下方是播控按钮，右侧 2/3 整块为歌词区域，
+ * 歌名与歌手居中显示在歌词区域上方。竖屏布局由 PlayerStageThemes 单独维护，不受此处影响。
  */
 export function PlayerLandscape(props: PlayerLayoutProps) {
   const { width, height } = useWindowDimensions();
@@ -83,41 +82,38 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   const isDisc = props.layout === 'disc';
   const isEditorial = !isMint && !isGlass && !isDisc;
 
-  // 以屏幕高度区分手机横屏与平板横屏：手机横屏高度通常 < 520dp，统一走独立的紧凑双栏布局
+  // 以屏幕高度区分手机横屏与平板横屏：手机横屏高度通常 < 520dp
   const compact = height < 520;
   const wide = !compact && width >= 1080;
   const lyricsCompact = compact;
   const pad = wide ? 32 : compact ? 14 : 24;
   const gap = wide ? 28 : compact ? 18 : 24;
 
-  const usableHeight = height - props.insetTop - props.insetBottom;
-  const artMax = compact
-    ? usableHeight - 104
-    : usableHeight - (wide ? 210 : 176);
+  const bottomPad = props.insetBottom + (compact ? 8 : 14);
+  const topBarHeight = props.insetTop + (compact ? 40 : 56);
+  const bodyHeight = Math.max(160, height - topBarHeight - bottomPad);
+  const usableWidth = width - pad * 2;
+  const showArt = !lyricsFocus;
+  const columnsWidth = usableWidth - gap;
+  const baseLeftPane = columnsWidth / 3;
+  const baseRightPane = columnsWidth - baseLeftPane;
+  const leftPaneWidth = showArt ? baseLeftPane : 0;
+  const rightPaneWidth = showArt ? baseRightPane : usableWidth;
+  const footerHeight = compact ? 96 : 106;
+  const artGap = compact ? 8 : 12;
   const artSize = Math.max(
-    96,
+    84,
     Math.min(
-      artMax,
-      compact ? width * 0.3 : wide ? 320 : 280,
-      compact ? 252 : 400,
+      baseLeftPane - (compact ? 12 : 18),
+      bodyHeight - footerHeight - artGap - (compact ? 4 : 8),
+      wide ? 300 : compact ? 232 : 272,
     ),
   );
-  const showArt = !lyricsFocus;
-  const baseLeftWidth = compact
-    ? artSize
-    : wide
-    ? Math.max(artSize + 40, width * 0.26)
-    : artSize + 36;
-  const leftWidth = showArt ? baseLeftWidth : 0;
-  const rightWidth = wide
-    ? Math.min(340, Math.max(270, width * 0.24))
-    : width - pad * 2 - leftWidth - gap;
-  const phoneLyricsWidth = showArt
-    ? width - pad * 2 - artSize - gap
-    : width - pad * 2;
-  const centerWidth = wide
-    ? width - pad * 2 - leftWidth - rightWidth - (showArt ? gap * 2 : gap)
-    : 0;
+  const narrowControls = leftPaneWidth > 0 && leftPaneWidth < 240;
+  const controlWidth = Math.min(leftPaneWidth, 320);
+  const lyricsWidth = isGlass
+    ? Math.max(150, rightPaneWidth - (compact ? 28 : 44))
+    : Math.max(180, rightPaneWidth - (isDisc ? 28 : 16));
 
   // 封面舞台：从当前封面提取主色作为整屏底色
   const [coverColor, setCoverColor] = useState<string | null>(null);
@@ -310,7 +306,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       return <GlassLyrics {...common} />;
     }
     if (isDisc) {
-      return <KineticLyrics {...common} width={Math.min(width, 560)} />;
+      return <KineticLyrics {...common} width={Math.min(lyricsWidth, 560)} />;
     }
     return <EditorialLyrics {...common} />;
   };
@@ -382,23 +378,15 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     </View>
   );
 
-  const metaNode = (
-    <View
-      style={[
-        styles.meta,
-        {
-          marginTop: wide ? 20 : 16,
-          width: leftWidth - 8,
-        },
-      ]}
-    >
+  const headerNode = (
+    <View style={styles.lyricsHeader}>
       <Text
         numberOfLines={1}
         style={[
-          styles.metaTitle,
+          styles.lyricsHeaderTitle,
           {
             color: palette.title,
-            fontSize: wide ? 25 : 21,
+            fontSize: compact ? 19 : wide ? 25 : 22,
           },
         ]}
       >
@@ -407,10 +395,10 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       <Text
         numberOfLines={1}
         style={[
-          styles.metaArtist,
+          styles.lyricsHeaderArtist,
           {
             color: palette.textMuted,
-            fontSize: wide ? 14 : 13,
+            fontSize: compact ? 12 : wide ? 14 : 13,
           },
         ]}
       >
@@ -419,11 +407,12 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     </View>
   );
 
-  const footer = (footerCompact: boolean, dense = false) => (
+  const footer = (footerCompact: boolean, dense = false, narrow = false) => (
     <StageFooter
       props={props}
       compact={footerCompact}
       dense={dense}
+      narrow={narrow}
       tint={palette.tint}
       muted={palette.muted}
       activeTint={palette.activeTint}
@@ -636,110 +625,38 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           {stageButton}
         </View>
 
-        {compact ? (
-          <View
-            style={[
-              styles.flex,
-              styles.phoneBody,
-              { paddingHorizontal: pad, gap },
-            ]}
-          >
-            {showArt ? (
-              <View style={[styles.phoneArtPane, { width: artSize }]}>
-                {artNode}
+        <View
+          style={[styles.flex, styles.bodyRow, { paddingHorizontal: pad, gap }]}
+        >
+          {showArt ? (
+            <View style={[styles.leftColumn, { width: leftPaneWidth }]}>
+              {artNode}
+              <View
+                style={[
+                  styles.leftControls,
+                  { width: controlWidth, marginTop: artGap },
+                ]}
+              >
+                {footer(compact, true, narrowControls)}
               </View>
-            ) : null}
-            <View style={styles.flex}>
-              <View style={styles.phoneHeader}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.phoneTitle, { color: palette.title }]}
-                >
-                  {track.title}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.phoneArtist, { color: palette.textMuted }]}
-                >
-                  {track.artist}
-                </Text>
-              </View>
-              <View style={styles.phoneLyrics}>
-                {isGlass ? (
-                  glassPanel(Math.max(140, phoneLyricsWidth - 32), true)
-                ) : (
-                  <View style={styles.flex}>
-                    {renderLyrics(
-                      Math.max(160, phoneLyricsWidth - (isDisc ? 22 : 10)),
-                    )}
-                  </View>
-                )}
-              </View>
-              {footer(true, true)}
             </View>
-          </View>
-        ) : wide ? (
-          <View
-            style={[
-              styles.flex,
-              styles.bodyRow,
-              { paddingHorizontal: pad, gap },
-            ]}
-          >
-            {showArt ? (
-              <View style={styles.artPane}>
-                {artNode}
-                {metaNode}
-              </View>
-            ) : null}
-            <View style={styles.flex}>
-              {isGlass ? (
-                glassPanel(centerWidth - 40)
-              ) : (
-                <View style={styles.flex}>
-                  {renderLyrics(centerWidth - (isDisc ? 28 : 16))}
+          ) : null}
+          <View style={[styles.rightColumn, { width: rightPaneWidth }]}>
+            {headerNode}
+            {isGlass ? (
+              glassPanel(lyricsWidth, compact)
+            ) : (
+              <View style={styles.flex}>{renderLyrics(lyricsWidth)}</View>
+            )}
+            {lyricsFocus ? (
+              <View style={styles.focusFooter}>
+                <View style={{ width: Math.min(rightPaneWidth, 560) }}>
+                  {footer(compact, true)}
                 </View>
-              )}
-            </View>
-            <View
-              style={[
-                styles.wideControlPanel,
-                {
-                  width: rightWidth,
-                  backgroundColor: palette.controlPanelBg,
-                  borderColor: palette.controlPanelBorder,
-                },
-              ]}
-            >
-              {footer(false)}
-            </View>
-          </View>
-        ) : (
-          <View
-            style={[
-              styles.flex,
-              styles.bodyRow,
-              { paddingHorizontal: pad, gap },
-            ]}
-          >
-            {showArt ? (
-              <View style={styles.artPane}>
-                {artNode}
-                {metaNode}
               </View>
             ) : null}
-            <View style={styles.flex}>
-              {isGlass ? (
-                glassPanel(rightWidth - 40)
-              ) : (
-                <View style={styles.flex}>
-                  {renderLyrics(rightWidth - (isDisc ? 30 : 12))}
-                </View>
-              )}
-              <View style={{ paddingTop: 8 }}>{footer(false)}</View>
-            </View>
           </View>
-        )}
+        </View>
       </View>
     </View>
   );
@@ -767,41 +684,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
   },
-  phoneBody: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-  },
-  phoneArtPane: {
+  leftColumn: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  phoneHeader: {
-    paddingHorizontal: 2,
-    paddingBottom: 4,
+  leftControls: {
+    alignItems: 'stretch',
   },
-  phoneTitle: {
-    fontSize: 20,
+  rightColumn: {
+    flexDirection: 'column',
+  },
+  lyricsHeader: {
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingBottom: 8,
+  },
+  lyricsHeaderTitle: {
     fontWeight: '800',
-    letterSpacing: 0.2,
+    letterSpacing: 0.3,
+    textAlign: 'center',
   },
-  phoneArtist: {
+  lyricsHeaderArtist: {
     marginTop: 2,
-    fontSize: 13,
     fontWeight: '500',
+    textAlign: 'center',
   },
-  phoneLyrics: {
-    flex: 1,
-    marginVertical: 2,
-    overflow: 'hidden',
+  focusFooter: {
+    alignItems: 'center',
+    paddingTop: 8,
   },
   phoneGlassPanel: {
     borderRadius: 22,
     paddingHorizontal: 10,
     paddingVertical: 2,
-  },
-  artPane: {
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   artFrame: {
     alignItems: 'center',
@@ -820,33 +735,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.26)',
   },
-  meta: {
-    alignItems: 'center',
-  },
-  metaTitle: {
-    fontWeight: '800',
-    letterSpacing: 0.3,
-    textAlign: 'center',
-  },
-  metaArtist: {
-    marginTop: 3,
-    fontWeight: '500',
-    textAlign: 'center',
-  },
   backdropFade: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
     height: '62%',
-  },
-  wideControlPanel: {
-    alignItems: 'stretch',
-    justifyContent: 'center',
-    borderRadius: 28,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 20,
-    paddingVertical: 16,
   },
   glassPanel: {
     flex: 1,
