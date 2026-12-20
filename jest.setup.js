@@ -20,5 +20,6 @@ jest.mock('react-native-svg', () => {
     RadialGradient: Mock,
     Stop: Mock,
     Ellipse: Mock,
+    ClipPath: Mock,
   };
 });
