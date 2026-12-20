@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,6 +30,8 @@ export function BottomSheet({
 }: BottomSheetProps) {
   const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const landscapeCompact = width > height && height < 520;
 
   return (
     <Modal
@@ -46,9 +49,13 @@ export function BottomSheet({
         <View
           style={[
             styles.panel,
+            landscapeCompact
+              ? { maxHeight: '94%', paddingTop: space[8] }
+              : null,
             {
               backgroundColor: colors.surface,
-              paddingBottom: insets.bottom + space[16],
+              paddingBottom:
+                insets.bottom + (landscapeCompact ? space[10] : space[16]),
               borderColor: colors.border,
               shadowColor: colors.shadow,
               shadowOpacity: mode === 'dark' ? 0.5 : 0.16,
@@ -56,10 +63,24 @@ export function BottomSheet({
           ]}
         >
           <View
-            style={[styles.handle, { backgroundColor: colors.borderStrong }]}
+            style={[
+              styles.handle,
+              landscapeCompact ? { marginBottom: space[8] } : null,
+              { backgroundColor: colors.borderStrong },
+            ]}
           />
           {title ? (
-            <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+            <Text
+              style={[
+                styles.title,
+                landscapeCompact
+                  ? { fontSize: 16, marginBottom: space[8] }
+                  : null,
+                { color: colors.text },
+              ]}
+            >
+              {title}
+            </Text>
           ) : null}
           {scrollable ? (
             <ScrollView

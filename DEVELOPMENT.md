@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.23（2026-12-20）
+> 版本：v0.24（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -75,7 +75,7 @@
 | 6 | 统一搜索 | 本地 + 插件一个入口 |
 | 7 | 最近播放 → 听歌回顾 | 纯本地离线统计与轻量可视化，作为"有趣"担当 |
 | 8 | 基础设置（四组） | 外观 / 播放 / 音源 / 隐私；睡眠定时仅做本地渐弱 |
-| 9 | 悬浮 / 状态栏歌词 | 可选开关，默认关闭 |
+| 9 | 桌面歌词 | 可选开关，默认关闭；悬浮窗展示当前歌词，可拖动位置 |
 
 ### 3.2 可玩性表达层（只在这些地方玩）
 
@@ -353,15 +353,15 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 | 播放核心与 UI 解耦 | `PlayerProvider` 统一封装解析阶梯（本地文件 → 插件直接地址 → 插件 resolve → 无源）与原生通道，UI 不直接调用桥接 |
 | 竖横双态 | `PlayerPortrait` 与 `PlayerLandscape` 为两个独立布局文件，互不共用布局逻辑，仅共享数据 props |
 | 睡眠定时 | JS 计时 + 原生 `setVolume` 末 30 秒渐弱后暂停，不新增常驻服务 |
-| 状态栏歌词 | 默认关闭；开启后由独立静音通知展示当前歌词行，避免改写播放器元数据造成卡顿 |
-| 权限红线 | 仅 INTERNET、READ_MEDIA_AUDIO（含低版本 READ_EXTERNAL_STORAGE）、POST_NOTIFICATIONS、FOREGROUND_SERVICE(_MEDIA_PLAYBACK)，未新增悬浮窗等权限 |
+| 桌面歌词 | 默认关闭；移除原通知栏歌词，改为可选悬浮窗（SYSTEM_ALERT_WINDOW），由原生 `DesktopLyricService` 展示并支持拖动，权限在开启开关时按需申请 |
+| 权限红线 | INTERNET、READ_MEDIA_AUDIO（含低版本 READ_EXTERNAL_STORAGE）、POST_NOTIFICATIONS、FOREGROUND_SERVICE(_MEDIA_PLAYBACK)；仅桌面歌词开关需要 SYSTEM_ALERT_WINDOW |
 
 ### 12.4 目录落点
 
 - `src/design/`：`tokens.ts`、`color.ts`（色值 / 取色 / 明暗可读性）、`theme.tsx`、`components/`（Cover、TrackRow、BottomSheet、PageHeader、TransportIcon 等）
-- `src/core/`：`player/`（`PlayerProvider`、`queue`）、`library/`（`LibraryProvider`、`grouping`）、`plugins/`（`pluginRuntime`、`pluginSource`、`musicFreeRuntime`、`PluginProvider`、`examplePlugin`）、`search/searchAll`、`lyrics`、`stats/recap`、`settings/SettingsProvider`、`storage`
+- `src/core/`：`player/`（`PlayerProvider`、`queue`）、`library/`（`LibraryProvider`、`grouping`）、`plugins/`（`pluginRuntime`、`pluginSource`、`musicFreeRuntime`、`PluginProvider`）、`search/searchAll`、`lyrics`、`stats/recap`、`settings/SettingsProvider`、`storage`
 - `src/features/`：`navigation/`、`music/`、`search/`、`me/`、`library/`、`playlist/`、`track/`、`player/`、`settings/`、`plugins/`、`recap/`
-- `android/.../yuune/app/`：`YuuneNativeModule.kt`、`YuunePackage.kt`、`MusicFreeSandbox.kt`、`media/ColorExtractor.kt`、`playback/PlaybackService.kt`、`playback/PlaybackBus.kt`
+- `android/.../yuune/app/`：`YuuneNativeModule.kt`、`YuunePackage.kt`、`MusicFreeSandbox.kt`、`media/ColorExtractor.kt`、`playback/PlaybackService.kt`、`playback/DesktopLyricService.kt`、`playback/PlaybackBus.kt`；通知栏布局 `res/layout/notification_player.xml` 与配套 drawable
 - `android/app/src/main/assets/musicfree/`：`runtime.js`（MusicFree 兼容运行时）、`crypto-js.min.js`（MIT 协议，沙箱内置）
 
 ### 12.5 质量门禁
@@ -589,3 +589,18 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - **液态玻璃降噪**：手机横屏的玻璃舞台改为极简玻璃歌词卡，隐藏频谱柱与霓虹声波，只保留卡片高光与边框，避免小屏拥挤
 - **沉浸歌词模式**：手机横屏进入沉浸歌词时隐藏左侧封面列，右侧标题 + 歌词 + 播控铺满全宽
 - **平板档保留**：高度 ≥ 520dp 的平板横屏继续使用原有的两栏（小平板）/ 三栏（宽平板）布局。
+
+### 12.25 音源导入统一、搜索历史、桌面歌词与通知栏重设计（v0.24）
+
+- **音源导入收拢**：`PluginsScreen` 只保留「本地导入 / 网络导入」两个入口，移除 GitHub / Gitee、JSON 清单、示例模板等分散按钮；网络导入支持粘贴直链、仓库 / 目录链接或直接粘贴 JSON / JS 内容，多行粘贴时自动取第一行有效链接；同时删除不再使用的 `examplePlugin.ts`。
+- **搜索历史与状态保留**：
+  - 新增 `storage.searchHistory`（最多 12 条，去重后最近优先），搜索完成 / 键盘提交 / 点击结果播放时写入；空查询状态展示「最近搜索」标签，支持点击回填与一键清空
+  - 新增模块级搜索缓存，保存最近一次搜索词与结果；进入播放页或切换 Tab 再返回时恢复输入与结果，不再重新打字
+  - 搜索框增加清除按钮
+- **横屏歌词溢出修复**：`lyricColumn` 增加 `overflow: hidden`；手机横屏紧凑歌词改为「当前行 + 上下各 1 行」（圆盘 3 行），新增更紧凑行间距样式，彻底避免歌词与标题 / 进度条重叠；同步适配 `PageHeader`、`BottomSheet`、`PromptModal`、`SourcePickerModal` 在矮横屏下的高度与内边距。
+- **桌面歌词（替代状态栏歌词）**：
+  - 移除 `PlaybackService` 的通知栏歌词渠道与 `setLyricLine` 桥接；设置项改为「桌面歌词」，默认关闭
+  - 新增原生 `DesktopLyricService`：使用 `TYPE_APPLICATION_OVERLAY` 悬浮窗展示当前歌词（无歌词时展示 `♪ 歌名`），支持触摸拖动并记住位置，暂停时降低透明度
+  - `YuuneNativeModule` 新增 `checkOverlayPermission / requestOverlayPermission / setDesktopLyric`，通过 `Settings.ACTION_MANAGE_OVERLAY_PERMISSION` 申请悬浮窗权限，并兼容部分系统不回调 `onActivityResult` 的情况（`LifecycleEventListener` 回前台复核）
+  - `PlayerEnhancements` 根据播放行变化节流更新悬浮歌词，关闭设置 / 无歌曲 / 清空数据时自动隐藏
+- **通知栏重设计**：`PlaybackService` 接管 `onUpdateNotification`，使用自定义 `RemoteViews` 通知卡片（奶油圆角卡片 + 圆角封面 + 歌名歌手 + 上一首 / 圆形播放暂停 / 下一首），并保留 `MediaStyle` 与 `MediaSession` 以兼容系统媒体控制与锁屏；新增 `notification_player.xml` 与配套圆角背景、播放按钮圆形背景、播放 / 暂停 / 上一首 / 下一首矢量图标；封面异步下载缩放并缓存，播放状态切换与队列清空时同步刷新 / 移除通知。

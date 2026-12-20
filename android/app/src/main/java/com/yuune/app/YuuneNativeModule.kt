@@ -12,10 +12,12 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -23,6 +25,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.yuune.app.media.ColorExtractor
+import com.yuune.app.playback.DesktopLyricService
 import com.yuune.app.playback.PlaybackBus
 import com.yuune.app.playback.PlaybackService
 import java.io.ByteArrayOutputStream
@@ -35,6 +38,7 @@ class YuuneNativeModule(
     companion object {
         private const val NAME = "YuuneNative"
         private const val REQUEST_PICK_PLUGIN = 4711
+        private const val REQUEST_OVERLAY = 4712
         private const val MAX_PLUGIN_FILE_BYTES = 1024 * 1024
     }
 
@@ -45,6 +49,24 @@ class YuuneNativeModule(
 
     private var musicFreeSandbox: MusicFreeSandbox? = null
     private var pendingFilePromise: Promise? = null
+    private var pendingOverlayPromise: Promise? = null
+
+    private val lifecycleListener = object : LifecycleEventListener {
+        override fun onHostResume() {
+            val promise = pendingOverlayPromise ?: return
+            // 部分系统不回调 onActivityResult，回到前台后主动确认悬浮窗权限
+            mainHandler.postDelayed({
+                if (pendingOverlayPromise === promise) {
+                    pendingOverlayPromise = null
+                    promise.resolve(Settings.canDrawOverlays(reactContext))
+                }
+            }, 350)
+        }
+
+        override fun onHostPause() = Unit
+
+        override fun onHostDestroy() = Unit
+    }
 
     private val activityEventListener = object : ActivityEventListener {
         override fun onActivityResult(
@@ -53,6 +75,12 @@ class YuuneNativeModule(
             resultCode: Int,
             data: Intent?,
         ) {
+            if (requestCode == REQUEST_OVERLAY) {
+                val promise = pendingOverlayPromise
+                pendingOverlayPromise = null
+                promise?.resolve(Settings.canDrawOverlays(reactContext))
+                return
+            }
             if (requestCode != REQUEST_PICK_PLUGIN) {
                 return
             }
@@ -93,6 +121,7 @@ class YuuneNativeModule(
     init {
         PlaybackBus.addListener(busListener)
         reactContext.addActivityEventListener(activityEventListener)
+        reactContext.addLifecycleEventListener(lifecycleListener)
     }
 
     override fun getName(): String = NAME
@@ -102,7 +131,10 @@ class YuuneNativeModule(
         PermissionBridge.cancelPending()
         pendingFilePromise?.resolve(null)
         pendingFilePromise = null
+        pendingOverlayPromise?.resolve(false)
+        pendingOverlayPromise = null
         reactContext.removeActivityEventListener(activityEventListener)
+        reactContext.removeLifecycleEventListener(lifecycleListener)
         musicFreeSandbox?.destroy()
         musicFreeSandbox = null
         super.invalidate()
@@ -198,6 +230,36 @@ class YuuneNativeModule(
             arrayOf(permission),
             PermissionBridge.REQUEST_AUDIO,
         )
+    }
+
+    @ReactMethod
+    fun checkOverlayPermission(promise: Promise) {
+        promise.resolve(Settings.canDrawOverlays(reactContext))
+    }
+
+    @ReactMethod
+    fun requestOverlayPermission(promise: Promise) {
+        if (Settings.canDrawOverlays(reactContext)) {
+            promise.resolve(true)
+            return
+        }
+        val activity = reactContext.currentActivity
+        if (activity == null || activity.isFinishing) {
+            promise.resolve(false)
+            return
+        }
+        pendingOverlayPromise?.resolve(false)
+        pendingOverlayPromise = promise
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${reactContext.packageName}"),
+            )
+            activity.startActivityForResult(intent, REQUEST_OVERLAY)
+        } catch (e: Exception) {
+            pendingOverlayPromise = null
+            promise.resolve(false)
+        }
     }
 
     @ReactMethod
@@ -581,9 +643,16 @@ class YuuneNativeModule(
     }
 
     @ReactMethod
-    fun setLyricLine(line: String?, promise: Promise) {
-        withService { it.setLyricLine(line) }
-        promise.resolve(true)
+    fun setDesktopLyric(text: String?, playing: Boolean, promise: Promise) {
+        mainHandler.post {
+            if (text.isNullOrBlank() || !Settings.canDrawOverlays(reactContext)) {
+                DesktopLyricService.hide(reactContext)
+                promise.resolve(false)
+            } else {
+                DesktopLyricService.show(reactContext, text, playing)
+                promise.resolve(true)
+            }
+        }
     }
 
     @ReactMethod

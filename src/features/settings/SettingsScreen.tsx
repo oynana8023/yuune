@@ -21,6 +21,11 @@ import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { PageHeader } from '../../design/components/PageHeader';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
+import {
+  checkOverlayPermission,
+  playerSetDesktopLyric,
+  requestOverlayPermission,
+} from '../../native/bridge';
 import { useNavigation } from '../navigation/NavigationProvider';
 
 interface PillOption {
@@ -94,6 +99,36 @@ export function SettingsScreen() {
     </View>
   );
 
+  const handleDesktopLyrics = (next: boolean) => {
+    if (!next) {
+      updateSettings(prev => ({
+        ...prev,
+        playback: { ...prev.playback, desktopLyrics: false },
+      }));
+      void playerSetDesktopLyric(null, false);
+      return;
+    }
+    void (async () => {
+      try {
+        let granted = await checkOverlayPermission();
+        if (!granted) {
+          granted = await requestOverlayPermission();
+        }
+        if (!granted) {
+          showNotice('需要开启悬浮窗权限才能使用桌面歌词');
+          return;
+        }
+        updateSettings(prev => ({
+          ...prev,
+          playback: { ...prev.playback, desktopLyrics: true },
+        }));
+        showNotice('桌面歌词已开启，可拖动悬浮窗调整位置');
+      } catch {
+        showNotice('无法获取悬浮窗权限');
+      }
+    })();
+  };
+
   const handleClearData = () => {
     setClearVisible(false);
     void (async () => {
@@ -101,6 +136,7 @@ export function SettingsScreen() {
       resetPlugins();
       resetSettings();
       await resetPlayer();
+      void playerSetDesktopLyric(null, false);
       showNotice('本地数据已清空');
     })();
   };
@@ -236,14 +272,9 @@ export function SettingsScreen() {
             },
           )}
           {renderSwitchRow(
-            '状态栏歌词',
-            settings.playback.statusBarLyrics,
-            next => {
-              updateSettings(prev => ({
-                ...prev,
-                playback: { ...prev.playback, statusBarLyrics: next },
-              }));
-            },
+            '桌面歌词',
+            settings.playback.desktopLyrics,
+            handleDesktopLyrics,
           )}
         </View>
 

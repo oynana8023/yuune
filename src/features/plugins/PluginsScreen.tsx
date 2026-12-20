@@ -18,7 +18,6 @@ import {
   CAPABILITY_LABELS,
   type PluginCapability,
 } from '../../core/plugins/pluginRuntime';
-import { EXAMPLE_PLUGIN_JSON } from '../../core/plugins/examplePlugin';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { EmptyState } from '../../design/components/EmptyState';
 import { Icon } from '../../design/components/Icon';
@@ -30,7 +29,9 @@ import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 
-type InstallMode = 'json' | 'url' | 'repo' | null;
+type InstallMode = 'network' | null;
+
+const URL_LIKE = /^(https?:\/\/|[\w-]+(\.[\w-]+)+(\/|$))/i;
 
 export function PluginsScreen() {
   const { colors } = useTheme();
@@ -46,7 +47,6 @@ export function PluginsScreen() {
   } = usePlugins();
   const { showNotice } = usePlayer();
   const [installMode, setInstallMode] = useState<InstallMode>(null);
-  const [installInitial, setInstallInitial] = useState('');
   const [pickingFile, setPickingFile] = useState(false);
   const [candidates, setCandidates] = useState<PluginSourceCandidate[]>([]);
   const [candidatesRepo, setCandidatesRepo] = useState('');
@@ -60,9 +60,20 @@ export function PluginsScreen() {
     }
     void (async () => {
       try {
-        if (mode === 'url' || mode === 'repo') {
+        const firstLine =
+          value
+            .split(/\r?\n/)
+            .map(line => line.trim())
+            .find(Boolean) ?? '';
+        const networkInput =
+          mode === 'network' &&
+          URL_LIKE.test(firstLine) &&
+          firstLine.length < 600
+            ? firstLine
+            : value;
+        if (mode === 'network' && URL_LIKE.test(networkInput.trim())) {
           showNotice('正在识别音源…');
-          const resolution = await resolvePluginSource(value);
+          const resolution = await resolvePluginSource(networkInput);
           if (resolution.kind === 'candidates') {
             setCandidates(resolution.candidates);
             setCandidatesRepo(resolution.source);
@@ -161,51 +172,18 @@ export function PluginsScreen() {
           </View>
           <View style={styles.bannerActions}>
             <PrimaryButton
-              label={pickingFile ? '选择文件中…' : '导入本地插件'}
+              label={pickingFile ? '选择文件中…' : '本地导入'}
               icon="folder"
               compact
               disabled={pickingFile}
               onPress={handlePickFile}
             />
             <PrimaryButton
-              label="网络链接"
+              label="网络导入"
               icon="link"
               variant="soft"
               compact
-              onPress={() => {
-                setInstallInitial('');
-                setInstallMode('url');
-              }}
-            />
-            <PrimaryButton
-              label="GitHub / Gitee 仓库"
-              icon="repo"
-              variant="soft"
-              compact
-              onPress={() => {
-                setInstallInitial('');
-                setInstallMode('repo');
-              }}
-            />
-            <PrimaryButton
-              label="粘贴 JSON / JS 清单"
-              icon="file"
-              variant="ghost"
-              compact
-              onPress={() => {
-                setInstallInitial('');
-                setInstallMode('json');
-              }}
-            />
-            <PrimaryButton
-              label="填入示例模板"
-              icon="sparkle"
-              variant="ghost"
-              compact
-              onPress={() => {
-                setInstallInitial(EXAMPLE_PLUGIN_JSON);
-                setInstallMode('json');
-              }}
+              onPress={() => setInstallMode('network')}
             />
           </View>
         </View>
@@ -311,23 +289,13 @@ export function PluginsScreen() {
 
       <PromptModal
         visible={installMode !== null}
-        title={
-          installMode === 'url'
-            ? '从网络链接安装插件'
-            : installMode === 'repo'
-            ? '从 GitHub / Gitee 仓库安装'
-            : '安装插件'
-        }
+        title="网络导入"
+        hint="支持 MusicFree / 落雪音源直链、GitHub / Gitee 仓库或目录链接；也可直接粘贴插件 JSON / JS 内容"
         placeholder={
-          installMode === 'url'
-            ? 'https://example.com/plugin.json 或 source.js'
-            : installMode === 'repo'
-            ? 'https://github.com/owner/repo 或 https://gitee.com/owner/repo'
-            : '粘贴插件 JSON 清单或 MusicFree .js 脚本…'
+          'https://raw.githubusercontent.com/owner/repo/main/plugin.js\nhttps://github.com/owner/repo\n或粘贴插件 JSON / JS 内容…'
         }
-        initialValue={installInitial}
-        confirmLabel="安装"
-        multiline={installMode === 'json'}
+        confirmLabel="导入"
+        multiline
         onCancel={() => setInstallMode(null)}
         onConfirm={handleInstall}
       />
@@ -387,7 +355,7 @@ const styles = StyleSheet.create({
   bannerActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: space[8],
+    gap: space[10],
     marginTop: space[14],
   },
   card: {

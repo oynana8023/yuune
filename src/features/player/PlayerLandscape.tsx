@@ -792,6 +792,7 @@ const styles = StyleSheet.create({
   phoneLyrics: {
     flex: 1,
     marginVertical: 2,
+    overflow: 'hidden',
   },
   phoneGlassPanel: {
     borderRadius: 22,

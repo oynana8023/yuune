@@ -4,14 +4,22 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.RemoteViews
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -25,16 +33,24 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.yuune.app.MainActivity
 import com.yuune.app.R
+import java.io.File
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 /**
  * 前台媒体播放服务：基于 Media3 ExoPlayer + MediaSession，
- * 负责后台播放、通知栏 / 锁屏控制、音频焦点和线控。
+ * 负责后台播放、自定义美化通知栏 / 锁屏控制、音频焦点和线控。
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     companion object {
         const val ACTION_PLAY_QUEUE = "com.yuune.app.action.PLAY_QUEUE"
+        const val ACTION_TOGGLE = "com.yuune.app.action.TOGGLE"
+        const val ACTION_PREV = "com.yuune.app.action.PREV"
+        const val ACTION_NEXT = "com.yuune.app.action.NEXT"
         const val EXTRA_URLS = "urls"
         const val EXTRA_IDS = "ids"
         const val EXTRA_TITLES = "titles"
@@ -45,8 +61,8 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_PLAY_WHEN_READY = "playWhenReady"
         const val EXTRA_START_POSITION = "startPosition"
 
-        private const val LYRIC_CHANNEL_ID = "yuune_lyric"
-        private const val LYRIC_NOTIFICATION_ID = 4202
+        private const val CHANNEL_ID = "yuune_playback"
+        private const val NOTIFICATION_ID = 4201
 
         @Volatile
         var instance: PlaybackService? = null
@@ -99,7 +115,13 @@ class PlaybackService : MediaSessionService() {
 
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
-    private var lyricChannelReady = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val artworkExecutor = Executors.newSingleThreadExecutor()
+    private var artworkUriCache: String? = null
+    private var artworkBitmapCache: Bitmap? = null
+    private var artworkLoadingUri: String? = null
+    private var foregroundActive = false
+    private var channelReady = false
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -112,14 +134,17 @@ class PlaybackService : MediaSessionService() {
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             publishState()
+            syncNotification()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             publishState()
+            syncNotification()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             publishState()
+            syncNotification()
         }
 
         override fun onPositionDiscontinuity(
@@ -132,12 +157,14 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             publishState()
+            syncNotification()
         }
     }
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        ensureNotificationChannel()
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -166,17 +193,73 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun ensureNotificationChannel() {
+        if (channelReady) {
+            return
+        }
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "播放控制",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "显示当前播放歌曲与播放控制按钮"
+                    setShowBadge(false)
+                    enableVibration(false)
+                    setSound(null, null)
+                }
+                manager.createNotificationChannel(channel)
+            }
+        }
+        channelReady = true
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_PLAY_QUEUE) {
-            handlePlayQueue(intent)
-            flushPendingActions()
-            return START_STICKY
+        when (intent?.action) {
+            ACTION_TOGGLE -> {
+                val exo = player
+                if (exo != null) {
+                    if (exo.isPlaying || exo.playWhenReady) {
+                        exo.pause()
+                    } else {
+                        exo.play()
+                    }
+                    syncNotification()
+                }
+                return START_STICKY
+            }
+            ACTION_PREV -> {
+                skipPreviousManual()
+                syncNotification()
+                return START_STICKY
+            }
+            ACTION_NEXT -> {
+                skipNextManual()
+                syncNotification()
+                return START_STICKY
+            }
+            ACTION_PLAY_QUEUE -> {
+                handlePlayQueue(intent)
+                flushPendingActions()
+                return START_STICKY
+            }
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** 接管 Media3 默认通知，替换为与 App 设计一致的自定义播放通知卡片。 */
+    override fun onUpdateNotification(
+        session: MediaSession,
+        startInForegroundRequired: Boolean,
+    ) {
+        updateNotification(startInForegroundRequired)
     }
 
     private fun flushPendingActions() {
@@ -198,7 +281,13 @@ class PlaybackService : MediaSessionService() {
             // 接收器可能尚未注册
         }
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        manager?.cancel(LYRIC_NOTIFICATION_ID)
+        try {
+            stopForeground(Service.STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        }
+        foregroundActive = false
+        manager?.cancel(NOTIFICATION_ID)
+        artworkExecutor.shutdownNow()
         player?.removeListener(playerListener)
         mediaSession?.release()
         mediaSession = null
@@ -243,6 +332,7 @@ class PlaybackService : MediaSessionService() {
         exo.prepare()
         exo.playWhenReady = playWhenReady
         publishState()
+        updateNotification(playWhenReady)
     }
 
     /** 清空队列并停止播放（清空本地数据时调用，避免通知栏残留旧队列）。 */
@@ -250,8 +340,12 @@ class PlaybackService : MediaSessionService() {
         val exo = player ?: return
         exo.stop()
         exo.clearMediaItems()
+        if (foregroundActive) {
+            stopForeground(Service.STOP_FOREGROUND_REMOVE)
+            foregroundActive = false
+        }
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        manager?.cancel(LYRIC_NOTIFICATION_ID)
+        manager?.cancel(NOTIFICATION_ID)
         publishState()
     }
 
@@ -346,48 +440,209 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** 状态栏歌词：通过独立的低优先级静音通知展示当前歌词行，不改动播放器元数据。 */
-    fun setLyricLine(line: String?) {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (line.isNullOrBlank()) {
-            manager.cancel(LYRIC_NOTIFICATION_ID)
+    // ---------- 通知栏 ----------
+
+    private fun syncNotification() {
+        val exo = player ?: return
+        val state = exo.playbackState
+        val active = state != Player.STATE_IDLE && state != Player.STATE_ENDED
+        val shouldForeground = active &&
+            (exo.playWhenReady || exo.isPlaying || state == Player.STATE_BUFFERING)
+        updateNotification(shouldForeground)
+    }
+
+    private fun updateNotification(startInForeground: Boolean) {
+        val exo = player ?: return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return
+        if (exo.mediaItemCount == 0) {
+            if (foregroundActive) {
+                stopForeground(Service.STOP_FOREGROUND_REMOVE)
+                foregroundActive = false
+            }
+            manager.cancel(NOTIFICATION_ID)
             return
         }
-        if (!lyricChannelReady) {
-            val channel = NotificationChannel(
-                LYRIC_CHANNEL_ID,
-                "状态栏歌词",
-                NotificationManager.IMPORTANCE_LOW,
-            )
-            channel.setShowBadge(false)
-            manager.createNotificationChannel(channel)
-            lyricChannelReady = true
+        val notification = buildNotification(exo)
+        if (startInForeground) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            foregroundActive = true
+        } else {
+            if (foregroundActive) {
+                stopForeground(Service.STOP_FOREGROUND_DETACH)
+                foregroundActive = false
+            }
+            manager.notify(NOTIFICATION_ID, notification)
         }
+    }
 
+    private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, PlaybackService::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun buildNotification(exo: ExoPlayer): Notification {
+        ensureNotificationChannel()
+        val meta = exo.mediaMetadata
+        val title = meta?.title?.toString().orEmpty().ifBlank { "予音" }
+        val artist = meta?.artist?.toString().orEmpty().ifBlank { "未知歌手" }
+        val artworkUri = meta?.artworkUri?.toString()
+        val bitmap = artworkFor(artworkUri)
+        val playing = exo.isPlaying || exo.playWhenReady
+
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val meta = player?.mediaMetadata
-        val subtitle = listOfNotNull(
-            meta?.title?.toString(),
-            meta?.artist?.toString(),
-        ).filter { it.isNotBlank() }.joinToString(" · ")
+        val contentIntent = PendingIntent.getActivity(this, 0, launchIntent, flags)
+        val prevIntent = servicePendingIntent(ACTION_PREV, 1)
+        val toggleIntent = servicePendingIntent(ACTION_TOGGLE, 2)
+        val nextIntent = servicePendingIntent(ACTION_NEXT, 3)
 
-        val notification = Notification.Builder(this, LYRIC_CHANNEL_ID)
+        val views = RemoteViews(packageName, R.layout.notification_player)
+        views.setTextViewText(R.id.notif_title, title)
+        views.setTextViewText(R.id.notif_artist, artist)
+        if (bitmap != null) {
+            views.setImageViewBitmap(R.id.notif_cover, bitmap)
+        } else {
+            views.setImageViewResource(R.id.notif_cover, R.mipmap.ic_launcher)
+        }
+        views.setImageViewResource(
+            R.id.notif_play,
+            if (playing) R.drawable.ic_notif_pause else R.drawable.ic_notif_play,
+        )
+        views.setOnClickPendingIntent(R.id.notif_root, contentIntent)
+        views.setOnClickPendingIntent(R.id.notif_prev, prevIntent)
+        views.setOnClickPendingIntent(R.id.notif_play, toggleIntent)
+        views.setOnClickPendingIntent(R.id.notif_next, nextIntent)
+
+        val toggleIconRes =
+            if (playing) R.drawable.ic_notif_pause else R.drawable.ic_notif_play
+        val actions = arrayOf(
+            Notification.Action.Builder(
+                Icon.createWithResource(this, R.drawable.ic_notif_prev),
+                "上一首",
+                prevIntent,
+            ).build(),
+            Notification.Action.Builder(
+                Icon.createWithResource(this, toggleIconRes),
+                if (playing) "暂停" else "播放",
+                toggleIntent,
+            ).build(),
+            Notification.Action.Builder(
+                Icon.createWithResource(this, R.drawable.ic_notif_next),
+                "下一首",
+                nextIntent,
+            ).build(),
+        )
+
+        val style = Notification.MediaStyle()
+            .setShowActionsInCompactView(0, 1, 2)
+        mediaSession?.let { session ->
+            style.setMediaSession(session.platformToken)
+        }
+
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_note)
-            .setContentTitle(line)
-            .setContentText(subtitle)
-            .setOngoing(true)
+            .setContentTitle(title)
+            .setContentText(artist)
+            .setContentIntent(contentIntent)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setShowWhen(false)
             .setOnlyAlertOnce(true)
-            .setContentIntent(pendingIntent)
-            .build()
-        manager.notify(LYRIC_NOTIFICATION_ID, notification)
+            .setOngoing(playing)
+            .setColor(0xFF8C4A4A.toInt())
+            .setStyle(style)
+            .setCustomContentView(views)
+            .setCustomBigContentView(views)
+            .addAction(actions[0])
+            .addAction(actions[1])
+            .addAction(actions[2])
+        if (bitmap != null) {
+            builder.setLargeIcon(bitmap)
+        }
+        return builder.build()
+    }
+
+    private fun artworkFor(uri: String?): Bitmap? {
+        if (uri.isNullOrBlank()) {
+            return null
+        }
+        if (artworkUriCache == uri) {
+            return artworkBitmapCache
+        }
+        if (artworkLoadingUri != uri) {
+            artworkLoadingUri = uri
+            artworkExecutor.execute {
+                val loaded = loadArtwork(uri)
+                mainHandler.post {
+                    if (artworkLoadingUri == uri) {
+                        artworkUriCache = uri
+                        artworkBitmapCache = loaded
+                        artworkLoadingUri = null
+                        syncNotification()
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun loadArtwork(uri: String): Bitmap? {
+        return try {
+            val input: InputStream? = when {
+                uri.startsWith("content://") ->
+                    contentResolver.openInputStream(Uri.parse(uri))
+                uri.startsWith("file://") || uri.startsWith("/") ->
+                    contentResolver.openInputStream(Uri.fromFile(File(uri.removePrefix("file://"))))
+                else -> {
+                    val connection = URL(uri).openConnection() as HttpURLConnection
+                    connection.connectTimeout = 5000
+                    connection.readTimeout = 5000
+                    connection.instanceFollowRedirects = true
+                    connection.inputStream
+                }
+            }
+            val raw = input?.use { stream -> BitmapFactory.decodeStream(stream) }
+            if (raw == null) {
+                null
+            } else {
+                val maxSide = 256
+                if (raw.width <= maxSide && raw.height <= maxSide) {
+                    raw
+                } else {
+                    val scale = maxSide.toFloat() / maxOf(raw.width, raw.height)
+                    val scaled = Bitmap.createScaledBitmap(
+                        raw,
+                        (raw.width * scale).toInt().coerceAtLeast(1),
+                        (raw.height * scale).toInt().coerceAtLeast(1),
+                        true,
+                    )
+                    if (scaled !== raw) {
+                        raw.recycle()
+                    }
+                    scaled
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** 在主线程读取 ExoPlayer 的实时播放快照（位置 / 时长 / 状态）。 */

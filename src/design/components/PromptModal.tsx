@@ -5,6 +5,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { radius, space } from '../tokens';
@@ -35,6 +36,8 @@ export function PromptModal({
   onConfirm,
 }: PromptModalProps) {
   const { colors, mode } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const landscapeCompact = width > height && height < 520;
   const [value, setValue] = useState(initialValue);
 
   useEffect(() => {
@@ -68,6 +71,7 @@ export function PromptModal({
         <View
           style={[
             styles.card,
+            landscapeCompact ? { padding: space[14], maxHeight: '94%' } : null,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
@@ -76,7 +80,17 @@ export function PromptModal({
             },
           ]}
         >
-          <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+          <Text
+            style={[
+              styles.title,
+              landscapeCompact
+                ? { fontSize: 16, marginBottom: space[10] }
+                : null,
+              { color: colors.text },
+            ]}
+          >
+            {title}
+          </Text>
           <TextInput
             value={value}
             onChangeText={setValue}
@@ -87,7 +101,16 @@ export function PromptModal({
             textAlignVertical={multiline ? 'top' : 'center'}
             style={[
               styles.input,
-              multiline ? styles.inputMultiline : null,
+              multiline
+                ? [
+                    styles.inputMultiline,
+                    landscapeCompact
+                      ? {
+                          minHeight: Math.max(72, Math.min(120, height * 0.24)),
+                        }
+                      : null,
+                  ]
+                : null,
               {
                 backgroundColor: colors.surfaceAlt,
                 color: colors.text,

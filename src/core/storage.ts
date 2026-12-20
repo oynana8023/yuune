@@ -7,6 +7,7 @@ export const STORAGE_KEYS = {
   plugins: 'yuune.plugins.v1',
   player: 'yuune.player.v1',
   metadata: 'yuune.metadata.v1',
+  searchHistory: 'yuune.search.history.v1',
 } as const;
 
 export async function loadJSON<T>(key: string, fallback: T): Promise<T> {

@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import type { PluginSourceCandidate } from '../../core/plugins/pluginSource';
@@ -32,6 +33,8 @@ export function SourcePickerModal({
   onSelect,
 }: SourcePickerModalProps) {
   const { colors, mode } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const landscapeCompact = width > height && height < 520;
   const busy = Boolean(installingPath);
 
   return (
@@ -58,6 +61,9 @@ export function SourcePickerModal({
         <View
           style={[
             styles.card,
+            landscapeCompact
+              ? { maxHeight: '94%', padding: space[14], width: '86%' }
+              : null,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,

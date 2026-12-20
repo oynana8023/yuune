@@ -1,5 +1,11 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { radius, space } from '../tokens';
 import { useTheme } from '../theme';
 import { Icon } from './Icon';
@@ -18,8 +24,15 @@ export function PageHeader({
   right,
 }: PageHeaderProps) {
   const { colors, mode } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const landscapeCompact = width > height && height < 520;
   return (
-    <View style={styles.root}>
+    <View
+      style={[
+        styles.root,
+        landscapeCompact ? { minHeight: 48, paddingVertical: 4 } : null,
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="返回"
@@ -27,6 +40,7 @@ export function PageHeader({
         onPress={onBack}
         style={({ pressed }) => [
           styles.back,
+          landscapeCompact ? { width: 36, height: 36 } : null,
           {
             backgroundColor: colors.surface,
             borderColor: colors.border,
@@ -39,10 +53,21 @@ export function PageHeader({
           },
         ]}
       >
-        <Icon name="back" size={20} color={colors.text} />
+        <Icon
+          name="back"
+          size={landscapeCompact ? 18 : 20}
+          color={colors.text}
+        />
       </Pressable>
       <View style={styles.titleCol}>
-        <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.title,
+            landscapeCompact ? { fontSize: 18 } : null,
+            { color: colors.text },
+          ]}
+        >
           {title}
         </Text>
         {subtitle ? (

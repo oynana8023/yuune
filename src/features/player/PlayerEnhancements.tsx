@@ -4,7 +4,7 @@ import { useSettings } from '../../core/settings/SettingsProvider';
 import { findActiveLineIndex } from '../../core/lyrics';
 import { seedAccent } from '../../design/color';
 import { useTheme } from '../../design/theme';
-import { getDominantColor, playerSetLyricLine } from '../../native/bridge';
+import { getDominantColor, playerSetDesktopLyric } from '../../native/bridge';
 import { useCurrentLyrics } from './useCurrentLyrics';
 
 const colorCache = new Map<string, string | null>();
@@ -19,14 +19,16 @@ function rememberColor(uri: string, hex: string | null) {
   }
 }
 
-/** 监听全局播放状态，驱动封面取色主题与状态栏歌词。 */
+/** 监听全局播放状态，驱动封面取色主题与桌面歌词悬浮窗。 */
 export function PlayerEnhancements() {
   const { currentTrack, status } = usePlayer();
   const { position } = usePlayerProgress();
   const { setDynamicAccent, mode, dynamicColorEnabled } = useTheme();
   const { settings } = useSettings();
   const { lines } = useCurrentLyrics();
-  const lastLineRef = useRef<string | null>(null);
+  const lastDesktopRef = useRef<{ text: string; playing: boolean } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!dynamicColorEnabled) {
@@ -66,28 +68,37 @@ export function PlayerEnhancements() {
   }, [currentTrack, dynamicColorEnabled, mode, setDynamicAccent]);
 
   useEffect(() => {
-    if (
-      !settings.playback.statusBarLyrics ||
-      status !== 'playing' ||
-      lines.length === 0
-    ) {
-      if (lastLineRef.current !== null) {
-        lastLineRef.current = null;
-        void playerSetLyricLine(null);
+    const hide = () => {
+      if (lastDesktopRef.current !== null) {
+        lastDesktopRef.current = null;
+        void playerSetDesktopLyric(null, false);
       }
+    };
+    if (!settings.playback.desktopLyrics) {
+      hide();
       return;
     }
-    const index = findActiveLineIndex(lines, position);
-    const text = index >= 0 ? lines[index].text : null;
-    if (lastLineRef.current !== text) {
-      lastLineRef.current = text;
-      void playerSetLyricLine(text);
+    const track = currentTrack;
+    if (!track) {
+      hide();
+      return;
     }
-  }, [settings.playback.statusBarLyrics, status, lines, position]);
+    const playingNow = status === 'playing' || status === 'buffering';
+    const index = lines.length > 0 ? findActiveLineIndex(lines, position) : -1;
+    const activeText =
+      index >= 0 && lines[index]?.text.trim()
+        ? lines[index].text.trim()
+        : `♪ ${track.title}`;
+    const prev = lastDesktopRef.current;
+    if (!prev || prev.text !== activeText || prev.playing !== playingNow) {
+      lastDesktopRef.current = { text: activeText, playing: playingNow };
+      void playerSetDesktopLyric(activeText, playingNow);
+    }
+  }, [settings.playback.desktopLyrics, currentTrack, status, lines, position]);
 
   useEffect(() => {
     return () => {
-      void playerSetLyricLine(null);
+      void playerSetDesktopLyric(null, false);
     };
   }, []);
 

@@ -1,7 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -12,6 +21,7 @@ import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import type { UnifiedSearchResult } from '../../core/search/searchAll';
+import { loadJSON, saveJSON, STORAGE_KEYS } from '../../core/storage';
 import type { Track } from '../../core/types';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { EmptyState } from '../../design/components/EmptyState';
@@ -30,6 +40,14 @@ type SearchListItem =
   | { type: 'empty'; key: string }
   | { type: 'pluginHint'; key: string };
 
+const MAX_HISTORY = 12;
+
+/** 跨页面保留最近一次搜索（进入播放页 / 切换 Tab 返回后不丢失输入与结果）。 */
+const searchCache: { query: string; result: UnifiedSearchResult | null } = {
+  query: '',
+  result: null,
+};
+
 export function SearchScreen() {
   const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
@@ -39,11 +57,61 @@ export function SearchScreen() {
   const { playTrack, currentTrack, status } = usePlayer();
   const { openTrackMenu } = useTrackMenu();
 
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(searchCache.query);
   const [searching, setSearching] = useState(false);
-  const [result, setResult] = useState<UnifiedSearchResult | null>(null);
+  const [result, setResult] = useState<UnifiedSearchResult | null>(
+    searchCache.result,
+  );
+  const [history, setHistory] = useState<string[]>([]);
   const requestIdRef = useRef(0);
   const playing = status === 'playing' || status === 'buffering';
+
+  useEffect(() => {
+    let alive = true;
+    loadJSON<string[]>(STORAGE_KEYS.searchHistory, []).then(stored => {
+      if (!alive || !Array.isArray(stored)) {
+        return;
+      }
+      const cleaned = stored
+        .filter((item): item is string => typeof item === 'string')
+        .map(item => item.trim())
+        .filter(Boolean)
+        .slice(0, MAX_HISTORY);
+      setHistory(cleaned);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    searchCache.query = query;
+  }, [query]);
+
+  useEffect(() => {
+    searchCache.result = result;
+  }, [result]);
+
+  const recordHistory = useCallback((value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return;
+    }
+    setHistory(prev => {
+      const lower = trimmed.toLowerCase();
+      const next = [
+        trimmed,
+        ...prev.filter(item => item.toLowerCase() !== lower),
+      ].slice(0, MAX_HISTORY);
+      void saveJSON(STORAGE_KEYS.searchHistory, next);
+      return next;
+    });
+  }, []);
+
+  const clearHistory = useCallback(() => {
+    setHistory([]);
+    void saveJSON(STORAGE_KEYS.searchHistory, []);
+  }, []);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -57,6 +125,7 @@ export function SearchScreen() {
     requestIdRef.current = requestId;
     setSearching(true);
     const timer = setTimeout(async () => {
+      recordHistory(trimmed);
       const local = searchLocal(trimmed);
       let groups: UnifiedSearchResult['pluginGroups'] = [];
       try {
@@ -71,7 +140,7 @@ export function SearchScreen() {
       setSearching(false);
     }, 280);
     return () => clearTimeout(timer);
-  }, [query, searchLocal, searchPlugins]);
+  }, [query, recordHistory, searchLocal, searchPlugins]);
 
   const enabledPlugins = plugins.filter(
     item => item.enabled && item.manifest.capabilities.includes('search'),
@@ -209,6 +278,7 @@ export function SearchScreen() {
         active={active}
         playing={playing}
         onPress={() => {
+          recordHistory(query);
           void playTrack(item.track, item.context);
         }}
         onMore={() => openTrackMenu(item.track)}
@@ -243,26 +313,107 @@ export function SearchScreen() {
             autoCorrect={false}
             autoCapitalize="none"
             clearButtonMode="while-editing"
+            onSubmitEditing={() => {
+              recordHistory(query);
+              Keyboard.dismiss();
+            }}
             style={[styles.input, { color: colors.text }]}
           />
+          {query.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="清除搜索内容"
+              hitSlop={8}
+              onPress={() => setQuery('')}
+            >
+              <Icon name="close" size={16} color={colors.textMuted} />
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
       {!query.trim() ? (
-        <View style={styles.stateWrap}>
-          <EmptyState
-            icon="search"
-            title="想听点什么？"
-            actionLabel={
-              enabledPlugins.length === 0 ? '管理音源插件' : undefined
-            }
-            onAction={
-              enabledPlugins.length === 0
-                ? () => navigation.push({ name: 'plugins' })
-                : undefined
-            }
-          />
-        </View>
+        history.length > 0 ? (
+          <ScrollView
+            contentContainerStyle={styles.historyContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.historyHeader}>
+              <Text style={[styles.historyTitle, { color: colors.textMuted }]}>
+                最近搜索
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="清空搜索历史"
+                hitSlop={8}
+                onPress={clearHistory}
+                style={({ pressed }) => [
+                  styles.historyClearBtn,
+                  { opacity: pressed ? 0.6 : 1 },
+                ]}
+              >
+                <Icon name="trash" size={14} color={colors.textMuted} />
+                <Text
+                  style={[styles.historyClearText, { color: colors.textMuted }]}
+                >
+                  清空
+                </Text>
+              </Pressable>
+            </View>
+            <View style={styles.historyWrap}>
+              {history.map(item => (
+                <Pressable
+                  key={item}
+                  accessibilityRole="button"
+                  accessibilityLabel={`搜索 ${item}`}
+                  onPress={() => setQuery(item)}
+                  style={({ pressed }) => [
+                    styles.historyChip,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Icon name="clock" size={14} color={colors.textMuted} />
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.historyText, { color: colors.text }]}
+                  >
+                    {item}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            {enabledPlugins.length === 0 ? (
+              <View style={styles.historyHint}>
+                <PrimaryButton
+                  label="安装音源插件"
+                  variant="soft"
+                  compact
+                  onPress={() => navigation.push({ name: 'plugins' })}
+                />
+              </View>
+            ) : null}
+          </ScrollView>
+        ) : (
+          <View style={styles.stateWrap}>
+            <EmptyState
+              icon="search"
+              title="想听点什么？"
+              actionLabel={
+                enabledPlugins.length === 0 ? '管理音源插件' : undefined
+              }
+              onAction={
+                enabledPlugins.length === 0
+                  ? () => navigation.push({ name: 'plugins' })
+                  : undefined
+              }
+            />
+          </View>
+        )
       ) : !result ? (
         <View style={styles.stateWrap}>
           <View
@@ -334,6 +485,54 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     paddingHorizontal: space[20],
+  },
+  historyContent: {
+    paddingHorizontal: space[20],
+    paddingTop: space[16],
+    paddingBottom: space[32],
+  },
+  historyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: space[12],
+    paddingHorizontal: space[2],
+  },
+  historyTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  historyClearBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[4],
+  },
+  historyClearText: {
+    fontSize: 12,
+  },
+  historyWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space[10],
+  },
+  historyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[6],
+    maxWidth: '100%',
+    paddingHorizontal: space[14],
+    paddingVertical: space[9],
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  historyText: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  historyHint: {
+    marginTop: space[20],
+    flexDirection: 'row',
   },
   loadingBox: {
     flexDirection: 'row',

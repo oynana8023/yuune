@@ -557,7 +557,7 @@ export function MintLyrics({
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const radiusCount = compact ? 2 : 4;
+  const radiusCount = compact ? 1 : 4;
   const start = Math.max(0, safe - radiusCount);
   const end = Math.min(lines.length - 1, safe + radiusCount);
   const items: { line: LyricLine; index: number }[] = [];
@@ -591,7 +591,15 @@ export function MintLyrics({
                 ? 0.14
                 : 0.06
             }
-            rowStyle={active ? styles.rowActive : styles.rowIdle}
+            rowStyle={
+              compact
+                ? active
+                  ? styles.rowCompactActive
+                  : styles.rowCompactIdle
+                : active
+                ? styles.rowActive
+                : styles.rowIdle
+            }
             onPress={() => onPressLine(line)}
           />
         );
@@ -654,7 +662,13 @@ export function EditorialLyrics({
             }
             activeGlow
             rowStyle={
-              active ? styles.editorialRowActive : styles.editorialRowIdle
+              compact
+                ? active
+                  ? styles.editorialRowCompactActive
+                  : styles.editorialRowCompactIdle
+                : active
+                ? styles.editorialRowActive
+                : styles.editorialRowIdle
             }
             onPress={() => onPressLine(line)}
           />
@@ -684,7 +698,7 @@ export function GlassLyrics({
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const radiusCount = radiusOverride ?? (compact ? 2 : 4);
+  const radiusCount = radiusOverride ?? (compact ? 1 : 4);
   const start = Math.max(0, safe - radiusCount);
   const end = Math.min(lines.length - 1, safe + radiusCount);
   const items: { line: LyricLine; index: number }[] = [];
@@ -757,7 +771,7 @@ export function KineticLyrics({
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const count = compact ? 4 : 8;
+  const count = compact ? 3 : 8;
   const start = Math.min(safe, Math.max(0, lines.length - count));
   const end = Math.min(lines.length - 1, start + count - 1);
   const items: { line: LyricLine; index: number }[] = [];
@@ -1849,6 +1863,7 @@ const styles = StyleSheet.create({
   lyricColumn: {
     flex: 1,
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   lyricCentered: {
     alignItems: 'center',
@@ -1863,11 +1878,23 @@ const styles = StyleSheet.create({
   rowIdle: {
     paddingVertical: 5,
   },
+  rowCompactActive: {
+    paddingVertical: 4,
+  },
+  rowCompactIdle: {
+    paddingVertical: 2,
+  },
   editorialRowActive: {
     paddingVertical: 9,
   },
   editorialRowIdle: {
     paddingVertical: 4,
+  },
+  editorialRowCompactActive: {
+    paddingVertical: 5,
+  },
+  editorialRowCompactIdle: {
+    paddingVertical: 2,
   },
   glassRowActive: {
     paddingVertical: 8,

@@ -73,7 +73,9 @@ interface YuuneNativeModule {
   setShuffle(enabled: boolean): Promise<boolean>;
   setVolume(volume: number): Promise<boolean>;
   getPlaybackState(): Promise<NativePlaybackEvent>;
-  setLyricLine(line: string | null): Promise<boolean>;
+  checkOverlayPermission(): Promise<boolean>;
+  requestOverlayPermission(): Promise<boolean>;
+  setDesktopLyric(text: string | null, playing: boolean): Promise<boolean>;
   insertNext(item: NativeQueueItem): Promise<boolean>;
   removeAt(index: number): Promise<boolean>;
   seekToIndex(index: number): Promise<boolean>;
@@ -391,14 +393,45 @@ export async function playerGetState(): Promise<NativePlaybackEvent> {
   }
 }
 
-export async function playerSetLyricLine(line: string | null): Promise<void> {
+export async function checkOverlayPermission(): Promise<boolean> {
   if (!native) {
-    return;
+    return true;
+  }
+  if (Platform.OS !== 'android') {
+    return true;
   }
   try {
-    await native.setLyricLine(line);
+    return await native.checkOverlayPermission();
   } catch {
-    // 忽略歌词通知更新异常
+    return false;
+  }
+}
+
+export async function requestOverlayPermission(): Promise<boolean> {
+  if (!native) {
+    return true;
+  }
+  if (Platform.OS !== 'android') {
+    return true;
+  }
+  try {
+    return await native.requestOverlayPermission();
+  } catch {
+    return false;
+  }
+}
+
+export async function playerSetDesktopLyric(
+  text: string | null,
+  playing: boolean,
+): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return await native.setDesktopLyric(text, playing);
+  } catch {
+    return false;
   }
 }
 

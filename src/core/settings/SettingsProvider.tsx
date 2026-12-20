@@ -21,7 +21,7 @@ export interface AppSettings {
   playback: {
     defaultRepeat: RepeatMode;
     defaultShuffle: boolean;
-    statusBarLyrics: boolean;
+    desktopLyrics: boolean;
   };
 }
 
@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   playback: {
     defaultRepeat: 'all',
     defaultShuffle: false,
-    statusBarLyrics: false,
+    desktopLyrics: false,
   },
 };
 
@@ -78,10 +78,13 @@ function mergeSettings(raw: unknown): AppSettings {
         typeof playback.defaultShuffle === 'boolean'
           ? playback.defaultShuffle
           : DEFAULT_SETTINGS.playback.defaultShuffle,
-      statusBarLyrics:
-        typeof playback.statusBarLyrics === 'boolean'
-          ? playback.statusBarLyrics
-          : DEFAULT_SETTINGS.playback.statusBarLyrics,
+      desktopLyrics:
+        typeof playback.desktopLyrics === 'boolean'
+          ? playback.desktopLyrics
+          : typeof (playback as { statusBarLyrics?: unknown })
+              .statusBarLyrics === 'boolean'
+          ? Boolean((playback as { statusBarLyrics?: boolean }).statusBarLyrics)
+          : DEFAULT_SETTINGS.playback.desktopLyrics,
     },
   };
 }
