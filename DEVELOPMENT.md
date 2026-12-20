@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.29.2（2026-12-20）
+> 版本：v0.29.3（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -664,3 +664,9 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - **fetch 全局对象与 FormData**：缺失时补 `Headers` / `FormData` / `Response` 垫片；`fetch` 提交 `FormData` 自动编码为 multipart/form-data。
 - **方法收集过滤**：动态收集插件方法时排除 `Object.prototype` 通用方法，避免跨 realm 时把 `hasOwnProperty/toString` 等误当插件方法。
 - **验证**：用 Node 沙箱加载真实 `runtime.js` + `crypto-js` 验证通过：Uint8Array MD5 与 Node 一致、fetch 二进制 `[0,1,2,255,128]` 无损、404 返回 `ok:false`、Headers 请求头归一化、env 持久化；版本升至 `0.29.2`（versionCode 4）。
+
+### 12.31 修复 x86_64 模拟器启动闪退（v0.29.3）
+
+- **崩溃现象**：MuMu 模拟器（x86_64）安装后启动即闪退，日志为 `SoLoaderDSONotFoundError: couldn't find DSO to load: libreactnative.so`。
+- **根因**：`android/gradle.properties` 的 `reactNativeArchitectures` 只配置了 `arm64-v8a`，APK 未打包 x86_64 原生库；模拟器无法加载 React Native 核心 so。
+- **修复**：`reactNativeArchitectures=arm64-v8a,x86_64`，同一 APK 同时兼容真实 arm64 手机与 MuMu / x86_64 模拟器；版本升至 `0.29.3`（versionCode 5）。
