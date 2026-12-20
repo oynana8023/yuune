@@ -1,4 +1,5 @@
 /* eslint-env node, jest */
+/* global globalThis */
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
