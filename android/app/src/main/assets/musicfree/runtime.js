@@ -46,13 +46,40 @@
         }
         return;
       }
+      var fallbackMs = 47000;
+      try {
+        var parsedPayload = JSON.parse(payload);
+        var timeoutValue = Math.max(5000, Math.min(60000, Number(parsedPayload.timeout) || 15000));
+        fallbackMs = timeoutValue + 32000;
+      } catch (e) {
+        // 使用默认兜底时长
+      }
+      var settled = false;
+      var timer = null;
+      function finish(raw) {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        resolve(raw);
+      }
       var id = 'h' + (++httpCallbackCounter);
-      httpCallbacks[id] = resolve;
+      httpCallbacks[id] = finish;
+      timer = setTimeout(function () {
+        if (httpCallbacks[id]) {
+          delete httpCallbacks[id];
+          finish(JSON.stringify({ status: 0, error: '请求超时，请检查网络后重试' }));
+        }
+      }, fallbackMs);
       try {
         host.requestAsync(JSON.stringify({ id: id, payload: payload }));
       } catch (e) {
         delete httpCallbacks[id];
-        resolve(JSON.stringify({ status: 0, error: errorMessage(e) }));
+        finish(JSON.stringify({ status: 0, error: errorMessage(e) }));
       }
     });
   }
@@ -127,6 +154,158 @@
       return url;
     }
     return url + (url.indexOf('?') >= 0 ? '&' : '?') + pairs.join('&');
+  }
+
+  if (typeof Headers === 'undefined') {
+    var HeadersPolyfill = function (init) {
+      if (!(this instanceof HeadersPolyfill)) {
+        return new HeadersPolyfill(init);
+      }
+      this._map = {};
+      var self = this;
+      if (!init) {
+        return;
+      }
+      if (Array.isArray(init)) {
+        init.forEach(function (pair) {
+          if (Array.isArray(pair) && pair.length >= 2) {
+            self.append(pair[0], pair[1]);
+          }
+        });
+      } else if (
+        typeof init.forEach === 'function' &&
+        typeof init.keys === 'function'
+      ) {
+        init.forEach(function (value, key) {
+          self.append(key, value);
+        });
+      } else if (typeof init === 'object') {
+        Object.keys(init).forEach(function (key) {
+          self.append(key, init[key]);
+        });
+      }
+    };
+    HeadersPolyfill.prototype._key = function (name) {
+      return String(name == null ? '' : name).toLowerCase();
+    };
+    HeadersPolyfill.prototype.append = function (name, value) {
+      var key = this._key(name);
+      var text = String(value == null ? '' : value);
+      this._map[key] = this._map[key] ? this._map[key] + ', ' + text : text;
+    };
+    HeadersPolyfill.prototype.set = function (name, value) {
+      this._map[this._key(name)] = String(value == null ? '' : value);
+    };
+    HeadersPolyfill.prototype.get = function (name) {
+      var key = this._key(name);
+      return Object.prototype.hasOwnProperty.call(this._map, key)
+        ? this._map[key]
+        : null;
+    };
+    HeadersPolyfill.prototype.has = function (name) {
+      return Object.prototype.hasOwnProperty.call(this._map, this._key(name));
+    };
+    HeadersPolyfill.prototype.delete = function (name) {
+      delete this._map[this._key(name)];
+    };
+    HeadersPolyfill.prototype.forEach = function (callback, thisArg) {
+      var self = this;
+      Object.keys(this._map).forEach(function (key) {
+        callback.call(thisArg, self._map[key], key, self);
+      });
+    };
+    HeadersPolyfill.prototype.keys = function () {
+      return Object.keys(this._map);
+    };
+    HeadersPolyfill.prototype.values = function () {
+      var self = this;
+      return Object.keys(this._map).map(function (key) {
+        return self._map[key];
+      });
+    };
+    HeadersPolyfill.prototype.entries = function () {
+      var self = this;
+      var list = Object.keys(this._map).map(function (key) {
+        return [key, self._map[key]];
+      });
+      if (typeof Symbol !== 'undefined' && Symbol.iterator) {
+        list[Symbol.iterator] = function () {
+          var index = 0;
+          return {
+            next: function () {
+              return index < list.length
+                ? { value: list[index++], done: false }
+                : { value: undefined, done: true };
+            },
+          };
+        };
+      }
+      return list;
+    };
+    window.Headers = HeadersPolyfill;
+  }
+
+  if (typeof FormData === 'undefined') {
+    var FormDataPolyfill = function () {
+      if (!(this instanceof FormDataPolyfill)) {
+        return new FormDataPolyfill();
+      }
+      this._entries = [];
+    };
+    FormDataPolyfill.prototype.append = function (name, value) {
+      this._entries.push([String(name), value]);
+    };
+    FormDataPolyfill.prototype.set = function (name, value) {
+      var key = String(name);
+      this._entries = this._entries.filter(function (pair) {
+        return pair[0] !== key;
+      });
+      this._entries.push([key, value]);
+    };
+    FormDataPolyfill.prototype.get = function (name) {
+      var key = String(name);
+      var all = this.getAll(key);
+      return all.length > 0 ? all[0] : null;
+    };
+    FormDataPolyfill.prototype.getAll = function (name) {
+      var key = String(name);
+      return this._entries
+        .filter(function (pair) {
+          return pair[0] === key;
+        })
+        .map(function (pair) {
+          return pair[1];
+        });
+    };
+    FormDataPolyfill.prototype.has = function (name) {
+      return this.getAll(name).length > 0;
+    };
+    FormDataPolyfill.prototype.delete = function (name) {
+      var key = String(name);
+      this._entries = this._entries.filter(function (pair) {
+        return pair[0] !== key;
+      });
+    };
+    FormDataPolyfill.prototype.forEach = function (callback, thisArg) {
+      var self = this;
+      this._entries.forEach(function (pair) {
+        callback.call(thisArg, pair[1], pair[0], self);
+      });
+    };
+    FormDataPolyfill.prototype.entries = function () {
+      return this._entries.slice();
+    };
+    FormDataPolyfill.prototype.keys = function () {
+      return this._entries.map(function (pair) {
+        return pair[0];
+      });
+    };
+    FormDataPolyfill.prototype.values = function () {
+      return this._entries.map(function (pair) {
+        return pair[1];
+      });
+    };
+    window.FormData = FormDataPolyfill;
   }
 
   function normalizeHeaders(...sources) {
@@ -1641,11 +1820,101 @@
   }
 
   function encodeDigest(bytes, encoding) {
+    var lib = getCryptoLib();
+    if (!bytes || !lib.enc) {
+      return '';
+    }
     var enc = String(encoding || 'hex').toLowerCase();
     if (enc === 'base64') {
-      return bytes.toString(CryptoJS.enc.Base64);
+      return bytes.toString(lib.enc.Base64);
     }
-    return bytes.toString(CryptoJS.enc.Hex);
+    if (enc === 'utf8' || enc === 'utf-8') {
+      return bytes.toString(lib.enc.Utf8);
+    }
+    return bytes.toString(lib.enc.Hex);
+  }
+
+  function bytesToWordArray(bytes) {
+    var lib = getCryptoLib();
+    if (!lib.lib || !lib.lib.WordArray) {
+      return null;
+    }
+    var words = [];
+    for (var i = 0; i < bytes.length; i += 1) {
+      words[i >>> 2] = (words[i >>> 2] || 0) | ((bytes[i] & 0xff) << (24 - (i % 4) * 8));
+    }
+    return lib.lib.WordArray.create(words, bytes.length);
+  }
+
+  function toWordArray(data) {
+    var lib = getCryptoLib();
+    if (
+      data &&
+      typeof data === 'object' &&
+      typeof data.sigBytes === 'number' &&
+      data.words
+    ) {
+      return data;
+    }
+    if (data && typeof data === 'object') {
+      var bytes = null;
+      if (typeof ArrayBuffer !== 'undefined') {
+        if (data instanceof ArrayBuffer) {
+          bytes = new Uint8Array(data);
+        } else if (ArrayBuffer.isView && ArrayBuffer.isView(data)) {
+          bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        }
+      }
+      if (!bytes && Array.isArray(data)) {
+        bytes = new Uint8Array(data);
+      }
+      if (!bytes && typeof data.length === 'number') {
+        try {
+          bytes = new Uint8Array(data);
+        } catch (e) {
+          bytes = null;
+        }
+      }
+      if (bytes) {
+        var wordArray = bytesToWordArray(bytes);
+        if (wordArray) {
+          return wordArray;
+        }
+      }
+    }
+    if (lib.enc && lib.enc.Utf8) {
+      return lib.enc.Utf8.parse(String(data == null ? '' : data));
+    }
+    return data;
+  }
+
+  function createHashLike(algo, keySource) {
+    var chunks = [];
+    return {
+      update: function (data, encoding) {
+        if (keySource !== undefined && typeof data === 'string' && encoding) {
+          // crypto-js 风格 update(str, enc)，这里统一按 UTF-8 解析
+        }
+        chunks.push(toWordArray(data));
+        return this;
+      },
+      digest: function (encoding) {
+        var lib = getCryptoLib();
+        if (!algo || !lib.lib || !lib.lib.WordArray) {
+          return '';
+        }
+        var combined = lib.lib.WordArray.create();
+        chunks.forEach(function (chunk) {
+          if (chunk) {
+            combined.concat(chunk);
+          }
+        });
+        if (keySource !== undefined) {
+          return encodeDigest(algo(combined, toWordArray(keySource)), encoding);
+        }
+        return encodeDigest(algo(combined), encoding);
+      },
+    };
   }
 
   var cryptoShim = {
@@ -1662,53 +1931,46 @@
               : key === 'MD5'
                 ? lib.MD5
                 : lib.SHA256;
-      var input = '';
-      return {
-        update: function (data) {
-          input += typeof data === 'string' ? data : String(data == null ? '' : data);
-          return this;
-        },
-        digest: function (encoding) {
-          if (!algo || !lib.enc) {
-            return '';
-          }
-          return encodeDigest(algo(input), encoding);
-        },
-      };
+      return createHashLike(algo);
     },
     createHmac: function (algorithm, key) {
       var lib = getCryptoLib();
       var name = String(algorithm || 'sha256').toUpperCase().replace(/-/g, '');
-      var algo = name === 'SHA1' ? lib.HmacSHA1 : name === 'MD5' ? lib.HmacMD5 : lib.HmacSHA256;
-      var input = '';
-      return {
-        update: function (data) {
-          input += typeof data === 'string' ? data : String(data == null ? '' : data);
-          return this;
-        },
-        digest: function (encoding) {
-          if (!algo || !lib.enc) {
-            return '';
-          }
-          return encodeDigest(algo(input, String(key == null ? '' : key)), encoding);
-        },
-      };
+      var algo =
+        name === 'SHA1'
+          ? lib.HmacSHA1
+          : name === 'MD5'
+            ? lib.HmacMD5
+            : name === 'SHA512'
+              ? lib.HmacSHA512
+              : lib.HmacSHA256;
+      return createHashLike(algo, key == null ? '' : key);
     },
     randomBytes: function (size) {
       var length = Math.max(0, Number(size) || 0);
-      var bytes;
-      if (typeof Uint8Array !== 'undefined') {
-        bytes = new Uint8Array(length);
-        for (var i = 0; i < length; i += 1) {
-          bytes[i] = Math.floor(Math.random() * 256);
+      var bytes = new Uint8Array(length);
+      var cryptoObj = null;
+      try {
+        if (typeof window !== 'undefined' && window.crypto) {
+          cryptoObj = window.crypto;
+        } else if (typeof crypto !== 'undefined') {
+          cryptoObj = crypto;
         }
-        return bytes;
+      } catch (e) {
+        cryptoObj = null;
       }
-      var text = '';
-      for (var j = 0; j < length; j += 1) {
-        text += String.fromCharCode(Math.floor(Math.random() * 256));
+      if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+        try {
+          cryptoObj.getRandomValues(bytes);
+          return bytes;
+        } catch (e) {
+          // 回退到 Math.random
+        }
       }
-      return text;
+      for (var i = 0; i < length; i += 1) {
+        bytes[i] = Math.floor(Math.random() * 256);
+      }
+      return bytes;
     },
   };
 
@@ -2350,6 +2612,19 @@
       throw new Error('不是有效的 MusicFree 插件：缺少 platform');
     }
     var methodMap = {};
+    var ignoredMethodNames = {
+      constructor: true,
+      hasOwnProperty: true,
+      isPrototypeOf: true,
+      propertyIsEnumerable: true,
+      toLocaleString: true,
+      toString: true,
+      valueOf: true,
+      __defineGetter__: true,
+      __defineSetter__: true,
+      __lookupGetter__: true,
+      __lookupSetter__: true,
+    };
     function collectMethods(target) {
       if (!target) {
         return;
@@ -2361,7 +2636,7 @@
         names = [];
       }
       names.forEach(function (name) {
-        if (name === 'constructor') {
+        if (ignoredMethodNames[name]) {
           return;
         }
         try {
@@ -2471,15 +2746,58 @@
   };
 
   // 为直接使用 fetch 的插件提供走原生代理的实现，绕过 WebView CORS 限制
+  function resolveFetchBytes(data) {
+    if (data === undefined || data === null) {
+      return new Uint8Array(0);
+    }
+    if (typeof ArrayBuffer !== 'undefined') {
+      if (data instanceof ArrayBuffer) {
+        return new Uint8Array(data);
+      }
+      if (ArrayBuffer.isView && ArrayBuffer.isView(data)) {
+        return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      }
+    }
+    if (typeof data === 'string') {
+      return textToBytes(data);
+    }
+    try {
+      return textToBytes(JSON.stringify(data));
+    } catch (e) {
+      return textToBytes(String(data));
+    }
+  }
+
+  function decodeFetchText(bytes) {
+    if (typeof TextDecoder !== 'undefined') {
+      try {
+        return new TextDecoder('utf-8').decode(bytes);
+      } catch (e) {
+        // 回退到手动解码
+      }
+    }
+    var binary = '';
+    for (var i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    try {
+      return decodeURIComponent(escape(binary));
+    } catch (e) {
+      return binary;
+    }
+  }
+
   function createFetchResponse(rawResponse, requestUrl) {
     var headerMap = rawResponse.headers || {};
-    var bodyText =
-      typeof rawResponse.data === 'string'
-        ? rawResponse.data
-        : rawResponse.data === undefined || rawResponse.data === null
-          ? ''
-          : JSON.stringify(rawResponse.data);
+    var bodyBytes = resolveFetchBytes(rawResponse.data);
+    var bodyTextCache = null;
     var bodyUsed = false;
+    function getBodyText() {
+      if (bodyTextCache === null) {
+        bodyTextCache = decodeFetchText(bodyBytes);
+      }
+      return bodyTextCache;
+    }
     var headers = {
       get: function (name) {
         var key = findHeaderKey(headerMap, name);
@@ -2523,6 +2841,12 @@
     function consume() {
       bodyUsed = true;
     }
+    function copyBuffer() {
+      return bodyBytes.buffer.slice(
+        bodyBytes.byteOffset,
+        bodyBytes.byteOffset + bodyBytes.byteLength
+      );
+    }
     var responseObject = {
       ok: rawResponse.status >= 200 && rawResponse.status < 300,
       status: rawResponse.status,
@@ -2533,13 +2857,13 @@
       headers: headers,
       text: function () {
         consume();
-        return Promise.resolve(bodyText);
+        return Promise.resolve(getBodyText());
       },
       json: function () {
         consume();
         return new Promise(function (resolve, reject) {
           try {
-            resolve(JSON.parse(bodyText));
+            resolve(JSON.parse(getBodyText()));
           } catch (e) {
             reject(e);
           }
@@ -2547,28 +2871,24 @@
       },
       arrayBuffer: function () {
         consume();
-        var bytes = textToBytes(bodyText);
-        return Promise.resolve(
-          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-        );
+        return Promise.resolve(copyBuffer());
       },
       blob: function () {
         consume();
-        var bytes = textToBytes(bodyText);
         var contentType = headers.get('content-type') || 'text/plain';
         if (typeof Blob !== 'undefined') {
-          return Promise.resolve(new Blob([bytes], { type: contentType }));
+          return Promise.resolve(
+            new Blob([bodyBytes.slice()], { type: contentType })
+          );
         }
         return Promise.resolve({
-          size: bytes.length,
+          size: bodyBytes.length,
           type: contentType,
           arrayBuffer: function () {
-            return Promise.resolve(
-              bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-            );
+            return Promise.resolve(copyBuffer());
           },
           text: function () {
-            return Promise.resolve(bodyText);
+            return Promise.resolve(getBodyText());
           },
         });
       },
@@ -2586,6 +2906,73 @@
       responseObject.bodyUsed = false;
     }
     return responseObject;
+  }
+
+  if (typeof window.Response === 'undefined') {
+    var ResponsePolyfill = function (body, init) {
+      init = init || {};
+      var headerPlain = normalizeHeaders(init.headers || {});
+      var mergedHeaders = {};
+      Object.keys(headerPlain).forEach(function (key) {
+        mergedHeaders[key] = headerPlain[key];
+      });
+      return createFetchResponse(
+        {
+          status: init.status || 200,
+          statusText: init.statusText || '',
+          headers: mergedHeaders,
+          data: resolveFetchBytes(body).buffer,
+        },
+        init.url || ''
+      );
+    };
+    window.Response = ResponsePolyfill;
+  }
+
+  function serializeFormData(formData) {
+    var boundary =
+      '----YuuneFormBoundary' + Math.random().toString(16).slice(2);
+    var lines = [];
+    function pushPair(key, value) {
+      var text;
+      if (typeof value === 'string') {
+        text = value;
+      } else if (value && typeof value === 'object' && typeof value.name === 'string') {
+        text = '[file:' + value.name + ']';
+      } else {
+        text = String(value == null ? '' : value);
+      }
+      lines.push(
+        '--' +
+          boundary +
+          '\r\nContent-Disposition: form-data; name="' +
+          String(key).replace(/"/g, '%22') +
+          '"\r\n\r\n' +
+          text +
+          '\r\n'
+      );
+    }
+    if (formData && typeof formData.forEach === 'function') {
+      formData.forEach(function (value, key) {
+        pushPair(key, value);
+      });
+    } else if (formData && typeof formData.entries === 'function') {
+      try {
+        var iterator = formData.entries();
+        var step = iterator.next();
+        while (!step.done) {
+          pushPair(step.value[0], step.value[1]);
+          step = iterator.next();
+        }
+      } catch (e) {
+        // 忽略不可遍历的 FormData
+      }
+    }
+    lines.push('--' + boundary + '--\r\n');
+    return {
+      body: lines.join(''),
+      contentType: 'multipart/form-data; boundary=' + boundary,
+    };
   }
 
   try {
@@ -2616,10 +3003,24 @@
             if (!findHeaderKey(headers, 'content-type')) {
               headers['Content-Type'] = 'application/x-www-form-urlencoded';
             }
-          } else if (typeof body !== 'string') {
-            body = JSON.stringify(body);
+          } else if (typeof FormData !== 'undefined' && body instanceof FormData) {
+            var multipart = serializeFormData(body);
+            body = multipart.body;
             if (!findHeaderKey(headers, 'content-type')) {
-              headers['Content-Type'] = 'application/json';
+              headers['Content-Type'] = multipart.contentType;
+            }
+          } else if (typeof body !== 'string') {
+            if (
+              typeof ArrayBuffer !== 'undefined' &&
+              (body instanceof ArrayBuffer ||
+                (ArrayBuffer.isView && ArrayBuffer.isView(body)))
+            ) {
+              body = decodeFetchText(resolveFetchBytes(body));
+            } else {
+              body = JSON.stringify(body);
+              if (!findHeaderKey(headers, 'content-type')) {
+                headers['Content-Type'] = 'application/json';
+              }
             }
           }
         }
@@ -2629,7 +3030,10 @@
           headers: headers,
           data: body,
           timeout: 15000,
-          responseType: 'text',
+          responseType: 'arraybuffer',
+          validateStatus: function () {
+            return true;
+          },
         }).then(function (response) {
           return createFetchResponse(response, url);
         });

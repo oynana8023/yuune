@@ -63,8 +63,7 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                     return
                 }
                 val inner = outer.optString("payload", "{}")
-                httpExecutor.execute {
-                    val result = handleHttpRequest(inner)
+                val deliver: (String) -> Unit = { result ->
                     mainHandler.post {
                         val view = webView
                         if (view != null) {
@@ -75,8 +74,37 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                         }
                     }
                 }
-            } catch (_: Exception) {
-                // 沙箱销毁或并发关闭时忽略
+                try {
+                    httpExecutor.execute {
+                        val result = try {
+                            handleHttpRequest(inner)
+                        } catch (e: Exception) {
+                            httpError(e.message ?: "网络请求失败")
+                        }
+                        deliver(result)
+                    }
+                } catch (e: Exception) {
+                    // 线程池已关闭或拒绝任务时也必须回调，避免 JS Promise 永久挂起
+                    deliver(httpError(e.message ?: "请求队列已关闭"))
+                }
+            } catch (e: Exception) {
+                // 参数解析失败时也尽量回调错误
+                try {
+                    val outer = JSONObject(payload)
+                    val id = outer.optString("id", "")
+                    if (id.isNotEmpty()) {
+                        mainHandler.post {
+                            val view = webView
+                            if (view != null) {
+                                val script = "window.__mfHttpResponse(" +
+                                    JSONObject.quote(id) + "," +
+                                    JSONObject.quote(httpError(e.message ?: "请求失败")) + ")"
+                                evaluate(view, script)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
             }
         }
 
@@ -377,11 +405,7 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                 val encoding = conn.contentEncoding?.lowercase() ?: ""
                 val stream: InputStream? = if (code >= 400) conn.errorStream else conn.inputStream
                 val bytes = stream?.let { raw ->
-                    val source: InputStream = when {
-                        encoding.contains("gzip") -> GZIPInputStream(raw)
-                        encoding.contains("deflate") -> InflaterInputStream(raw)
-                        else -> raw
-                    }
+                    val source = decompressStream(raw, encoding)
                     source.use { readLimited(it, MAX_RESPONSE_BYTES) }
                 } ?: ByteArray(0)
                 val contentType = conn.contentType ?: ""
@@ -416,6 +440,24 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
             }
         }
         return finalResult ?: httpError("网络请求失败")
+    }
+
+    private fun decompressStream(raw: InputStream, encoding: String): InputStream {
+        return when {
+            encoding.contains("gzip") -> GZIPInputStream(raw)
+            encoding.contains("deflate") -> {
+                val buffered = java.io.BufferedInputStream(raw)
+                buffered.mark(2)
+                val first = buffered.read()
+                val second = buffered.read()
+                buffered.reset()
+                val isZlib = first >= 0 && second >= 0 &&
+                    (first and 0x0f) == 8 &&
+                    (((first shl 8) + second) % 31 == 0)
+                InflaterInputStream(buffered, java.util.zip.Inflater(!isZlib))
+            }
+            else -> raw
+        }
     }
 
     private fun readLimited(input: InputStream, maxBytes: Int): ByteArray {

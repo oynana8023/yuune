@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.29（2026-12-20）
+> 版本：v0.29.2（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -652,3 +652,15 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - **P1 运行环境与模块**：`env` 增加 `language/get/set/delete/setUserVariables` 并经 `localStorage` 持久化；`process` 增加 `argv/versions/cwd/nextTick/browser`；`require` 新增 `crypto`（CryptoJS 实现的 createHash/createHmac/randomBytes）、`lodash` 常用函数、`url`、`fs` / AsyncStorage 软桩、`moment → dayjs`，未知模块返回空对象避免插件加载崩溃；`console` 转发到 WebView 控制台；`window.global` 兜底。
 - **P1 插件识别**：方法列表改为动态收集对象与原型上的全部函数（不再依赖固定名单），`platform` 兼容 `name/title` 回退；搜索列表递归兼容 `results/tracks/items/records/rows/playlist/audios` 等嵌套；时长解析支持 `HH:MM:SS`、`duration/interval`。
 - **测试与文档**：补请求头提取（嵌套 / 数组）、深层搜索结果、时长解析用例；版本升至 `0.29.0`（versionCode 3）。
+
+### 12.30 插件引擎审查遗留问题修复（v0.29.2）
+
+针对 v0.29.1 复核发现的次生兼容问题逐项修复：
+
+- **fetch 二进制保真**：`nativeFetch` 统一按 `responseType: 'arraybuffer'`（原生返回 Base64）取回字节，再按需提供 `text/json/arrayBuffer/blob/clone`；`arrayBuffer()` 与 `blob()` 不再经过文本重编码，图片 / 音频等二进制响应无损；同时 `fetch` 对 4xx/5xx 正常 resolve（`ok: false`）符合标准语义。
+- **crypto 字节输入**：`crypto.createHash/createHmac` 改为 WordArray 累积，`update` 支持 `Uint8Array` / `ArrayBuffer` / TypedArray / CryptoJS WordArray 与字符串，哈希结果与 Node 一致；`randomBytes` 优先使用 `crypto.getRandomValues`。
+- **异步回调兜底**：`MusicFreeSandbox.requestAsync` 对线程池内异常与任务拒绝均回调错误；JS 端为每次异步请求增加超时兜底清理，防止 Promise 永久挂起。
+- **raw deflate**：原生按 zlib 头判断 deflate 是否带 zlib 包裹，必要时使用 `Inflater(true)` 解 raw deflate。
+- **fetch 全局对象与 FormData**：缺失时补 `Headers` / `FormData` / `Response` 垫片；`fetch` 提交 `FormData` 自动编码为 multipart/form-data。
+- **方法收集过滤**：动态收集插件方法时排除 `Object.prototype` 通用方法，避免跨 realm 时把 `hasOwnProperty/toString` 等误当插件方法。
+- **验证**：用 Node 沙箱加载真实 `runtime.js` + `crypto-js` 验证通过：Uint8Array MD5 与 Node 一致、fetch 二进制 `[0,1,2,255,128]` 无损、404 返回 `ok:false`、Headers 请求头归一化、env 持久化；版本升至 `0.29.2`（versionCode 4）。
