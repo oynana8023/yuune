@@ -81,9 +81,6 @@ function mergeSettings(raw: unknown): AppSettings {
       desktopLyrics:
         typeof playback.desktopLyrics === 'boolean'
           ? playback.desktopLyrics
-          : typeof (playback as { statusBarLyrics?: unknown })
-              .statusBarLyrics === 'boolean'
-          ? Boolean((playback as { statusBarLyrics?: boolean }).statusBarLyrics)
           : DEFAULT_SETTINGS.playback.desktopLyrics,
     },
   };

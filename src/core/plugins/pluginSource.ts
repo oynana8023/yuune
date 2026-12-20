@@ -293,6 +293,12 @@ async function fetchDirect(
   if (!response.ok) {
     throw new Error(`下载插件失败（${response.status}）`);
   }
+  const head = response.text.trimStart().slice(0, 32).toLowerCase();
+  if (head.startsWith('<!doctype') || head.startsWith('<html')) {
+    throw new Error(
+      '该链接返回的是网页而非插件文件，请粘贴仓库链接或 raw / 直链地址',
+    );
+  }
   return { text: response.text, source };
 }
 

@@ -32,6 +32,7 @@ import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { useTrackMenu } from '../track/TrackMenuProvider';
+import { searchCache } from './searchSession';
 
 type SearchListItem =
   | { type: 'header'; key: string; title: string; loading?: boolean }
@@ -41,12 +42,6 @@ type SearchListItem =
   | { type: 'pluginHint'; key: string };
 
 const MAX_HISTORY = 12;
-
-/** 跨页面保留最近一次搜索（进入播放页 / 切换 Tab 返回后不丢失输入与结果）。 */
-const searchCache: { query: string; result: UnifiedSearchResult | null } = {
-  query: '',
-  result: null,
-};
 
 export function SearchScreen() {
   const { colors, mode } = useTheme();
@@ -335,6 +330,7 @@ export function SearchScreen() {
       {!query.trim() ? (
         history.length > 0 ? (
           <ScrollView
+            style={styles.historyScroll}
             contentContainerStyle={styles.historyContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -485,6 +481,9 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     paddingHorizontal: space[20],
+  },
+  historyScroll: {
+    flex: 1,
   },
   historyContent: {
     paddingHorizontal: space[20],

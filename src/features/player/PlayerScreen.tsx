@@ -799,10 +799,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  queueRemoveText: {
-    fontSize: 20,
-    lineHeight: 22,
-  },
   sleepStatus: {
     fontSize: 12,
     marginBottom: space[8],

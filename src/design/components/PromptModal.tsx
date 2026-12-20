@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -63,7 +66,10 @@ export function PromptModal({
       statusBarTranslucent
       onRequestClose={onCancel}
     >
-      <View style={styles.root}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.root}
+      >
         <Pressable
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]}
           onPress={onCancel}
@@ -80,69 +86,78 @@ export function PromptModal({
             },
           ]}
         >
-          <Text
-            style={[
-              styles.title,
-              landscapeCompact
-                ? { fontSize: 16, marginBottom: space[10] }
-                : null,
-              { color: colors.text },
-            ]}
+          <ScrollView
+            style={styles.cardScroll}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-            {title}
-          </Text>
-          <TextInput
-            value={value}
-            onChangeText={setValue}
-            placeholder={placeholder}
-            placeholderTextColor={colors.textMuted}
-            autoFocus
-            multiline={multiline}
-            textAlignVertical={multiline ? 'top' : 'center'}
-            style={[
-              styles.input,
-              multiline
-                ? [
-                    styles.inputMultiline,
-                    landscapeCompact
-                      ? {
-                          minHeight: Math.max(72, Math.min(120, height * 0.24)),
-                        }
-                      : null,
-                  ]
-                : null,
-              {
-                backgroundColor: colors.surfaceAlt,
-                color: colors.text,
-                borderColor: colors.border,
-              },
-            ]}
-          />
-          {hint ? (
-            <Text style={[styles.hint, { color: colors.textMuted }]}>
-              {hint}
-            </Text>
-          ) : null}
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="取消"
-              onPress={onCancel}
-              style={styles.cancel}
+            <Text
+              style={[
+                styles.title,
+                landscapeCompact
+                  ? { fontSize: 16, marginBottom: space[10] }
+                  : null,
+                { color: colors.text },
+              ]}
             >
-              <Text style={[styles.cancelText, { color: colors.textMuted }]}>
-                取消
-              </Text>
-            </Pressable>
-            <PrimaryButton
-              label={confirmLabel}
-              onPress={handleConfirm}
-              compact
-              disabled={!value.trim()}
+              {title}
+            </Text>
+            <TextInput
+              value={value}
+              onChangeText={setValue}
+              placeholder={placeholder}
+              placeholderTextColor={colors.textMuted}
+              autoFocus
+              multiline={multiline}
+              textAlignVertical={multiline ? 'top' : 'center'}
+              style={[
+                styles.input,
+                multiline
+                  ? [
+                      styles.inputMultiline,
+                      landscapeCompact
+                        ? {
+                            minHeight: Math.max(
+                              72,
+                              Math.min(120, height * 0.24),
+                            ),
+                          }
+                        : null,
+                    ]
+                  : null,
+                {
+                  backgroundColor: colors.surfaceAlt,
+                  color: colors.text,
+                  borderColor: colors.border,
+                },
+              ]}
             />
-          </View>
+            {hint ? (
+              <Text style={[styles.hint, { color: colors.textMuted }]}>
+                {hint}
+              </Text>
+            ) : null}
+            <View style={styles.actions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="取消"
+                onPress={onCancel}
+                style={styles.cancel}
+              >
+                <Text style={[styles.cancelText, { color: colors.textMuted }]}>
+                  取消
+                </Text>
+              </Pressable>
+              <PrimaryButton
+                label={confirmLabel}
+                onPress={handleConfirm}
+                compact
+                disabled={!value.trim()}
+              />
+            </View>
+          </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -153,6 +168,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: space[24],
+  },
+  cardScroll: {
+    flexShrink: 1,
   },
   card: {
     width: '100%',

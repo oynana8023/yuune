@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.24（2026-12-20）
+> 版本：v0.25（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -604,3 +604,14 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
   - `YuuneNativeModule` 新增 `checkOverlayPermission / requestOverlayPermission / setDesktopLyric`，通过 `Settings.ACTION_MANAGE_OVERLAY_PERMISSION` 申请悬浮窗权限，并兼容部分系统不回调 `onActivityResult` 的情况（`LifecycleEventListener` 回前台复核）
   - `PlayerEnhancements` 根据播放行变化节流更新悬浮歌词，关闭设置 / 无歌曲 / 清空数据时自动隐藏
 - **通知栏重设计**：`PlaybackService` 接管 `onUpdateNotification`，使用自定义 `RemoteViews` 通知卡片（奶油圆角卡片 + 圆角封面 + 歌名歌手 + 上一首 / 圆形播放暂停 / 下一首），并保留 `MediaStyle` 与 `MediaSession` 以兼容系统媒体控制与锁屏；新增 `notification_player.xml` 与配套圆角背景、播放按钮圆形背景、播放 / 暂停 / 上一首 / 下一首矢量图标；封面异步下载缩放并缓存，播放状态切换与队列清空时同步刷新 / 移除通知。
+
+### 12.26 全方位复查与细节打磨（v0.25）
+
+- **网络导入防呆**：`fetchPluginSource` 检测到返回内容为 HTML 网页时直接抛出「该链接返回的是网页而非插件文件，请粘贴仓库链接或 raw / 直链地址」，避免把仓库网页误当插件解析；补充对应单元测试。
+- **通知栏交互收尾**：通知增加 `deleteIntent`（`ACTION_STOP`），暂停状态下划掉通知会清空队列并停止服务，不留后台空服务；播放通知的自定义布局点击逻辑保持不变。
+- **桌面歌词边界处理**：
+  - 悬浮窗拖动与显示刷新时按屏幕尺寸限制坐标，横竖屏切换后不会跑出屏幕外
+  - 设置页进入时校验悬浮窗权限，若用户在系统设置中撤销权限则自动关闭开关并隐藏歌词
+- **清空数据一致性**：抽出 `searchSession` 模块，清空本地数据时同步清理搜索会话缓存，避免清空后仍残留旧搜索词与结果。
+- **横屏输入体验**：`PromptModal` 增加 `KeyboardAvoidingView` 与内部滚动，横屏弹出键盘时仍可滚动查看输入框与按钮；同时把提示文案改为可滚动区域内容，避免卡片被顶出屏幕。
+- **代码清洁**：移除 `PlayerScreen` 中未使用的 `queueRemoveText` 样式；重新扫描确认 `src` 下无未引用文件、无 12 号以下小字、无未使用样式键与遗留调试语句。

@@ -162,8 +162,13 @@ class DesktopLyricService : Service() {
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = startX + (event.rawX - downRawX).toInt()
-                        params.y = startY + (event.rawY - downRawY).toInt()
+                        val metrics = resources.displayMetrics
+                        val viewWidth = if (created.width > 0) created.width else dp(120)
+                        val viewHeight = if (created.height > 0) created.height else dp(44)
+                        val maxX = (metrics.widthPixels - viewWidth).coerceAtLeast(0)
+                        val maxY = (metrics.heightPixels - viewHeight).coerceAtLeast(0)
+                        params.x = (startX + (event.rawX - downRawX).toInt()).coerceIn(0, maxX)
+                        params.y = (startY + (event.rawY - downRawY).toInt()).coerceIn(0, maxY)
                         try {
                             wm.updateViewLayout(created, params)
                         } catch (_: Exception) {
@@ -197,6 +202,13 @@ class DesktopLyricService : Service() {
         view.alpha = if (playing) 1f else 0.72f
         val params = layoutParams
         if (params != null) {
+            if (view.width > 0 && view.height > 0) {
+                val metrics = resources.displayMetrics
+                val maxX = (metrics.widthPixels - view.width).coerceAtLeast(0)
+                val maxY = (metrics.heightPixels - view.height).coerceAtLeast(0)
+                params.x = params.x.coerceIn(0, maxX)
+                params.y = params.y.coerceIn(0, maxY)
+            }
             try {
                 wm.updateViewLayout(view, params)
             } catch (_: Exception) {

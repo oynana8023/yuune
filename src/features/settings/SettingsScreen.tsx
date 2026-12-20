@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -27,6 +27,7 @@ import {
   requestOverlayPermission,
 } from '../../native/bridge';
 import { useNavigation } from '../navigation/NavigationProvider';
+import { clearSearchCache } from '../search/searchSession';
 
 interface PillOption {
   value: string;
@@ -42,6 +43,31 @@ export function SettingsScreen() {
   const { resetPlugins } = usePlugins();
   const { resetPlayer, showNotice } = usePlayer();
   const [clearVisible, setClearVisible] = useState(false);
+
+  // 若用户在系统设置中撤销了悬浮窗权限，自动关闭桌面歌词开关
+  useEffect(() => {
+    if (!settings.playback.desktopLyrics) {
+      return;
+    }
+    let alive = true;
+    checkOverlayPermission().then(granted => {
+      if (!alive || granted) {
+        return;
+      }
+      updateSettings(prev =>
+        prev.playback.desktopLyrics
+          ? {
+              ...prev,
+              playback: { ...prev.playback, desktopLyrics: false },
+            }
+          : prev,
+      );
+      void playerSetDesktopLyric(null, false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [settings.playback.desktopLyrics, updateSettings]);
 
   const renderPills = (
     options: PillOption[],
@@ -133,6 +159,7 @@ export function SettingsScreen() {
     setClearVisible(false);
     void (async () => {
       await resetUserData();
+      clearSearchCache();
       resetPlugins();
       resetSettings();
       await resetPlayer();

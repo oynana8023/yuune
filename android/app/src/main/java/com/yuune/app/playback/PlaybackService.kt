@@ -51,6 +51,7 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_TOGGLE = "com.yuune.app.action.TOGGLE"
         const val ACTION_PREV = "com.yuune.app.action.PREV"
         const val ACTION_NEXT = "com.yuune.app.action.NEXT"
+        const val ACTION_STOP = "com.yuune.app.action.STOP"
         const val EXTRA_URLS = "urls"
         const val EXTRA_IDS = "ids"
         const val EXTRA_TITLES = "titles"
@@ -244,6 +245,11 @@ class PlaybackService : MediaSessionService() {
                 skipNextManual()
                 syncNotification()
                 return START_STICKY
+            }
+            ACTION_STOP -> {
+                clearQueue()
+                stopSelf()
+                return START_NOT_STICKY
             }
             ACTION_PLAY_QUEUE -> {
                 handlePlayQueue(intent)
@@ -513,6 +519,7 @@ class PlaybackService : MediaSessionService() {
         val prevIntent = servicePendingIntent(ACTION_PREV, 1)
         val toggleIntent = servicePendingIntent(ACTION_TOGGLE, 2)
         val nextIntent = servicePendingIntent(ACTION_NEXT, 3)
+        val stopIntent = servicePendingIntent(ACTION_STOP, 4)
 
         val views = RemoteViews(packageName, R.layout.notification_player)
         views.setTextViewText(R.id.notif_title, title)
@@ -562,6 +569,7 @@ class PlaybackService : MediaSessionService() {
             .setContentTitle(title)
             .setContentText(artist)
             .setContentIntent(contentIntent)
+            .setDeleteIntent(stopIntent)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setShowWhen(false)

@@ -284,4 +284,15 @@ describe('plugin source links', () => {
       fetchPluginSource('https://github.com/owner/empty', fetchImpl),
     ).rejects.toThrow('未在仓库中找到予音插件清单');
   });
+
+  it('rejects html pages pasted as direct plugin links', async () => {
+    const fetchImpl = createFetch({
+      'https://example.test/repo-page': {
+        text: '<!DOCTYPE html><html><body>repo page</body></html>',
+      },
+    });
+    await expect(
+      fetchPluginSource('https://example.test/repo-page', fetchImpl),
+    ).rejects.toThrow('返回的是网页而非插件文件');
+  });
 });
