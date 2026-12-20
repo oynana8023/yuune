@@ -12,6 +12,7 @@ import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import { useSettings } from '../../core/settings/SettingsProvider';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { BrandLogo } from '../../design/components/BrandLogo';
 import { Icon, type IconName } from '../../design/components/Icon';
 import { Toast } from '../../design/components/Toast';
 import { radius, space } from '../../design/tokens';
@@ -67,12 +68,12 @@ export function RootNavigator() {
           style={[
             styles.splashLogo,
             {
-              backgroundColor: colors.accentSoft,
-              borderColor: colors.border,
+              shadowColor: colors.shadow,
+              shadowOpacity: mode === 'dark' ? 0.5 : 0.18,
             },
           ]}
         >
-          <Icon name="music" size={30} color={colors.accent} />
+          <BrandLogo size={84} />
         </View>
         <Text style={[styles.splashName, { color: colors.text }]}>予音</Text>
         <Text style={[styles.splashLatin, { color: colors.accent }]}>
@@ -139,13 +140,8 @@ export function RootNavigator() {
       ]}
     >
       <View style={styles.sidebarBrand}>
-        <View
-          style={[
-            styles.sidebarLogo,
-            { backgroundColor: colors.accentSoft, borderColor: colors.border },
-          ]}
-        >
-          <Icon name="music" size={20} color={colors.accent} />
+        <View style={styles.sidebarLogo}>
+          <BrandLogo size={40} />
         </View>
         <View style={styles.sidebarBrandCol}>
           <Text style={[styles.sidebarName, { color: colors.text }]}>予音</Text>
@@ -341,10 +337,8 @@ const styles = StyleSheet.create({
   sidebarLogo: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 10,
+    overflow: 'hidden',
     marginRight: space[10],
   },
   sidebarBrandCol: {
@@ -390,13 +384,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   splashLogo: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    borderWidth: StyleSheet.hairlineWidth,
+    width: 84,
+    height: 84,
+    borderRadius: 22,
+    backgroundColor: '#8C4A4A',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: space[24],
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 12,
   },
   splashName: {
     fontSize: 38,

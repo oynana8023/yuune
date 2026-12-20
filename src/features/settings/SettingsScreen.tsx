@@ -18,6 +18,7 @@ import {
 import type { PlayerLayout, RepeatMode } from '../../core/types';
 import { ActionSheet } from '../../design/components/ActionSheet';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { BrandLogo } from '../../design/components/BrandLogo';
 import { PageHeader } from '../../design/components/PageHeader';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -329,9 +330,12 @@ export function SettingsScreen() {
           </Pressable>
         </View>
 
-        <Text style={[styles.footer, { color: colors.textMuted }]}>
-          予音 Yuune
-        </Text>
+        <View style={styles.footerBrand}>
+          <BrandLogo size={22} />
+          <Text style={[styles.footer, { color: colors.textMuted }]}>
+            予音 Yuune
+          </Text>
+        </View>
       </ScrollView>
 
       <ActionSheet
@@ -426,10 +430,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  footer: {
+  footerBrand: {
     marginTop: space[24],
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space[8],
+  },
+  footer: {
     fontSize: 12,
-    textAlign: 'center',
     letterSpacing: 1,
   },
 });

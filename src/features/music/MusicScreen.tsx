@@ -14,6 +14,7 @@ import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
 import { withAlpha } from '../../design/color';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { BrandLogo } from '../../design/components/BrandLogo';
 import { Cover } from '../../design/components/Cover';
 import { EqualizerBars } from '../../design/components/EqualizerBars';
 import { Icon } from '../../design/components/Icon';
@@ -92,7 +93,10 @@ export function MusicScreen() {
       >
         <View style={styles.header}>
           <View style={styles.brandCol}>
-            <Text style={[styles.brand, { color: colors.text }]}>予音</Text>
+            <View style={styles.brandRow}>
+              <BrandLogo size={34} />
+              <Text style={[styles.brand, { color: colors.text }]}>予音</Text>
+            </View>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -536,8 +540,13 @@ const styles = StyleSheet.create({
   brandCol: {
     flex: 1,
   },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[10],
+  },
   brand: {
-    fontSize: 32,
+    fontSize: 30,
     fontWeight: '800',
     letterSpacing: 2,
   },

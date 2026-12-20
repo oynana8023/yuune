@@ -527,7 +527,7 @@ class PlaybackService : MediaSessionService() {
         if (bitmap != null) {
             views.setImageViewBitmap(R.id.notif_cover, bitmap)
         } else {
-            views.setImageViewResource(R.id.notif_cover, R.mipmap.ic_launcher)
+            views.setImageViewResource(R.id.notif_cover, R.drawable.ic_brand_badge)
         }
         views.setImageViewResource(
             R.id.notif_play,
@@ -565,7 +565,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         val builder = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_note)
+            .setSmallIcon(R.drawable.ic_stat_yuune)
             .setContentTitle(title)
             .setContentText(artist)
             .setContentIntent(contentIntent)

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 圆角徽章底 -->
+    <path android:pathData="M27,0 H81 A27,27 0 0 1 108,27 V81 A27,27 0 0 1 81,108 H27 A27,27 0 0 1 0,81 V27 A27,27 0 0 1 27,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108"
+                android:type="linear">
+                <item android:offset="0" android:color="#7A3B43" />
+                <item android:offset="0.55" android:color="#9A4D52" />
+                <item android:offset="1" android:color="#BE6660" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#12FFFFFF"
+        android:pathData="M80,20m-34,0a34,34 0,1 1,68,0a34,34 0,1 1,-68,0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1AFFF7F1"
+        android:strokeWidth="1.2"
+        android:pathData="M54,54m-38,0a38,38 0,1 1,76,0a38,38 0,1 1,-76,0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#26FFF7F1"
+        android:strokeWidth="1.2"
+        android:pathData="M54,54m-27,0a27,27 0,1 1,54,0a27,27 0,1 1,-54,0" />
+    <!-- 品牌 Y 标 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFF7F1"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,57 C46,53 40,47 38.5,36" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFF7F1"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,57 C62,53 68,47 69.5,36" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFF7F1"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,57 L54,75" />
+    <path
+        android:fillColor="#FFFFD9CF"
+        android:pathData="M71.5,31m-3.4,0a3.4,3.4 0,1 1,6.8,0a3.4,3.4 0,1 1,-6.8,0" />
+</vector>

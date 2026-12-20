@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.25（2026-12-20）
+> 版本：v0.26（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -615,3 +615,14 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - **清空数据一致性**：抽出 `searchSession` 模块，清空本地数据时同步清理搜索会话缓存，避免清空后仍残留旧搜索词与结果。
 - **横屏输入体验**：`PromptModal` 增加 `KeyboardAvoidingView` 与内部滚动，横屏弹出键盘时仍可滚动查看输入框与按钮；同时把提示文案改为可滚动区域内容，避免卡片被顶出屏幕。
 - **代码清洁**：移除 `PlayerScreen` 中未使用的 `queueRemoveText` 样式；重新扫描确认 `src` 下无未引用文件、无 12 号以下小字、无未使用样式键与遗留调试语句。
+
+### 12.27 品牌 Logo 设计与全量替换（v0.26）
+
+- **品牌定位**：予音 Yuune 是「把喜欢留给耳朵」的温柔个人音乐播放器，视觉基调为暖奶油底 + 棕红 / 玫瑰主色 + 黑胶唱片纹理。
+- **新 Logo 设计**：暖棕红到玫瑰渐变圆角徽章（`#7A3B43 → #9A4D52 → #BE6660`），右上柔光 + 两道极淡唱片细纹；中心是奶油色（`#FFF7F1`）声波曲线构成的「Y」（Yuune），右上点缀玫瑰奶油色音符点（`#FFD9CF`）；在 24dp 通知栏图标上仍保持清晰轮廓。
+- **应用内替换**：新增 `src/design/components/BrandLogo.tsx`（`react-native-svg`），替换启动页、横屏侧栏、音乐页页头原「音符图标 / 纯文字」标志，并在设置页底部加入品牌徽章 + 字标。
+- **系统与原生替换**：
+  - 自适应图标：重写 `ic_launcher_background.xml` / `ic_launcher_foreground.xml`，新增 `ic_launcher_monochrome.xml` 并在 `ic_launcher.xml` / `ic_launcher_round.xml` 注册单色主题图标
+  - 旧版密度图标：重新生成 mdpi / hdpi / xhdpi / xxhdpi / xxxhdpi 的 `ic_launcher.png` 与 `ic_launcher_round.png`
+  - 通知栏：新增单色状态栏图标 `ic_stat_yuune.xml`、通知大图兜底徽章 `ic_brand_badge.xml`，`PlaybackService` 改用 `ic_stat_yuune` 与 `ic_brand_badge`；删除旧 `ic_stat_note.xml`
+  - 更新 `design/app-icon.html` 预览稿为新 Logo；`ic_launcher_colors.xml` 主题色更新为 `#8C4A4A`
