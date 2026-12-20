@@ -25,6 +25,7 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
 import com.yuune.app.media.ColorExtractor
 import com.yuune.app.playback.DesktopLyricService
 import com.yuune.app.playback.PlaybackBus
@@ -680,9 +681,10 @@ class YuuneNativeModule(
             return bundle
         }
         val headers = map.getMap("headers") ?: return bundle
-        val keys = headers.keySet()
-        for (key in keys) {
-            if (headers.getType(key) == com.facebook.react.bridge.ReadableType.STRING) {
+        val iterator = headers.keySetIterator()
+        while (iterator.hasNextKey()) {
+            val key = iterator.nextKey()
+            if (headers.getType(key) == ReadableType.String) {
                 val value = headers.getString(key)
                 if (!value.isNullOrEmpty()) {
                     bundle.putString(key, value)
