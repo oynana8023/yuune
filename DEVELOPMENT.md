@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.26（2026-12-20）
+> 版本：v0.27（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -616,13 +616,18 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - **横屏输入体验**：`PromptModal` 增加 `KeyboardAvoidingView` 与内部滚动，横屏弹出键盘时仍可滚动查看输入框与按钮；同时把提示文案改为可滚动区域内容，避免卡片被顶出屏幕。
 - **代码清洁**：移除 `PlayerScreen` 中未使用的 `queueRemoveText` 样式；重新扫描确认 `src` 下无未引用文件、无 12 号以下小字、无未使用样式键与遗留调试语句。
 
-### 12.27 品牌 Logo 设计与全量替换（v0.26）
+### 12.27 品牌 Logo 定稿「声晕 · Orbit」与全量替换（v0.26 探索 → v0.27 定稿）
 
-- **品牌定位**：予音 Yuune 是「把喜欢留给耳朵」的温柔个人音乐播放器，视觉基调为暖奶油底 + 棕红 / 玫瑰主色 + 黑胶唱片纹理。
-- **新 Logo 设计**：暖棕红到玫瑰渐变圆角徽章（`#7A3B43 → #9A4D52 → #BE6660`），右上柔光 + 两道极淡唱片细纹；中心是奶油色（`#FFF7F1`）声波曲线构成的「Y」（Yuune），右上点缀玫瑰奶油色音符点（`#FFD9CF`）；在 24dp 通知栏图标上仍保持清晰轮廓。
-- **应用内替换**：新增 `src/design/components/BrandLogo.tsx`（`react-native-svg`），替换启动页、横屏侧栏、音乐页页头原「音符图标 / 纯文字」标志，并在设置页底部加入品牌徽章 + 字标。
+- **品牌定位**：予音 Yuune 是「把喜欢留给耳朵」的温柔个人音乐播放器。
+- **设计过程**：v0.26 先上线声波 Y 徽章并完成全链路替换；随后输出两批共 8 款方案供用户选择，最终用户选定第二辑方案 1「声晕 · Orbit」，v0.27 覆盖全部位置。
+- **最终 Logo「声晕 · Orbit」**：
+  - 深梅子色夜空渐变徽章（`#1F141C → #3A1F2A → #582C3A`），中心一团暖珊瑚光晕（`#F6A27E`）
+  - 暖珊瑚色渐层光球（`#FFF4E4 → #FBC29B → #EE8D78 → #C46068 → #8E3E52`），带两道淡淡唱片细纹与高光弧线
+  - 一道 `-26°` 倾斜的奶油玫瑰轨道（`#FFD9B8` / `#FFE7D0`）、小卫星（`#FFE7CD`）与星芒；既是声晕、唱片，也像落日与行星环
+  - 通知栏单色版为实心光球 + 轨道弧 + 卫星点，24dp 轮廓清晰
+- **应用内替换**：`src/design/components/BrandLogo.tsx`（`react-native-svg`，`LinearGradient` + `RadialGradient`）覆盖启动页、横屏侧栏、音乐页页头、设置页底部品牌区。
 - **系统与原生替换**：
-  - 自适应图标：重写 `ic_launcher_background.xml` / `ic_launcher_foreground.xml`，新增 `ic_launcher_monochrome.xml` 并在 `ic_launcher.xml` / `ic_launcher_round.xml` 注册单色主题图标
-  - 旧版密度图标：重新生成 mdpi / hdpi / xhdpi / xxhdpi / xxxhdpi 的 `ic_launcher.png` 与 `ic_launcher_round.png`
-  - 通知栏：新增单色状态栏图标 `ic_stat_yuune.xml`、通知大图兜底徽章 `ic_brand_badge.xml`，`PlaybackService` 改用 `ic_stat_yuune` 与 `ic_brand_badge`；删除旧 `ic_stat_note.xml`
-  - 更新 `design/app-icon.html` 预览稿为新 Logo；`ic_launcher_colors.xml` 主题色更新为 `#8C4A4A`
+  - 自适应图标：`ic_launcher_background.xml`（夜空渐变 + 径向暖光）、`ic_launcher_foreground.xml`（轨道 / 光球 / 细纹 / 高光 / 卫星 / 星芒）、`ic_launcher_monochrome.xml`（单色主题图标）
+  - 旧版密度图标：用 Edge 渲染 `design/app-icon.html` 1024 透明底稿后重采样生成 mdpi / hdpi / xhdpi / xxhdpi / xxxhdpi 的 `ic_launcher.png` 与 `ic_launcher_round.png`
+  - 通知栏：`ic_stat_yuune.xml` 单色小图标、`ic_brand_badge.xml` 通知大图兜底徽章，`PlaybackService` 使用两者；旧 `ic_stat_note.xml` 已删除
+  - `design/app-icon.html` 更新为 Orbit 徽章预览；`ic_launcher_colors.xml` 主题色更新为 `#1F141C`

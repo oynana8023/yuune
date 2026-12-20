@@ -4,29 +4,21 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- 通知栏状态栏专用：单色予音 Y 标 -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.1"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M12,12.4 C10,11.2 8.4,9.6 7.9,7.2" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.1"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M12,12.4 C14,11.2 15.6,9.6 16.1,7.2" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.1"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M12,12.4 L12,17.4" />
+    <!-- 通知栏状态栏专用：声晕 Orbit 单色标 -->
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:rotation="-26">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M2.8,12a9.2,3.1 0,1 0,18.4,0a9.2,3.1 0,1 0,-18.4,0"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.5" />
+    </group>
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M17,5.3m-1.2,0a1.2,1.2 0,1 1,2.4,0a1.2,1.2 0,1 1,-2.4,0" />
+        android:pathData="M12,12m-5.7,0a5.7,5.7 0,1 1,11.4,0a5.7,5.7 0,1 1,-11.4,0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18,7.7m-1.35,0a1.35,1.35 0,1 1,2.7,0a1.35,1.35 0,1 1,-2.7,0" />
 </vector>

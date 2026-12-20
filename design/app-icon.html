@@ -16,7 +16,6 @@
         display: block;
         width: 100vw;
         height: 100vh;
-        border-radius: 23%;
       }
       body.round svg {
         border-radius: 50%;
@@ -24,25 +23,44 @@
     </style>
   </head>
   <body>
-    <!-- 予音 Yuune 产品标志：暖棕红渐变徽章 + 声波曲线「Y」+ 音符点 -->
+    <!-- 予音 Yuune 产品标志「声晕 · Orbit」：深梅子夜空 + 暖珊瑚光球 + 倾斜轨道 + 小卫星 -->
     <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stop-color="#7A3B43" />
-          <stop offset="0.55" stop-color="#9A4D52" />
-          <stop offset="1" stop-color="#BE6660" />
+          <stop offset="0" stop-color="#1F141C" />
+          <stop offset="0.55" stop-color="#3A1F2A" />
+          <stop offset="1" stop-color="#582C3A" />
         </linearGradient>
+        <radialGradient id="halo" cx="54" cy="54" r="38" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#F6A27E" stop-opacity="0.42" />
+          <stop offset="0.65" stop-color="#F6A27E" stop-opacity="0.12" />
+          <stop offset="1" stop-color="#F6A27E" stop-opacity="0" />
+        </radialGradient>
+        <radialGradient id="orb" cx="45" cy="42" r="31" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#FFF4E4" />
+          <stop offset="0.32" stop-color="#FBC29B" />
+          <stop offset="0.62" stop-color="#EE8D78" />
+          <stop offset="0.84" stop-color="#C46068" />
+          <stop offset="1" stop-color="#8E3E52" />
+        </radialGradient>
       </defs>
-      <rect x="0" y="0" width="108" height="108" fill="url(#bg)" />
-      <circle cx="80" cy="20" r="34" fill="#FFFFFF" opacity="0.07" />
-      <circle cx="54" cy="54" r="38" fill="none" stroke="#FFF7F1" stroke-opacity="0.10" stroke-width="1.2" />
-      <circle cx="54" cy="54" r="27" fill="none" stroke="#FFF7F1" stroke-opacity="0.15" stroke-width="1.2" />
-      <g fill="none" stroke="#FFF7F1" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M54 57 C46 53 40 47 38.5 36" />
-        <path d="M54 57 C62 53 68 47 69.5 36" />
-        <path d="M54 57 L54 75" />
+      <rect x="0" y="0" width="108" height="108" rx="27" fill="url(#bg)" />
+      <circle cx="54" cy="54" r="38" fill="url(#halo)" />
+      <g transform="rotate(-26 54 54)">
+        <ellipse cx="54" cy="54" rx="32" ry="10.5" fill="none" stroke="#FFD9B8" stroke-width="1.5" opacity="0.45" />
       </g>
-      <circle cx="71.5" cy="31" r="3.4" fill="#FFD9CF" />
+      <circle cx="54" cy="54" r="23.5" fill="url(#orb)" />
+      <g fill="none" stroke="#6B2A3A">
+        <circle cx="54" cy="54" r="19" stroke-width="1" opacity="0.16" />
+        <circle cx="54" cy="54" r="14.5" stroke-width="1" opacity="0.12" />
+      </g>
+      <path d="M36 49 A20 20 0 0 1 49 31" fill="none" stroke="#FFF4E4" stroke-width="2" stroke-linecap="round" opacity="0.4" />
+      <g transform="rotate(-26 54 54)">
+        <ellipse cx="54" cy="54" rx="32" ry="10.5" fill="none" stroke="#FFE7D0" stroke-width="1.6" opacity="0.82" />
+      </g>
+      <circle cx="73.1" cy="37.2" r="4.8" fill="#FFD9B8" opacity="0.22" />
+      <circle cx="73.1" cy="37.2" r="2.4" fill="#FFE7CD" />
+      <path d="M29 33 L30.2 36.2 L33.4 37.4 L30.2 38.6 L29 41.8 L27.8 38.6 L24.6 37.4 L27.8 36.2 Z" fill="#FFE7CD" opacity="0.55" />
     </svg>
     <script>
       if (location.search.indexOf('round=1') >= 0) {

@@ -1,32 +1,72 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 予音品牌标志：声波曲线构成的 Y + 音符点 -->
+    <!-- 后侧轨道 -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-26">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M22,54a32,10.5 0,1 0,64,0a32,10.5 0,1 0,-64,0"
+            android:strokeColor="#73FFD9B8"
+            android:strokeWidth="1.5" />
+    </group>
+    <!-- 暖珊瑚光球 -->
+    <path android:pathData="M54,54m-23.5,0a23.5,23.5 0,1 1,47,0a23.5,23.5 0,1 1,-47,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="45"
+                android:centerY="42"
+                android:gradientRadius="31"
+                android:type="radial">
+                <item android:offset="0" android:color="#FFFFF4E4" />
+                <item android:offset="0.32" android:color="#FFFBC29B" />
+                <item android:offset="0.62" android:color="#FFEE8D78" />
+                <item android:offset="0.84" android:color="#FFC46068" />
+                <item android:offset="1" android:color="#FF8E3E52" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFFFF7F1"
-        android:strokeWidth="6.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M54,57 C46,53 40,47 38.5,36" />
+        android:pathData="M54,54m-19,0a19,19 0,1 1,38,0a19,19 0,1 1,-38,0"
+        android:strokeColor="#296B2A3A"
+        android:strokeWidth="1" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFFFF7F1"
-        android:strokeWidth="6.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M54,57 C62,53 68,47 69.5,36" />
+        android:pathData="M54,54m-14.5,0a14.5,14.5 0,1 1,29,0a14.5,14.5 0,1 1,-29,0"
+        android:strokeColor="#1F6B2A3A"
+        android:strokeWidth="1" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFFFF7F1"
-        android:strokeWidth="6.4"
+        android:pathData="M36,49A20,20 0,0 1,49,31"
+        android:strokeColor="#66FFF4E4"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M54,57 L54,75" />
+        android:strokeWidth="2" />
+    <!-- 前侧轨道 -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-26">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M22,54a32,10.5 0,1 0,64,0a32,10.5 0,1 0,-64,0"
+            android:strokeColor="#D1FFE7D0"
+            android:strokeWidth="1.6" />
+    </group>
+    <!-- 小卫星与星芒 -->
     <path
-        android:fillColor="#FFFFD9CF"
-        android:pathData="M71.5,31m-3.4,0a3.4,3.4 0,1 1,6.8,0a3.4,3.4 0,1 1,-6.8,0" />
+        android:fillColor="#38FFD9B8"
+        android:pathData="M73.1,37.2m-4.8,0a4.8,4.8 0,1 1,9.6,0a4.8,4.8 0,1 1,-9.6,0" />
+    <path
+        android:fillColor="#FFFFE7CD"
+        android:pathData="M73.1,37.2m-2.4,0a2.4,2.4 0,1 1,4.8,0a2.4,2.4 0,1 1,-4.8,0" />
+    <path
+        android:fillColor="#8CFFE7CD"
+        android:pathData="M29,33L30.2,36.2L33.4,37.4L30.2,38.6L29,41.8L27.8,38.6L24.6,37.4L27.8,36.2Z" />
 </vector>
