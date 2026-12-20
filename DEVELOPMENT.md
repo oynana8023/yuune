@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 版本：v0.28（2026-12-20）
+> 版本：v0.29（2026-12-20）
 > 项目版本：0.0.1（全新起点）
 > 仓库：https://github.com/oynana8023/yuune （Public）
 
@@ -637,3 +637,18 @@ JS 侧未新增任何第三方依赖：导航、底部弹层、进度条、手�
 - **刷新系统图标缓存**：`android/app/build.gradle` 的 `versionCode` 由 `1` 提升为 `2`、`versionName` 为 `0.28.0`。此前所有版本 `versionCode` 恒为 1，部分系统（MIUI / HyperOS 等）会沿用首次安装时的默认占位图标，导致桌面与通知栏仍显示旧机器人图标；提升版本号后安装更新会触发系统重新加载 Orbit 图标。
 - **通知栏兜底统一**：`notification_player.xml` 占位封面由 `@mipmap/ic_launcher` 改为 `@drawable/ic_brand_badge`；`PlaybackService` 在无封面时同时把 `largeIcon` 设为品牌徽章，避免系统媒体样式回退到应用旧图标或默认占位图。
 - **排查结论**：已确认 `android/app/src/main` 下无其他旧图标或默认占位图资源；应用内仅剩空状态装饰性音符图标（非品牌 Logo）。
+
+### 12.29 插件引擎兼容性优化（v0.29）
+
+按《引擎兼容性优化方案》完成 P0 / P1 / P2 主要项：
+
+- **P0 播放请求头全链路**：`Track.headers` → `musicFreeRuntime.resolveMusicFreeTrack` 提取 `url/headers`（兼容字符串、`{url,cover,headers}`、`{data:{url,headers}}`、键值对数组头）→ `toNativeQueueItem` → `YuuneNativeModule.playQueue/insertNext` → `PlaybackService` 为每首歌创建独立 `DefaultHttpDataSource.Factory` + `DefaultMediaSourceFactory`，把 `Referer` / `User-Agent` 等逐曲注入 ExoPlayer，解决 B 站 / 抖音等 CDN 返回 403 无声音；`RequestMetadata.extras` 同步保留 `httpHeaders`。
+- **P0 沙箱不再串行卡死**：`MusicFreeSandbox` 新增 `@JavascriptInterface requestAsync`，4 线程池并发执行 HTTP，完成后主线程回调 `window.__mfHttpResponse(id, raw)`；JS 端 `nativeRequestAsync` 优先走异步桥，保留同步 `request` 兜底。整体超时提升到 load 45s / invoke 60s，单请求超时上限 60s。
+- **P1 axios / fetch 兼容**：
+  - `normalizeHeaders` 支持原生 `Headers` / `Map` / `AxiosHeaders` / 键值对数组，并自动展开 `common/get/post` 等嵌套 headers
+  - 支持 `validateStatus`、`CancelToken` / `isCancel`、`paramsSerializer`、`responseType: arraybuffer / blob`（原生返回 Base64，JS 解码）
+  - `fetch` 返回带 `headers.forEach/get/has/entries`、`text/json/arrayBuffer/blob/clone/bodyUsed/url` 的完整 Response
+- **P1 沙箱网络与编码**：自动 `Accept-Encoding: gzip, deflate` 并解压 gzip/deflate，剔除不支持的 `br`；响应上限 4MB → 12MB；`Content-Type` 缺省时嗅探 HTML/XML `meta charset`，兼容 GBK / GB2312 / GB18030。
+- **P1 运行环境与模块**：`env` 增加 `language/get/set/delete/setUserVariables` 并经 `localStorage` 持久化；`process` 增加 `argv/versions/cwd/nextTick/browser`；`require` 新增 `crypto`（CryptoJS 实现的 createHash/createHmac/randomBytes）、`lodash` 常用函数、`url`、`fs` / AsyncStorage 软桩、`moment → dayjs`，未知模块返回空对象避免插件加载崩溃；`console` 转发到 WebView 控制台；`window.global` 兜底。
+- **P1 插件识别**：方法列表改为动态收集对象与原型上的全部函数（不再依赖固定名单），`platform` 兼容 `name/title` 回退；搜索列表递归兼容 `results/tracks/items/records/rows/playlist/audios` 等嵌套；时长解析支持 `HH:MM:SS`、`duration/interval`。
+- **测试与文档**：补请求头提取（嵌套 / 数组）、深层搜索结果、时长解析用例；版本升至 `0.29.0`（versionCode 3）。

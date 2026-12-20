@@ -10,6 +10,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.util.Base64
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import com.facebook.react.bridge.Promise
@@ -20,7 +21,9 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.Charset
+import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
+import java.util.zip.InflaterInputStream
 
 /**
  * MusicFree 兼容插件沙箱：在不可见的隔离 WebView 中执行第三方 JS 插件，
@@ -29,10 +32,11 @@ import java.util.zip.GZIPInputStream
 class MusicFreeSandbox(private val context: ReactApplicationContext) {
 
     companion object {
-        private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+        private const val MAX_RESPONSE_BYTES = 12 * 1024 * 1024
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val httpExecutor = Executors.newFixedThreadPool(4)
     private var webView: WebView? = null
     private var runtimeReady = false
     private var callCounter = 0L
@@ -51,6 +55,32 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
         fun request(payload: String): String = handleHttpRequest(payload)
 
         @JavascriptInterface
+        fun requestAsync(payload: String) {
+            try {
+                val outer = JSONObject(payload)
+                val id = outer.optString("id", "")
+                if (id.isEmpty()) {
+                    return
+                }
+                val inner = outer.optString("payload", "{}")
+                httpExecutor.execute {
+                    val result = handleHttpRequest(inner)
+                    mainHandler.post {
+                        val view = webView
+                        if (view != null) {
+                            val script = "window.__mfHttpResponse(" +
+                                JSONObject.quote(id) + "," +
+                                JSONObject.quote(result) + ")"
+                            evaluate(view, script)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // 沙箱销毁或并发关闭时忽略
+            }
+        }
+
+        @JavascriptInterface
         fun onResult(id: String, ok: Boolean, payload: String) {
             mainHandler.post {
                 finishCall(id, ok, payload)
@@ -64,7 +94,7 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
             put("source", source)
             put("env", envJson)
         }
-        dispatch("load", payload, 30000L, promise)
+        dispatch("load", payload, 45000L, promise)
     }
 
     fun invoke(pluginId: String, method: String, argsJson: String, promise: Promise) {
@@ -73,7 +103,7 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
             put("method", method)
             put("args", argsJson)
         }
-        dispatch("invoke", payload, 45000L, promise)
+        dispatch("invoke", payload, 60000L, promise)
     }
 
     fun destroy() {
@@ -82,6 +112,10 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
             val calls = pending.values.toList()
             pending.clear()
             queue.clear()
+            try {
+                httpExecutor.shutdownNow()
+            } catch (_: Exception) {
+            }
             for (call in calls) {
                 try {
                     call.promise.reject("E_MF_DESTROYED", "插件运行时已关闭")
@@ -260,7 +294,8 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
             return httpError("仅支持 http(s) 网络请求")
         }
         var currentMethod = req.optString("method", "GET").uppercase().ifBlank { "GET" }
-        val timeout = req.optInt("timeout", 15000).coerceIn(1000, 30000)
+        val timeout = req.optInt("timeout", 15000).coerceIn(1000, 60000)
+        val binary = req.optBoolean("binary", false)
         val headers = req.optJSONObject("headers")
         var currentBody = if (req.has("body") && !req.isNull("body")) {
             req.optString("body", "")
@@ -294,6 +329,19 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                         }
                         if (key.equals("accept-encoding", true)) {
                             hasAcceptEncoding = true
+                            // 原生只解 gzip / deflate，去掉不支持的 br
+                            val cleaned = value
+                                .split(",")
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() && !it.equals("br", true) }
+                                .joinToString(", ")
+                            if (cleaned.isNotEmpty()) {
+                                try {
+                                    conn.setRequestProperty(key, cleaned)
+                                } catch (_: Exception) {
+                                }
+                            }
+                            continue
                         }
                         try {
                             conn.setRequestProperty(key, value)
@@ -302,7 +350,7 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                     }
                 }
                 if (!hasAcceptEncoding) {
-                    conn.setRequestProperty("Accept-Encoding", "identity")
+                    conn.setRequestProperty("Accept-Encoding", "gzip, deflate")
                 }
                 if (currentBody != null && currentMethod != "GET" && currentMethod != "HEAD") {
                     conn.doOutput = true
@@ -326,19 +374,17 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                         continue
                     }
                 }
-                val encoding = conn.contentEncoding
+                val encoding = conn.contentEncoding?.lowercase() ?: ""
                 val stream: InputStream? = if (code >= 400) conn.errorStream else conn.inputStream
                 val bytes = stream?.let { raw ->
-                    val source = if (encoding?.contains("gzip", true) == true) {
-                        GZIPInputStream(raw)
-                    } else {
-                        raw
+                    val source: InputStream = when {
+                        encoding.contains("gzip") -> GZIPInputStream(raw)
+                        encoding.contains("deflate") -> InflaterInputStream(raw)
+                        else -> raw
                     }
                     source.use { readLimited(it, MAX_RESPONSE_BYTES) }
                 } ?: ByteArray(0)
                 val contentType = conn.contentType ?: ""
-                val charset = parseCharset(contentType)
-                val text = String(bytes, charset)
                 val headersObj = JSONObject()
                 val headerFields = conn.headerFields
                 if (headerFields != null) {
@@ -349,11 +395,22 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
                         headersObj.put(key, values.joinToString(", "))
                     }
                 }
-                finalResult = JSONObject().apply {
-                    put("status", code)
-                    put("headers", headersObj)
-                    put("body", text)
-                }.toString()
+                finalResult = if (binary) {
+                    JSONObject().apply {
+                        put("status", code)
+                        put("headers", headersObj)
+                        put("body", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                        put("binary", true)
+                    }.toString()
+                } else {
+                    val charset = detectCharset(contentType, bytes)
+                    val text = String(bytes, charset)
+                    JSONObject().apply {
+                        put("status", code)
+                        put("headers", headersObj)
+                        put("body", text)
+                    }.toString()
+                }
             } finally {
                 conn.disconnect()
             }
@@ -379,17 +436,49 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
         return output.toByteArray()
     }
 
-    private fun parseCharset(contentType: String): Charset {
-        val match = Regex("charset=([\\w.-]+)", RegexOption.IGNORE_CASE)
-            .find(contentType)
-        val name = match?.groupValues?.getOrNull(1)
-        if (!name.isNullOrBlank()) {
-            try {
-                return Charset.forName(name.trim('"', '\''))
-            } catch (_: Exception) {
+    private fun detectCharset(contentType: String, bytes: ByteArray): Charset {
+        val declared = parseCharsetName(contentType)
+        if (!declared.isNullOrBlank()) {
+            val charset = resolveCharset(declared)
+            if (charset != null) {
+                return charset
+            }
+        }
+        // Content-Type 未声明时嗅探 HTML / XML 里的 meta charset（兼容 GBK 源）
+        val headLength = minOf(bytes.size, 4096)
+        val head = String(bytes, 0, headLength, Charsets.ISO_8859_1)
+        val metaMatch = Regex(
+            "charset\\s*=\\s*[\"']?([\\w.-]+)",
+            RegexOption.IGNORE_CASE,
+        ).find(head)
+        val sniffed = metaMatch?.groupValues?.getOrNull(1)
+        if (!sniffed.isNullOrBlank()) {
+            val charset = resolveCharset(sniffed)
+            if (charset != null) {
+                return charset
             }
         }
         return Charsets.UTF_8
+    }
+
+    private fun parseCharsetName(contentType: String): String? {
+        val match = Regex("charset\\s*=\\s*[\"']?([\\w.-]+)", RegexOption.IGNORE_CASE)
+            .find(contentType)
+        return match?.groupValues?.getOrNull(1)?.trim('"', '\'')
+    }
+
+    private fun resolveCharset(name: String): Charset? {
+        val normalized = name.trim().lowercase()
+        val mapped = when (normalized) {
+            "gb2312", "gbk", "x-gbk" -> "GB18030"
+            "gb18030" -> "GB18030"
+            else -> name.trim()
+        }
+        return try {
+            Charset.forName(mapped)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun httpError(message: String): String {

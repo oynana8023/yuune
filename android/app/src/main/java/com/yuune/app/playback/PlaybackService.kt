@@ -28,7 +28,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.yuune.app.MainActivity
@@ -58,6 +62,7 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_ARTISTS = "artists"
         const val EXTRA_ALBUMS = "albums"
         const val EXTRA_ARTWORKS = "artworks"
+        const val EXTRA_HEADERS = "headers"
         const val EXTRA_INDEX = "index"
         const val EXTRA_PLAY_WHEN_READY = "playWhenReady"
         const val EXTRA_START_POSITION = "startPosition"
@@ -93,6 +98,7 @@ class PlaybackService : MediaSessionService() {
             artist: String,
             album: String,
             artwork: String?,
+            headers: Bundle? = null,
         ): MediaItem {
             val metadataBuilder = MediaMetadata.Builder()
                 .setTitle(title)
@@ -106,10 +112,23 @@ class PlaybackService : MediaSessionService() {
             if (!artwork.isNullOrBlank()) {
                 metadataBuilder.setArtworkUri(Uri.parse(artwork))
             }
+            val requestMetadata = MediaItem.RequestMetadata.Builder()
+                .setMediaUri(Uri.parse(url))
+                .apply {
+                    if (headers != null && !headers.isEmpty) {
+                        setExtras(
+                            Bundle().apply {
+                                putBundle("httpHeaders", Bundle(headers))
+                            },
+                        )
+                    }
+                }
+                .build()
             return MediaItem.Builder()
                 .setUri(Uri.parse(url))
                 .setMediaId(id)
                 .setMediaMetadata(metadataBuilder.build())
+                .setRequestMetadata(requestMetadata)
                 .build()
         }
     }
@@ -310,35 +329,76 @@ class PlaybackService : MediaSessionService() {
         val artists = intent.getStringArrayListExtra(EXTRA_ARTISTS) ?: arrayListOf()
         val albums = intent.getStringArrayListExtra(EXTRA_ALBUMS) ?: arrayListOf()
         val artworks = intent.getStringArrayListExtra(EXTRA_ARTWORKS) ?: arrayListOf()
+        val headerBundles = intent.getParcelableArrayListExtra<Bundle>(EXTRA_HEADERS)
+            ?: arrayListOf()
 
-        val items = ArrayList<MediaItem>(urls.size)
+        val sources = ArrayList<MediaSource>(urls.size)
+        val requestedStart = intent.getIntExtra(EXTRA_INDEX, 0).coerceAtLeast(0)
+        var mappedStart = -1
         for (index in urls.indices) {
             val url = urls[index]
             if (url.isBlank()) {
                 continue
             }
-            items.add(
-                buildMediaItem(
-                    id = ids.getOrNull(index) ?: index.toString(),
-                    url = url,
-                    title = titles.getOrNull(index) ?: "",
-                    artist = artists.getOrNull(index) ?: "",
-                    album = albums.getOrNull(index) ?: "",
-                    artwork = artworks.getOrNull(index),
-                ),
+            val headers = headerBundles.getOrNull(index)
+            val item = buildMediaItem(
+                id = ids.getOrNull(index) ?: index.toString(),
+                url = url,
+                title = titles.getOrNull(index) ?: "",
+                artist = artists.getOrNull(index) ?: "",
+                album = albums.getOrNull(index) ?: "",
+                artwork = artworks.getOrNull(index),
+                headers = headers,
             )
+            if (index <= requestedStart) {
+                mappedStart = sources.size
+            }
+            sources.add(buildMediaSource(item, headers))
         }
-        if (items.isEmpty()) {
+        if (sources.isEmpty()) {
             return
         }
-        val startIndex = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, items.size - 1)
+        val startIndex = if (mappedStart in sources.indices) {
+            mappedStart
+        } else {
+            requestedStart.coerceIn(0, sources.size - 1)
+        }
         val playWhenReady = intent.getBooleanExtra(EXTRA_PLAY_WHEN_READY, true)
         val startPosition = intent.getLongExtra(EXTRA_START_POSITION, 0L).coerceAtLeast(0L)
-        exo.setMediaItems(items, startIndex, startPosition)
+        exo.setMediaSources(sources, startIndex, startPosition)
         exo.prepare()
         exo.playWhenReady = playWhenReady
         publishState()
         updateNotification(playWhenReady)
+    }
+
+    /**
+     * 为单首曲目创建带专属请求头的 MediaSource：
+     * B 站 / 抖音等 CDN 会校验 Referer / User-Agent，必须逐条注入到 ExoPlayer 的 HTTP 数据源。
+     */
+    private fun buildMediaSource(item: MediaItem, headers: Bundle?): MediaSource {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(20000)
+            .setUserAgent(
+                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
+                    "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Yuune/0.29",
+            )
+        if (headers != null && !headers.isEmpty) {
+            val requestHeaders = HashMap<String, String>()
+            for (key in headers.keySet()) {
+                val value = headers.getString(key)
+                if (!value.isNullOrEmpty()) {
+                    requestHeaders[key] = value
+                }
+            }
+            if (requestHeaders.isNotEmpty()) {
+                httpFactory.setDefaultRequestProperties(requestHeaders)
+            }
+        }
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        return DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(item)
     }
 
     /** 清空队列并停止播放（清空本地数据时调用，避免通知栏残留旧队列）。 */
@@ -422,13 +482,12 @@ class PlaybackService : MediaSessionService() {
         artist: String,
         album: String,
         artwork: String?,
+        headers: Bundle? = null,
     ) {
         val exo = player ?: return
         val insertIndex = (exo.currentMediaItemIndex + 1).coerceIn(0, exo.mediaItemCount)
-        exo.addMediaItem(
-            insertIndex,
-            buildMediaItem(id, url, title, artist, album, artwork),
-        )
+        val item = buildMediaItem(id, url, title, artist, album, artwork, headers)
+        exo.addMediaSource(insertIndex, buildMediaSource(item, headers))
     }
 
     fun removeAt(index: Int) {

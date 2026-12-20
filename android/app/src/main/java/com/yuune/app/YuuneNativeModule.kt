@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -541,6 +542,7 @@ class YuuneNativeModule(
             val artists = ArrayList<String>()
             val albums = ArrayList<String>()
             val artworks = ArrayList<String>()
+            val headerBundles = ArrayList<Bundle>()
             for (index in 0 until items.size()) {
                 val map = items.getMap(index) ?: continue
                 urls.add(stringOf(map, "url"))
@@ -549,6 +551,7 @@ class YuuneNativeModule(
                 artists.add(stringOf(map, "artist"))
                 albums.add(stringOf(map, "album"))
                 artworks.add(optionalStringOf(map, "artwork") ?: "")
+                headerBundles.add(headersBundleOf(map))
             }
             val intent = Intent(reactContext, PlaybackService::class.java).apply {
                 action = PlaybackService.ACTION_PLAY_QUEUE
@@ -558,6 +561,7 @@ class YuuneNativeModule(
                 putStringArrayListExtra(PlaybackService.EXTRA_ARTISTS, artists)
                 putStringArrayListExtra(PlaybackService.EXTRA_ALBUMS, albums)
                 putStringArrayListExtra(PlaybackService.EXTRA_ARTWORKS, artworks)
+                putParcelableArrayListExtra(PlaybackService.EXTRA_HEADERS, headerBundles)
                 putExtra(PlaybackService.EXTRA_INDEX, startIndex)
                 putExtra(PlaybackService.EXTRA_PLAY_WHEN_READY, playWhenReady)
                 putExtra(
@@ -663,10 +667,29 @@ class YuuneNativeModule(
         val artist = stringOf(item, "artist")
         val album = stringOf(item, "album")
         val artwork = optionalStringOf(item, "artwork")
+        val headers = headersBundleOf(item)
         if (url.isNotBlank()) {
-            withService { it.insertNext(id, url, title, artist, album, artwork) }
+            withService { it.insertNext(id, url, title, artist, album, artwork, headers) }
         }
         promise.resolve(true)
+    }
+
+    private fun headersBundleOf(map: ReadableMap): Bundle {
+        val bundle = Bundle()
+        if (!map.hasKey("headers") || map.isNull("headers")) {
+            return bundle
+        }
+        val headers = map.getMap("headers") ?: return bundle
+        val keys = headers.keySet()
+        for (key in keys) {
+            if (headers.getType(key) == com.facebook.react.bridge.ReadableType.STRING) {
+                val value = headers.getString(key)
+                if (!value.isNullOrEmpty()) {
+                    bundle.putString(key, value)
+                }
+            }
+        }
+        return bundle
     }
 
     @ReactMethod

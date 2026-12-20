@@ -32,12 +32,54 @@
     return window.YuuneHost.request(payload);
   }
 
+  var httpCallbackCounter = 0;
+  var httpCallbacks = {};
+
+  function nativeRequestAsync(payload) {
+    return new Promise(function (resolve) {
+      var host = window.YuuneHost;
+      if (!host || typeof host.requestAsync !== 'function') {
+        try {
+          resolve(nativeRequest(payload));
+        } catch (e) {
+          resolve(JSON.stringify({ status: 0, error: errorMessage(e) }));
+        }
+        return;
+      }
+      var id = 'h' + (++httpCallbackCounter);
+      httpCallbacks[id] = resolve;
+      try {
+        host.requestAsync(JSON.stringify({ id: id, payload: payload }));
+      } catch (e) {
+        delete httpCallbacks[id];
+        resolve(JSON.stringify({ status: 0, error: errorMessage(e) }));
+      }
+    });
+  }
+
+  window.__mfHttpResponse = function (id, raw) {
+    var callback = httpCallbacks[id];
+    if (!callback) {
+      return;
+    }
+    delete httpCallbacks[id];
+    callback(raw);
+  };
+
   function isExtensibleObject(value) {
     return (
       value !== null &&
       (typeof value === 'object' || typeof value === 'function') &&
       Object.isExtensible(value)
     );
+  }
+
+  try {
+    if (typeof window !== 'undefined' && !window.global) {
+      window.global = window;
+    }
+  } catch (e) {
+    // 忽略只读全局对象
   }
 
   function withDefault(value) {
@@ -89,23 +131,130 @@
 
   function normalizeHeaders(...sources) {
     var result = {};
-    sources.forEach(function (source) {
+    function addHeader(key, value) {
+      if (key === undefined || key === null || value === undefined || value === null) {
+        return;
+      }
+      var name = String(key).trim();
+      if (!name) {
+        return;
+      }
+      if (Array.isArray(value)) {
+        result[name] = value
+          .map(function (item) {
+            return String(item);
+          })
+          .join(', ');
+      } else if (typeof value === 'object') {
+        try {
+          result[name] = JSON.stringify(value);
+        } catch (e) {
+          result[name] = String(value);
+        }
+      } else {
+        result[name] = String(value);
+      }
+    }
+    function mergeSource(source) {
       if (!source || typeof source !== 'object') {
         return;
       }
+      if (typeof Headers !== 'undefined' && source instanceof Headers) {
+        try {
+          source.forEach(function (value, key) {
+            addHeader(key, value);
+          });
+          return;
+        } catch (e) {
+          // 回退到通用遍历
+        }
+      }
+      if (Array.isArray(source)) {
+        source.forEach(function (pair) {
+          if (Array.isArray(pair) && pair.length >= 2) {
+            addHeader(pair[0], pair[1]);
+          }
+        });
+        return;
+      }
+      if (
+        (typeof Map !== 'undefined' && source instanceof Map) ||
+        (typeof source.forEach === 'function' &&
+          typeof source.keys === 'function' &&
+          typeof source.get === 'function' &&
+          source.__isAxiosHeaders !== true)
+      ) {
+        try {
+          source.forEach(function (value, key) {
+            addHeader(key, value);
+          });
+          return;
+        } catch (e) {
+          // 回退到 Object.keys
+        }
+      }
       Object.keys(source).forEach(function (key) {
         var value = source[key];
-        if (value === undefined || value === null) {
+        var lower = key.toLowerCase();
+        if (
+          (lower === 'common' ||
+            lower === 'get' ||
+            lower === 'post' ||
+            lower === 'put' ||
+            lower === 'patch' ||
+            lower === 'delete' ||
+            lower === 'head' ||
+            lower === 'options') &&
+          value &&
+          typeof value === 'object' &&
+          !Array.isArray(value)
+        ) {
+          mergeSource(value);
           return;
         }
-        if (key.toLowerCase() === 'common' && typeof value === 'object') {
-          result = Object.assign(result, value);
-          return;
-        }
-        result[key] = value;
+        addHeader(key, value);
       });
-    });
+    }
+    sources.forEach(mergeSource);
     return result;
+  }
+
+  function getHeaderValue(headers, target) {
+    if (!headers || typeof headers !== 'object') {
+      return '';
+    }
+    var key = findHeaderKey(headers, target);
+    return key ? String(headers[key]) : '';
+  }
+
+  function base64ToBytes(text) {
+    try {
+      var binary = atob(String(text || ''));
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
+    } catch (e) {
+      return new Uint8Array(0);
+    }
+  }
+
+  function textToBytes(text) {
+    if (typeof TextEncoder !== 'undefined') {
+      try {
+        return new TextEncoder().encode(String(text || ''));
+      } catch (e) {
+        // 回退到手动 UTF-8 编码
+      }
+    }
+    var value = String(text || '');
+    var encoded = unescape(encodeURIComponent(value));
+    var bytes = new Uint8Array(encoded.length);
+    for (var i = 0; i < encoded.length; i += 1) {
+      bytes[i] = encoded.charCodeAt(i);
+    }
+    return bytes;
   }
 
   function findHeaderKey(headers, target) {
@@ -128,6 +277,21 @@
 
   function parseResponseBody(raw, responseType) {
     var body = raw.body;
+    var contentType = getHeaderValue(raw.headers || {}, 'content-type').toLowerCase();
+    if (responseType === 'arraybuffer') {
+      var bytes = raw.binary ? base64ToBytes(body) : textToBytes(body);
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    }
+    if (responseType === 'blob') {
+      var blobBytes = raw.binary ? base64ToBytes(body) : textToBytes(body);
+      if (typeof Blob !== 'undefined') {
+        return new Blob([blobBytes], { type: contentType || 'application/octet-stream' });
+      }
+      return blobBytes.buffer.slice(
+        blobBytes.byteOffset,
+        blobBytes.byteOffset + blobBytes.byteLength
+      );
+    }
     if (responseType === 'text' || responseType === 'stream') {
       return body;
     }
@@ -138,13 +302,6 @@
         return body;
       }
     }
-    var contentType = '';
-    var headers = raw.headers || {};
-    Object.keys(headers).forEach(function (key) {
-      if (key.toLowerCase() === 'content-type') {
-        contentType = String(headers[key]).toLowerCase();
-      }
-    });
     if (
       contentType.indexOf('application/json') >= 0 ||
       contentType.indexOf('+json') >= 0
@@ -165,7 +322,22 @@
       url = base.replace(/\/+$/, '') + '/' + url.replace(/^\/+/, '');
     }
     if (config.params) {
-      url = appendParams(url, config.params);
+      var serializer =
+        typeof config.paramsSerializer === 'function'
+          ? config.paramsSerializer
+          : config.paramsSerializer && config.paramsSerializer.serialize;
+      if (typeof serializer === 'function') {
+        try {
+          var serialized = serializer(config.params);
+          if (serialized) {
+            url += (url.indexOf('?') >= 0 ? '&' : '?') + serialized;
+          }
+        } catch (e) {
+          url = appendParams(url, config.params);
+        }
+      } else {
+        url = appendParams(url, config.params);
+      }
     }
     if (url.indexOf('//') === 0) {
       url = 'https:' + url;
@@ -176,6 +348,10 @@
   function requestNative(config) {
     config = config || {};
     return new Promise(function (resolve, reject) {
+      if (config.cancelToken && config.cancelToken.reason) {
+        reject(config.cancelToken.reason);
+        return;
+      }
       var url = resolveRequestUrl(config);
       if (!url) {
         reject(makeError('请求地址为空', config));
@@ -220,50 +396,74 @@
           // 忽略非 ASCII 凭据
         }
       }
+      var responseType = config.responseType;
+      var binary = responseType === 'arraybuffer' || responseType === 'blob';
       var payload = JSON.stringify({
         url: url,
         method: method,
         headers: headers,
         body: body,
         timeout: config.timeout || 15000,
+        binary: binary,
       });
-      var rawText;
-      try {
-        rawText = nativeRequest(payload);
-      } catch (e) {
-        reject(makeError(errorMessage(e), config));
-        return;
+      var requestPromise = nativeRequestAsync(payload);
+      if (config.cancelToken && config.cancelToken.promise) {
+        requestPromise = Promise.race([
+          requestPromise,
+          config.cancelToken.promise.then(function (reason) {
+            throw reason;
+          }),
+        ]);
       }
-      var raw;
-      try {
-        raw = JSON.parse(rawText);
-      } catch (e) {
-        reject(makeError('网络响应格式错误', config));
-        return;
-      }
-      if (!raw || raw.status === 0 || raw.error) {
-        reject(makeError((raw && raw.error) || '网络请求失败', config));
-        return;
-      }
-      var response = {
-        data: parseResponseBody(raw, config.responseType),
-        status: raw.status,
-        statusText: String(raw.status),
-        headers: raw.headers || {},
-        config: config,
-        request: {},
-      };
-      if (raw.status >= 200 && raw.status < 300) {
-        resolve(response);
-      } else {
-        reject(
-          makeError(
-            'Request failed with status code ' + raw.status,
-            config,
-            response
-          )
-        );
-      }
+      requestPromise.then(
+        function (rawText) {
+          var raw;
+          try {
+            raw = JSON.parse(rawText);
+          } catch (e) {
+            reject(makeError('网络响应格式错误', config));
+            return;
+          }
+          if (!raw || raw.status === 0 || raw.error) {
+            reject(makeError((raw && raw.error) || '网络请求失败', config));
+            return;
+          }
+          var response = {
+            data: parseResponseBody(raw, responseType),
+            status: raw.status,
+            statusText: String(raw.status),
+            headers: raw.headers || {},
+            config: config,
+            request: {},
+          };
+          var validate =
+            typeof config.validateStatus === 'function'
+              ? config.validateStatus
+              : function (status) {
+                  return status >= 200 && status < 300;
+                };
+          var valid = false;
+          try {
+            valid = !!validate(raw.status);
+          } catch (e) {
+            valid = raw.status >= 200 && raw.status < 300;
+          }
+          if (valid) {
+            resolve(response);
+          } else {
+            reject(
+              makeError(
+                'Request failed with status code ' + raw.status,
+                config,
+                response
+              )
+            );
+          }
+        },
+        function (error) {
+          reject(error && error.isAxiosError ? error : makeError(errorMessage(error), config));
+        }
+      );
     });
   }
 
@@ -390,14 +590,50 @@
     return instance;
   }
 
+  function CancelToken(executor) {
+    var resolvePromise;
+    this.promise = new Promise(function (resolve) {
+      resolvePromise = resolve;
+    });
+    var token = this;
+    if (typeof executor === 'function') {
+      executor(function (message) {
+        if (token.reason) {
+          return;
+        }
+        var error = new Error(message || 'canceled');
+        error.name = 'CanceledError';
+        error.__CANCEL__ = true;
+        token.reason = error;
+        resolvePromise(error);
+      });
+    }
+  }
+  CancelToken.source = function () {
+    var cancel;
+    var token = new CancelToken(function (c) {
+      cancel = c;
+    });
+    return { token: token, cancel: cancel };
+  };
+
+  function isCancel(value) {
+    return !!(value && value.__CANCEL__);
+  }
+
   var axios = createAxios({ headers: {} });
   axios.AxiosError = Error;
+  axios.CancelToken = CancelToken;
+  axios.Cancel = function (message) {
+    var error = new Error(message || 'canceled');
+    error.name = 'CanceledError';
+    error.__CANCEL__ = true;
+    return error;
+  };
   axios.isAxiosError = function (error) {
     return !!(error && error.isAxiosError);
   };
-  axios.isCancel = function () {
-    return false;
-  };
+  axios.isCancel = isCancel;
   axios.all = function (promises) {
     return Promise.all(promises);
   };
@@ -1293,32 +1529,672 @@
   };
   withDefault(cookieShim);
 
+  function forwardConsole(level) {
+    return function () {
+      try {
+        if (
+          typeof window !== 'undefined' &&
+          window.console &&
+          typeof window.console[level] === 'function'
+        ) {
+          window.console[level].apply(window.console, arguments);
+        }
+      } catch (e) {
+        // 忽略日志输出异常
+      }
+    };
+  }
   var consoleShim = {
-    log: function () {},
-    info: function () {},
-    debug: function () {},
-    warn: function () {},
-    error: function () {},
-    trace: function () {},
+    log: forwardConsole('log'),
+    info: forwardConsole('info'),
+    debug: forwardConsole('debug'),
+    warn: forwardConsole('warn'),
+    error: forwardConsole('error'),
+    trace: forwardConsole('trace'),
   };
 
+  var fsShim = {
+    existsSync: function () {
+      return false;
+    },
+    readFileSync: function () {
+      throw new Error('沙箱不支持读取本地文件');
+    },
+    writeFileSync: function () {},
+    promises: {
+      readFile: function () {
+        return Promise.reject(new Error('沙箱不支持读取本地文件'));
+      },
+      writeFile: function () {
+        return Promise.resolve();
+      },
+    },
+  };
+
+  var asyncStorageShim = {
+    getItem: function () {
+      return Promise.resolve(null);
+    },
+    setItem: function () {
+      return Promise.resolve();
+    },
+    removeItem: function () {
+      return Promise.resolve();
+    },
+    multiGet: function (keys) {
+      return Promise.resolve(
+        (keys || []).map(function (key) {
+          return [key, null];
+        })
+      );
+    },
+  };
+
+  var urlShim = {
+    URL: typeof URL !== 'undefined' ? URL : function (value) {
+      return { href: String(value), toString: function () { return String(value); } };
+    },
+    URLSearchParams: typeof URLSearchParams !== 'undefined' ? URLSearchParams : undefined,
+    parse: function (value) {
+      try {
+        var parsed = new URL(String(value));
+        return {
+          protocol: parsed.protocol,
+          host: parsed.host,
+          hostname: parsed.hostname,
+          port: parsed.port,
+          pathname: parsed.pathname,
+          search: parsed.search,
+          query: parsed.search ? parsed.search.replace(/^\?/, '') : '',
+          hash: parsed.hash,
+          href: parsed.href,
+        };
+      } catch (e) {
+        return { href: String(value), pathname: String(value), query: '' };
+      }
+    },
+    format: function (obj) {
+      if (obj && typeof obj === 'object' && obj.protocol && obj.host) {
+        return (
+          obj.protocol +
+          '//' +
+          obj.host +
+          (obj.pathname || '') +
+          (obj.search || (obj.query ? '?' + obj.query : ''))
+        );
+      }
+      return typeof obj === 'string' ? obj : '';
+    },
+    resolve: function () {
+      try {
+        return new URL(
+          Array.prototype.slice.call(arguments).join('/').replace(/\/+/g, '/')
+        ).toString();
+      } catch (e) {
+        return Array.prototype.slice.call(arguments).join('/');
+      }
+    },
+  };
+
+  function getCryptoLib() {
+    return typeof CryptoJS !== 'undefined' ? CryptoJS : {};
+  }
+
+  function encodeDigest(bytes, encoding) {
+    var enc = String(encoding || 'hex').toLowerCase();
+    if (enc === 'base64') {
+      return bytes.toString(CryptoJS.enc.Base64);
+    }
+    return bytes.toString(CryptoJS.enc.Hex);
+  }
+
+  var cryptoShim = {
+    createHash: function (algorithm) {
+      var lib = getCryptoLib();
+      var key = String(algorithm || 'md5').toUpperCase().replace(/-/g, '');
+      var algo =
+        key === 'SHA256'
+          ? lib.SHA256
+          : key === 'SHA1'
+            ? lib.SHA1
+            : key === 'SHA512'
+              ? lib.SHA512
+              : key === 'MD5'
+                ? lib.MD5
+                : lib.SHA256;
+      var input = '';
+      return {
+        update: function (data) {
+          input += typeof data === 'string' ? data : String(data == null ? '' : data);
+          return this;
+        },
+        digest: function (encoding) {
+          if (!algo || !lib.enc) {
+            return '';
+          }
+          return encodeDigest(algo(input), encoding);
+        },
+      };
+    },
+    createHmac: function (algorithm, key) {
+      var lib = getCryptoLib();
+      var name = String(algorithm || 'sha256').toUpperCase().replace(/-/g, '');
+      var algo = name === 'SHA1' ? lib.HmacSHA1 : name === 'MD5' ? lib.HmacMD5 : lib.HmacSHA256;
+      var input = '';
+      return {
+        update: function (data) {
+          input += typeof data === 'string' ? data : String(data == null ? '' : data);
+          return this;
+        },
+        digest: function (encoding) {
+          if (!algo || !lib.enc) {
+            return '';
+          }
+          return encodeDigest(algo(input, String(key == null ? '' : key)), encoding);
+        },
+      };
+    },
+    randomBytes: function (size) {
+      var length = Math.max(0, Number(size) || 0);
+      var bytes;
+      if (typeof Uint8Array !== 'undefined') {
+        bytes = new Uint8Array(length);
+        for (var i = 0; i < length; i += 1) {
+          bytes[i] = Math.floor(Math.random() * 256);
+        }
+        return bytes;
+      }
+      var text = '';
+      for (var j = 0; j < length; j += 1) {
+        text += String.fromCharCode(Math.floor(Math.random() * 256));
+      }
+      return text;
+    },
+  };
+
+  function deepClone(value) {
+    if (value === null || typeof value !== 'object') {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.map(deepClone);
+    }
+    var output = {};
+    Object.keys(value).forEach(function (key) {
+      output[key] = deepClone(value[key]);
+    });
+    return output;
+  }
+
+  function lodashGet(object, path, defaultValue) {
+    if (object === null || object === undefined) {
+      return defaultValue;
+    }
+    var parts = Array.isArray(path)
+      ? path
+      : String(path || '')
+          .replace(/\[(\d+)\]/g, '.$1')
+          .split('.')
+          .filter(Boolean);
+    var current = object;
+    for (var i = 0; i < parts.length; i += 1) {
+      if (current === null || current === undefined) {
+        return defaultValue;
+      }
+      current = current[parts[i]];
+    }
+    return current === undefined ? defaultValue : current;
+  }
+
+  function lodashSet(object, path, value) {
+    if (!object || typeof object !== 'object') {
+      return object;
+    }
+    var parts = Array.isArray(path)
+      ? path
+      : String(path || '')
+          .replace(/\[(\d+)\]/g, '.$1')
+          .split('.')
+          .filter(Boolean);
+    var current = object;
+    for (var i = 0; i < parts.length - 1; i += 1) {
+      var key = parts[i];
+      if (!current[key] || typeof current[key] !== 'object') {
+        current[key] = {};
+      }
+      current = current[key];
+    }
+    if (parts.length > 0) {
+      current[parts[parts.length - 1]] = value;
+    }
+    return object;
+  }
+
+  function lodashMerge(target, source) {
+    if (!source || typeof source !== 'object') {
+      return target;
+    }
+    Object.keys(source).forEach(function (key) {
+      var value = source[key];
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        if (!target[key] || typeof target[key] !== 'object') {
+          target[key] = {};
+        }
+        lodashMerge(target[key], value);
+      } else if (Array.isArray(value)) {
+        target[key] = deepClone(value);
+      } else if (value !== undefined) {
+        target[key] = value;
+      }
+    });
+    return target;
+  }
+
+  var lodash = {
+    get: lodashGet,
+    set: lodashSet,
+    has: function (object, path) {
+      var marker = {};
+      return lodashGet(object, path, marker) !== marker;
+    },
+    merge: lodashMerge,
+    assign: function (target) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      args.forEach(function (source) {
+        if (source && typeof source === 'object') {
+          Object.keys(source).forEach(function (key) {
+            target[key] = source[key];
+          });
+        }
+      });
+      return target;
+    },
+    extend: function (target) {
+      return lodash.assign.apply(null, arguments);
+    },
+    defaults: function (target) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      args.forEach(function (source) {
+        if (source && typeof source === 'object') {
+          Object.keys(source).forEach(function (key) {
+            if (target[key] === undefined) {
+              target[key] = source[key];
+            }
+          });
+        }
+      });
+      return target;
+    },
+    pick: function (object, keys) {
+      var output = {};
+      var list = Array.isArray(keys) ? keys : Array.prototype.slice.call(arguments, 1);
+      list.forEach(function (key) {
+        if (object && object[key] !== undefined) {
+          output[key] = object[key];
+        }
+      });
+      return output;
+    },
+    omit: function (object, keys) {
+      var output = {};
+      var list = Array.isArray(keys) ? keys : Array.prototype.slice.call(arguments, 1);
+      Object.keys(object || {}).forEach(function (key) {
+        if (list.indexOf(key) < 0) {
+          output[key] = object[key];
+        }
+      });
+      return output;
+    },
+    cloneDeep: deepClone,
+    clone: function (value) {
+      if (Array.isArray(value)) {
+        return value.slice();
+      }
+      if (value && typeof value === 'object') {
+        return lodash.assign({}, value);
+      }
+      return value;
+    },
+    isArray: Array.isArray,
+    isObject: function (value) {
+      return value !== null && (typeof value === 'object' || typeof value === 'function');
+    },
+    isPlainObject: function (value) {
+      return !!value && typeof value === 'object' && !Array.isArray(value);
+    },
+    isString: function (value) {
+      return typeof value === 'string';
+    },
+    isNumber: function (value) {
+      return typeof value === 'number' && !isNaN(value);
+    },
+    isFunction: function (value) {
+      return typeof value === 'function';
+    },
+    isUndefined: function (value) {
+      return value === undefined;
+    },
+    isNil: function (value) {
+      return value === null || value === undefined;
+    },
+    isEmpty: function (value) {
+      if (value === null || value === undefined) {
+        return true;
+      }
+      if (typeof value === 'string' || Array.isArray(value)) {
+        return value.length === 0;
+      }
+      if (typeof value === 'object') {
+        return Object.keys(value).length === 0;
+      }
+      return false;
+    },
+    each: function (collection, iteratee) {
+      if (Array.isArray(collection)) {
+        collection.forEach(function (item, index) {
+          iteratee(item, index, collection);
+        });
+      } else if (collection && typeof collection === 'object') {
+        Object.keys(collection).forEach(function (key) {
+          iteratee(collection[key], key, collection);
+        });
+      }
+      return collection;
+    },
+    forEach: function (collection, iteratee) {
+      return lodash.each(collection, iteratee);
+    },
+    map: function (collection, iteratee) {
+      var output = [];
+      lodash.each(collection, function (item, index) {
+        output.push(iteratee ? iteratee(item, index) : item);
+      });
+      return output;
+    },
+    filter: function (collection, predicate) {
+      var output = [];
+      lodash.each(collection, function (item, index) {
+        var keep =
+          typeof predicate === 'function'
+            ? predicate(item, index)
+            : predicate && typeof predicate === 'object'
+              ? Object.keys(predicate).every(function (key) {
+                  return item && item[key] === predicate[key];
+                })
+              : !!item;
+        if (keep) {
+          output.push(item);
+        }
+      });
+      return output;
+    },
+    find: function (collection, predicate) {
+      var found;
+      lodash.each(collection, function (item, index) {
+        if (found !== undefined) {
+          return;
+        }
+        var hit =
+          typeof predicate === 'function'
+            ? predicate(item, index)
+            : predicate && typeof predicate === 'object'
+              ? Object.keys(predicate).every(function (key) {
+                  return item && item[key] === predicate[key];
+                })
+              : item === predicate;
+        if (hit) {
+          found = item;
+        }
+      });
+      return found;
+    },
+    some: function (collection, predicate) {
+      return lodash.filter(collection, predicate).length > 0;
+    },
+    every: function (collection, predicate) {
+      var list = lodash.map(collection, function (item) {
+        return item;
+      });
+      return list.every(function (item, index) {
+        return typeof predicate === 'function' ? predicate(item, index) : !!item;
+      });
+    },
+    includes: function (collection, value) {
+      if (typeof collection === 'string') {
+        return collection.indexOf(String(value)) >= 0;
+      }
+      return lodash.map(collection, function (item) {
+        return item;
+      }).indexOf(value) >= 0;
+    },
+    keys: function (object) {
+      return Object.keys(object || {});
+    },
+    values: function (object) {
+      return Object.keys(object || {}).map(function (key) {
+        return object[key];
+      });
+    },
+    toArray: function (collection) {
+      if (Array.isArray(collection)) {
+        return collection.slice();
+      }
+      if (collection && typeof collection === 'object') {
+        return lodash.values(collection);
+      }
+      return collection === null || collection === undefined ? [] : [collection];
+    },
+    size: function (collection) {
+      return lodash.toArray(collection).length;
+    },
+    uniq: function (array) {
+      var output = [];
+      (array || []).forEach(function (item) {
+        if (output.indexOf(item) < 0) {
+          output.push(item);
+        }
+      });
+      return output;
+    },
+    uniqBy: function (array, iteratee) {
+      var seen = [];
+      var output = [];
+      (array || []).forEach(function (item) {
+        var key = typeof iteratee === 'function' ? iteratee(item) : item[iteratee];
+        if (seen.indexOf(key) < 0) {
+          seen.push(key);
+          output.push(item);
+        }
+      });
+      return output;
+    },
+    compact: function (array) {
+      return (array || []).filter(Boolean);
+    },
+    flatten: function (array) {
+      var output = [];
+      (array || []).forEach(function (item) {
+        if (Array.isArray(item)) {
+          output = output.concat(item);
+        } else {
+          output.push(item);
+        }
+      });
+      return output;
+    },
+    flattenDeep: function (array) {
+      var output = [];
+      (array || []).forEach(function (item) {
+        if (Array.isArray(item)) {
+          output = output.concat(lodash.flattenDeep(item));
+        } else {
+          output.push(item);
+        }
+      });
+      return output;
+    },
+    chunk: function (array, size) {
+      var length = Math.max(1, Number(size) || 1);
+      var output = [];
+      var list = array || [];
+      for (var i = 0; i < list.length; i += length) {
+        output.push(list.slice(i, i + length));
+      }
+      return output;
+    },
+    groupBy: function (array, iteratee) {
+      var output = {};
+      (array || []).forEach(function (item) {
+        var key =
+          typeof iteratee === 'function'
+            ? iteratee(item)
+            : item && item[iteratee];
+        if (!output[key]) {
+          output[key] = [];
+        }
+        output[key].push(item);
+      });
+      return output;
+    },
+    sortBy: function (array, iteratee) {
+      return (array || []).slice().sort(function (a, b) {
+        var av = typeof iteratee === 'function' ? iteratee(a) : a && a[iteratee];
+        var bv = typeof iteratee === 'function' ? iteratee(b) : b && b[iteratee];
+        if (av === bv) {
+          return 0;
+        }
+        return av > bv ? 1 : -1;
+      });
+    },
+    debounce: function (fn, wait) {
+      var timer;
+      return function () {
+        var args = arguments;
+        var context = this;
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          fn.apply(context, args);
+        }, wait || 0);
+      };
+    },
+    throttle: function (fn, wait) {
+      var last = 0;
+      return function () {
+        var now = Date.now();
+        if (now - last >= (wait || 0)) {
+          last = now;
+          return fn.apply(this, arguments);
+        }
+      };
+    },
+    escape: he.encode,
+    trim: function (value) {
+      return String(value == null ? '' : value).trim();
+    },
+    startsWith: function (value, target) {
+      return String(value == null ? '' : value).indexOf(String(target)) === 0;
+    },
+    endsWith: function (value, target) {
+      var text = String(value == null ? '' : value);
+      var suffix = String(target);
+      return text.indexOf(suffix, text.length - suffix.length) !== -1;
+    },
+    slice: function (array, start, end) {
+      return (array || []).slice(start, end);
+    },
+    take: function (array, count) {
+      return (array || []).slice(0, count);
+    },
+    drop: function (array, count) {
+      return (array || []).slice(count);
+    },
+    first: function (array) {
+      return array && array.length ? array[0] : undefined;
+    },
+    last: function (array) {
+      return array && array.length ? array[array.length - 1] : undefined;
+    },
+    identity: function (value) {
+      return value;
+    },
+    noop: function () {},
+    random: function (min, max) {
+      if (max === undefined) {
+        max = min;
+        min = 0;
+      }
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    },
+    times: function (count, iteratee) {
+      var output = [];
+      for (var i = 0; i < count; i += 1) {
+        output.push(typeof iteratee === 'function' ? iteratee(i) : iteratee);
+      }
+      return output;
+    },
+    range: function (start, end, step) {
+      if (end === undefined) {
+        end = start;
+        start = 0;
+      }
+      var stride = step === undefined ? (end >= start ? 1 : -1) : step;
+      var output = [];
+      if (stride > 0) {
+        for (var i = start; i < end; i += stride) {
+          output.push(i);
+        }
+      } else if (stride < 0) {
+        for (var j = start; j > end; j += stride) {
+          output.push(j);
+        }
+      }
+      return output;
+    },
+    memoize: function (fn) {
+      var cache = {};
+      return function (key) {
+        if (cache[key] === undefined) {
+          cache[key] = fn.apply(this, arguments);
+        }
+        return cache[key];
+      };
+    },
+  };
+  withDefault(lodash);
+
   function createRequire() {
+    var cryptoLib = getCryptoLib();
     var modules = {
       cheerio: cheerio,
-      'crypto-js': typeof CryptoJS !== 'undefined' ? CryptoJS : {},
+      'crypto-js': cryptoLib,
+      crypto: cryptoShim,
       dayjs: dayjs,
+      moment: dayjs,
       'big-integer': bigInt,
       qs: qs,
       he: he,
       webdav: webdav,
       '@react-native-cookies/cookies': cookieShim,
+      '@react-native-async-storage/async-storage': asyncStorageShim,
       axios: axios,
+      lodash: lodash,
+      url: urlShim,
+      fs: fsShim,
     };
     return function require(name) {
-      if (Object.prototype.hasOwnProperty.call(modules, name)) {
-        return withDefault(modules[name]);
+      var rawName = String(name || '');
+      var normalized = rawName.indexOf('node:') === 0 ? rawName.slice(5) : rawName;
+      if (Object.prototype.hasOwnProperty.call(modules, normalized)) {
+        return withDefault(modules[normalized]);
       }
-      throw new Error('不支持的模块: ' + name);
+      if (normalized.indexOf('crypto-js/') === 0) {
+        return withDefault(cryptoLib);
+      }
+      if (normalized.indexOf('lodash/') === 0) {
+        return withDefault(lodash);
+      }
+      // 未知模块返回空对象，避免插件因可选依赖直接加载失败
+      return withDefault({});
     };
   }
 
@@ -1360,23 +2236,75 @@
       throw new Error('插件内容为空');
     }
     var envData = parseJsonOr(payload.env, {});
+    var lang = envData.lang || envData.language || 'zh-CN';
     var userVariables =
       envData.userVariables && typeof envData.userVariables === 'object'
         ? envData.userVariables
         : {};
+    var envStorageKey = 'yuune_mf_env_' + pluginId;
+    try {
+      var storedEnv = JSON.parse(localStorage.getItem(envStorageKey) || 'null');
+      if (storedEnv && typeof storedEnv === 'object') {
+        Object.keys(storedEnv).forEach(function (key) {
+          if (userVariables[key] === undefined) {
+            userVariables[key] = storedEnv[key];
+          }
+        });
+      }
+    } catch (e) {
+      // 忽略不可用的本地存储
+    }
+    function persistEnv() {
+      try {
+        localStorage.setItem(envStorageKey, JSON.stringify(env.userVariables));
+      } catch (e) {
+        // 忽略持久化失败
+      }
+    }
     var env = {
       appVersion: envData.appVersion || '0.9.0',
       os: envData.os || 'android',
-      lang: envData.lang || 'zh-CN',
+      lang: lang,
+      language: lang,
       userVariables: userVariables,
       getUserVariables: function () {
         return env.userVariables;
+      },
+      setUserVariables: function (next) {
+        if (next && typeof next === 'object') {
+          env.userVariables = next;
+          persistEnv();
+        }
+        return env.userVariables;
+      },
+      get: function (key) {
+        return env.userVariables[key];
+      },
+      set: function (key, value) {
+        env.userVariables[String(key)] = value;
+        persistEnv();
+        return value;
+      },
+      delete: function (key) {
+        delete env.userVariables[String(key)];
+        persistEnv();
       },
     };
     var processObj = {
       platform: env.os,
       version: env.appVersion,
       env: env,
+      argv: ['node', 'musicfree-plugin.js'],
+      versions: { node: '18.0.0', v8: '10.0.0' },
+      browser: false,
+      cwd: function () {
+        return '/';
+      },
+      nextTick: function (callback) {
+        Promise.resolve().then(function () {
+          callback();
+        });
+      },
     };
     var moduleObj = { exports: {} };
     var pluginRequire = createRequire();
@@ -1410,14 +2338,57 @@
     ) {
       throw new Error('插件没有导出有效内容');
     }
-    if (
-      typeof definition.platform !== 'string' ||
-      !definition.platform.trim()
-    ) {
+    var platformValue =
+      typeof definition.platform === 'string'
+        ? definition.platform
+        : typeof definition.name === 'string'
+          ? definition.name
+          : typeof definition.title === 'string'
+            ? definition.title
+            : '';
+    if (!platformValue.trim()) {
       throw new Error('不是有效的 MusicFree 插件：缺少 platform');
     }
-    var methods = METHOD_NAMES.filter(function (name) {
-      return typeof definition[name] === 'function';
+    var methodMap = {};
+    function collectMethods(target) {
+      if (!target) {
+        return;
+      }
+      var names = [];
+      try {
+        names = Object.getOwnPropertyNames(target);
+      } catch (e) {
+        names = [];
+      }
+      names.forEach(function (name) {
+        if (name === 'constructor') {
+          return;
+        }
+        try {
+          if (typeof target[name] === 'function') {
+            methodMap[name] = true;
+          }
+        } catch (e) {
+          // 忽略不可访问的属性
+        }
+      });
+    }
+    collectMethods(definition);
+    if (definition && typeof definition === 'object') {
+      var proto = Object.getPrototypeOf(definition);
+      if (proto && proto !== Object.prototype) {
+        collectMethods(proto);
+      }
+    }
+    var methods = Array.isArray(METHOD_NAMES)
+      ? METHOD_NAMES.filter(function (name) {
+          return methodMap[name];
+        })
+      : [];
+    Object.keys(methodMap).forEach(function (name) {
+      if (methods.indexOf(name) < 0) {
+        methods.push(name);
+      }
     });
     if (methods.length === 0) {
       throw new Error('插件没有实现任何可调用的方法');
@@ -1425,7 +2396,7 @@
     plugins[pluginId] = { definition: definition };
     var version = definition.version;
     return {
-      platform: definition.platform.trim(),
+      platform: platformValue.trim(),
       version:
         typeof version === 'string' || typeof version === 'number'
           ? String(version)
@@ -1500,42 +2471,167 @@
   };
 
   // 为直接使用 fetch 的插件提供走原生代理的实现，绕过 WebView CORS 限制
+  function createFetchResponse(rawResponse, requestUrl) {
+    var headerMap = rawResponse.headers || {};
+    var bodyText =
+      typeof rawResponse.data === 'string'
+        ? rawResponse.data
+        : rawResponse.data === undefined || rawResponse.data === null
+          ? ''
+          : JSON.stringify(rawResponse.data);
+    var bodyUsed = false;
+    var headers = {
+      get: function (name) {
+        var key = findHeaderKey(headerMap, name);
+        return key ? String(headerMap[key]) : null;
+      },
+      has: function (name) {
+        return findHeaderKey(headerMap, name) !== undefined;
+      },
+      forEach: function (callback) {
+        Object.keys(headerMap).forEach(function (key) {
+          callback(String(headerMap[key]), key, headers);
+        });
+      },
+      entries: function () {
+        var list = Object.keys(headerMap).map(function (key) {
+          return [key, String(headerMap[key])];
+        });
+        if (typeof Symbol !== 'undefined' && Symbol.iterator) {
+          list[Symbol.iterator] = function () {
+            var index = 0;
+            return {
+              next: function () {
+                return index < list.length
+                  ? { value: list[index++], done: false }
+                  : { value: undefined, done: true };
+              },
+            };
+          };
+        }
+        return list;
+      },
+      keys: function () {
+        return Object.keys(headerMap);
+      },
+      values: function () {
+        return Object.keys(headerMap).map(function (key) {
+          return String(headerMap[key]);
+        });
+      },
+    };
+    function consume() {
+      bodyUsed = true;
+    }
+    var responseObject = {
+      ok: rawResponse.status >= 200 && rawResponse.status < 300,
+      status: rawResponse.status,
+      statusText: rawResponse.statusText || String(rawResponse.status),
+      url: requestUrl || '',
+      redirected: false,
+      type: 'basic',
+      headers: headers,
+      text: function () {
+        consume();
+        return Promise.resolve(bodyText);
+      },
+      json: function () {
+        consume();
+        return new Promise(function (resolve, reject) {
+          try {
+            resolve(JSON.parse(bodyText));
+          } catch (e) {
+            reject(e);
+          }
+        });
+      },
+      arrayBuffer: function () {
+        consume();
+        var bytes = textToBytes(bodyText);
+        return Promise.resolve(
+          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+        );
+      },
+      blob: function () {
+        consume();
+        var bytes = textToBytes(bodyText);
+        var contentType = headers.get('content-type') || 'text/plain';
+        if (typeof Blob !== 'undefined') {
+          return Promise.resolve(new Blob([bytes], { type: contentType }));
+        }
+        return Promise.resolve({
+          size: bytes.length,
+          type: contentType,
+          arrayBuffer: function () {
+            return Promise.resolve(
+              bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+            );
+          },
+          text: function () {
+            return Promise.resolve(bodyText);
+          },
+        });
+      },
+      clone: function () {
+        return createFetchResponse(rawResponse, requestUrl);
+      },
+    };
+    try {
+      Object.defineProperty(responseObject, 'bodyUsed', {
+        get: function () {
+          return bodyUsed;
+        },
+      });
+    } catch (e) {
+      responseObject.bodyUsed = false;
+    }
+    return responseObject;
+  }
+
   try {
     if (typeof window.fetch !== 'function' || window.fetch.__yuuneNative !== true) {
       var nativeFetch = function (input, init) {
         init = init || {};
-        var url = typeof input === 'string' ? input : String(input && input.url ? input.url : input);
-        var headers = normalizeHeaders(init.headers || {});
-        var method = String(init.method || 'GET').toUpperCase();
+        var isRequestObject =
+          input && typeof input === 'object' && typeof input.url === 'string';
+        var url = typeof input === 'string'
+          ? input
+          : isRequestObject
+            ? input.url
+            : String(input == null ? '' : input);
+        var headers = normalizeHeaders(
+          isRequestObject ? input.headers || {} : {},
+          init.headers || {}
+        );
+        var method = String(
+          init.method || (isRequestObject && input.method) || 'GET'
+        ).toUpperCase();
+        var body = init.body;
+        if (body !== undefined && body !== null) {
+          if (
+            typeof URLSearchParams !== 'undefined' &&
+            body instanceof URLSearchParams
+          ) {
+            body = body.toString();
+            if (!findHeaderKey(headers, 'content-type')) {
+              headers['Content-Type'] = 'application/x-www-form-urlencoded';
+            }
+          } else if (typeof body !== 'string') {
+            body = JSON.stringify(body);
+            if (!findHeaderKey(headers, 'content-type')) {
+              headers['Content-Type'] = 'application/json';
+            }
+          }
+        }
         return requestNative({
           url: url,
           method: method,
           headers: headers,
-          data: init.body,
+          data: body,
           timeout: 15000,
+          responseType: 'text',
         }).then(function (response) {
-          var bodyText =
-            typeof response.data === 'string'
-              ? response.data
-              : JSON.stringify(response.data);
-          var headerMap = response.headers || {};
-          return {
-            ok: response.status >= 200 && response.status < 300,
-            status: response.status,
-            statusText: response.statusText,
-            headers: {
-              get: function (name) {
-                var key = findHeaderKey(headerMap, name);
-                return key ? String(headerMap[key]) : null;
-              },
-            },
-            text: function () {
-              return Promise.resolve(bodyText);
-            },
-            json: function () {
-              return Promise.resolve(JSON.parse(bodyText));
-            },
-          };
+          return createFetchResponse(response, url);
         });
       };
       nativeFetch.__yuuneNative = true;

@@ -27,6 +27,7 @@ export interface NativeQueueItem {
   artist: string;
   album?: string;
   artwork?: string;
+  headers?: Record<string, string> | null;
 }
 
 export interface NativePlaybackEvent {
@@ -252,6 +253,9 @@ export async function storageRemove(key: string): Promise<void> {
 }
 
 export function toNativeQueueItem(track: Track): NativeQueueItem {
+  const headers = track.headers;
+  const normalizedHeaders =
+    headers && Object.keys(headers).length > 0 ? headers : null;
   return {
     id: track.id,
     url: track.uri,
@@ -259,6 +263,7 @@ export function toNativeQueueItem(track: Track): NativeQueueItem {
     artist: track.artist,
     album: track.album,
     artwork: track.artworkUri,
+    headers: normalizedHeaders,
   };
 }
 

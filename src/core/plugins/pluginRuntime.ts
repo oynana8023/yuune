@@ -170,9 +170,12 @@ export function parseDurationValue(value: unknown): number {
   if (!text) {
     return 0;
   }
-  const colonMatch = /^(\d{1,3}):(\d{1,2})$/.exec(text);
+  const colonMatch = /^(?:(\d{1,3}):)?(\d{1,3}):(\d{1,2})$/.exec(text);
   if (colonMatch) {
-    return (Number(colonMatch[1]) * 60 + Number(colonMatch[2])) * 1000;
+    const hours = Number(colonMatch[1] ?? 0);
+    const minutes = Number(colonMatch[2]);
+    const seconds = Number(colonMatch[3]);
+    return (hours * 3600 + minutes * 60 + seconds) * 1000;
   }
   const numeric = Number(text);
   if (Number.isFinite(numeric) && numeric > 0) {

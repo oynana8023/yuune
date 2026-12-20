@@ -8,6 +8,8 @@ export interface Track {
   album: string;
   duration: number;
   uri: string;
+  /** 播放该 uri 需要携带的请求头（如 B 站 / 抖音 CDN 要求的 Referer、User-Agent） */
+  headers?: Record<string, string>;
   artworkUri?: string;
   /** 本地媒体库文件名（用于识别缺失标签） */
   fileName?: string;

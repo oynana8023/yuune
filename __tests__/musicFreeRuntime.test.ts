@@ -116,10 +116,18 @@ describe('musicfree compatibility helpers', () => {
       { id: 4 },
     ]);
     expect(extractMusicFreeSearchList({ data: [] })).toEqual([]);
+    expect(
+      extractMusicFreeSearchList({
+        data: { results: { tracks: [{ id: 5 }] } },
+      }),
+    ).toEqual([{ id: 5 }]);
+    expect(
+      extractMusicFreeSearchList({ result: { items: [{ id: 6 }] } }),
+    ).toEqual([{ id: 6 }]);
     expect(extractMusicFreeSearchList(null)).toEqual([]);
   });
 
-  it('extracts resolved media source and covers across return shapes', () => {
+  it('extracts resolved media source, headers and covers across return shapes', () => {
     expect(extractMusicFreeSource('https://a.test/1.mp3')).toEqual({
       url: 'https://a.test/1.mp3',
       cover: '',
@@ -132,11 +140,33 @@ describe('musicfree compatibility helpers', () => {
     );
     expect(
       extractMusicFreeSource({
-        data: { url: 'https://a.test/3.mp3', cover: '//img.test/3.jpg' },
+        data: {
+          url: 'https://a.test/3.mp3',
+          cover: '//img.test/3.jpg',
+          headers: {
+            Referer: 'https://www.bilibili.com',
+            'User-Agent': ['Mozilla/5.0', 'Yuune/0.28'],
+            Ignored: null,
+          },
+        },
       }),
     ).toEqual({
       url: 'https://a.test/3.mp3',
       cover: 'https://img.test/3.jpg',
+      headers: {
+        Referer: 'https://www.bilibili.com',
+        'User-Agent': 'Mozilla/5.0, Yuune/0.28',
+      },
+    });
+    expect(
+      extractMusicFreeSource({
+        url: 'https://a.test/4.mp3',
+        headers: [['Referer', 'https://www.douyin.com']],
+      }),
+    ).toEqual({
+      url: 'https://a.test/4.mp3',
+      cover: '',
+      headers: { Referer: 'https://www.douyin.com' },
     });
     expect(extractMusicFreeSource({})).toEqual({ url: '', cover: '' });
     expect(MUSICFREE_QUALITIES).toContain('standard');
@@ -151,7 +181,8 @@ describe('musicfree compatibility helpers', () => {
       artist: [{ name: '周杰伦' }, { name: '方文山' }],
       album: { name: '十一月的萧邦' },
       picUrl: '//img.test/2.jpg',
-      duration: 226,
+      duration: '4:28',
+      interval: '04:28',
       playUrl: 'https://a.test/night.mp3',
     });
     if (!track) {
@@ -163,7 +194,7 @@ describe('musicfree compatibility helpers', () => {
       album: '十一月的萧邦',
       artworkUri: 'https://img.test/2.jpg',
       uri: 'https://a.test/night.mp3',
-      duration: 226000,
+      duration: 268000,
     });
   });
 });

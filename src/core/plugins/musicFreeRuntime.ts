@@ -9,9 +9,10 @@ import {
 } from './pluginRuntime';
 
 const ENV_JSON = JSON.stringify({
-  appVersion: '0.11.0',
+  appVersion: '0.29.0',
   os: 'android',
   lang: 'zh-CN',
+  language: 'zh-CN',
   userVariables: {},
 });
 
@@ -102,10 +103,23 @@ export function extractMusicFreeSearchList(result: unknown): unknown[] {
     if (Array.isArray(value)) {
       return value;
     }
-    if (!isRecord(value) || depth > 3) {
+    if (!isRecord(value) || depth > 4) {
       return null;
     }
-    const keys = ['data', 'list', 'music', 'songs', 'result'];
+    const keys = [
+      'data',
+      'list',
+      'music',
+      'songs',
+      'result',
+      'results',
+      'tracks',
+      'items',
+      'records',
+      'rows',
+      'playlist',
+      'audios',
+    ];
     for (const key of keys) {
       if (value[key] !== undefined) {
         const nested = collect(value[key], depth + 1);
@@ -114,15 +128,61 @@ export function extractMusicFreeSearchList(result: unknown): unknown[] {
         }
       }
     }
+    for (const nestedValue of Object.values(value)) {
+      if (Array.isArray(nestedValue) && nestedValue.length > 0) {
+        return nestedValue;
+      }
+    }
     return null;
   };
   return collect(result, 0) ?? [];
 }
 
-/** 兼容 getMediaSource 返回字符串、{ url, cover } 或 { data: { url } }。 */
+/** 将插件返回的 headers 归一化为纯字符串字典（兼容对象与键值对数组）。 */
+export function normalizeMusicFreeHeaders(
+  value: unknown,
+): Record<string, string> | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const result: Record<string, string> = {};
+  const add = (key: unknown, item: unknown) => {
+    if (typeof key !== 'string' || !key.trim()) {
+      return;
+    }
+    if (typeof item === 'string' && item) {
+      result[key.trim()] = item;
+    } else if (typeof item === 'number' || typeof item === 'boolean') {
+      result[key.trim()] = String(item);
+    } else if (Array.isArray(item)) {
+      const joined = item
+        .filter(part => typeof part === 'string' || typeof part === 'number')
+        .map(part => String(part))
+        .join(', ');
+      if (joined) {
+        result[key.trim()] = joined;
+      }
+    }
+  };
+  if (Array.isArray(value)) {
+    for (const pair of value) {
+      if (Array.isArray(pair) && pair.length >= 2) {
+        add(pair[0], pair[1]);
+      }
+    }
+  } else if (isRecord(value)) {
+    for (const [key, item] of Object.entries(value)) {
+      add(key, item);
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+/** 兼容 getMediaSource 返回字符串、{ url, cover, headers } 或 { data: { url } }。 */
 export function extractMusicFreeSource(result: unknown): {
   url: string;
   cover: string;
+  headers?: Record<string, string>;
 } {
   if (typeof result === 'string') {
     return { url: result.trim(), cover: '' };
@@ -130,16 +190,27 @@ export function extractMusicFreeSource(result: unknown): {
   if (!isRecord(result)) {
     return { url: '', cover: '' };
   }
-  let url = pickFirstText(result.url, result.playUrl, result.src);
-  let cover = normalizeCover(
+  const url = pickFirstText(
+    result.url,
+    result.playUrl,
+    result.src,
+    result.audioUrl,
+  );
+  const cover = normalizeCover(
     result.cover ?? result.artwork ?? result.pic ?? result.img,
   );
+  let headers = normalizeMusicFreeHeaders(result.headers ?? result.header);
   if (!url && isRecord(result.data)) {
     const nested = extractMusicFreeSource(result.data);
-    url = nested.url;
-    cover = cover || nested.cover;
+    return {
+      url: nested.url,
+      cover: cover || nested.cover,
+      ...(nested.headers ?? headers
+        ? { headers: nested.headers ?? headers }
+        : {}),
+    };
   }
-  return { url, cover };
+  return { url, cover, ...(headers ? { headers } : {}) };
 }
 
 function hashSource(source: string): string {
@@ -177,7 +248,7 @@ function normalizeMeta(input: unknown): MusicFreePluginMeta {
   if (!isRecord(input)) {
     throw new Error('MusicFree 插件没有返回有效的元信息');
   }
-  const platform = toText(input.platform).trim();
+  const platform = pickFirstText(input.platform, input.name, input.title);
   if (!platform) {
     throw new Error('不是有效的 MusicFree 插件：缺少 platform');
   }
@@ -315,6 +386,15 @@ function flattenRaw(item: Record<string, unknown>): Record<string, string> {
       typeof value === 'boolean'
     ) {
       raw[key] = String(value);
+    } else if (value && typeof value === 'object') {
+      try {
+        const serialized = JSON.stringify(value);
+        if (serialized && serialized.length <= 4000) {
+          raw[key] = serialized;
+        }
+      } catch {
+        // 循环引用等异常结构直接跳过
+      }
     }
   }
   return raw;
@@ -345,8 +425,14 @@ export function mapMusicFreeTrack(
         item.picUrl ??
         item.coverUrl,
     ) || undefined;
-  const directUrl = pickFirstText(item.url, item.playUrl, item.src);
-  const duration = parseDurationValue(item.duration);
+  const directUrl = pickFirstText(
+    item.url,
+    item.playUrl,
+    item.src,
+    item.audioUrl,
+  );
+  const duration = parseDurationValue(item.duration ?? item.interval);
+  const headers = normalizeMusicFreeHeaders(item.headers ?? item.header);
   let pluginRaw: string | undefined;
   try {
     pluginRaw = JSON.stringify(item);
@@ -361,6 +447,7 @@ export function mapMusicFreeTrack(
     album: album.trim(),
     duration,
     uri: /^https?:\/\//i.test(directUrl) ? directUrl : '',
+    headers,
     artworkUri: artwork,
     pluginId: manifest.id,
     raw: flattenRaw(item),
@@ -434,6 +521,7 @@ export async function resolveMusicFreeTrack(
   const item = musicFreeItemFromTrack(track);
   let url = '';
   let cover = '';
+  let headers: Record<string, string> | undefined;
   for (const quality of MUSICFREE_QUALITIES) {
     try {
       const result = await invokeMusicFree(plugin, 'getMediaSource', [
@@ -444,6 +532,7 @@ export async function resolveMusicFreeTrack(
       if (/^https?:\/\//i.test(extracted.url)) {
         url = extracted.url;
         cover = extracted.cover;
+        headers = extracted.headers ?? headers;
         break;
       }
     } catch {
@@ -456,6 +545,7 @@ export async function resolveMusicFreeTrack(
   return {
     ...track,
     uri: url,
+    headers: headers ?? track.headers,
     artworkUri: cover || track.artworkUri,
   };
 }
