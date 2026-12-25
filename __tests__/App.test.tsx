@@ -26,16 +26,24 @@ async function flush() {
 test('renders app shell with brand, tabs and library entry', async () => {
   let tree: ReactTestRenderer.ReactTestRenderer | undefined;
 
-  await ReactTestRenderer.act(async () => {
-    tree = ReactTestRenderer.create(<App />);
-    await flush();
-  });
+  try {
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(<App />);
+      await flush();
+    });
 
-  const rendered = JSON.stringify(tree!.toJSON());
+    const rendered = JSON.stringify(tree!.toJSON());
 
-  expect(rendered).toContain('予音');
-  expect(rendered).toContain('音乐');
-  expect(rendered).toContain('搜索');
-  expect(rendered).toContain('我的');
-  expect(rendered).toContain('本地曲库');
+    expect(rendered).toContain('予音');
+    expect(rendered).toContain('音乐');
+    expect(rendered).toContain('搜索');
+    expect(rendered).toContain('我的');
+    expect(rendered).toContain('本地曲库');
+  } finally {
+    // 卸载以触发主题粒子动画的 cleanup，避免定时器在 Jest 环境销毁后继续触发。
+    await ReactTestRenderer.act(async () => {
+      tree?.unmount();
+      await flush();
+    });
+  }
 });
