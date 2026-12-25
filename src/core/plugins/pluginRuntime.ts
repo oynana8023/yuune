@@ -47,7 +47,7 @@ export interface PluginManifest {
   lyrics?: PluginLyricsSpec;
 }
 
-export type PluginEngine = 'declarative' | 'musicfree';
+export type PluginEngine = 'yuune' | 'declarative' | 'musicfree';
 
 export interface MusicFreePluginMeta {
   platform: string;
@@ -66,6 +66,9 @@ export interface InstalledPlugin {
   installedAt: number;
   source?: string;
   engine?: PluginEngine;
+  /** 是否为随 App 内置的第一方音源 */
+  builtin?: boolean;
+  yuuneSource?: string;
   musicFreeSource?: string;
   musicFreeMeta?: MusicFreePluginMeta;
 }

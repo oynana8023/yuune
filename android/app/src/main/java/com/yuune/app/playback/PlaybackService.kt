@@ -718,7 +718,7 @@ class PlaybackService : MediaSessionService() {
         // 生成时一致，否则 403。插件(如 B站音源)会在 headers 里带回它生成链接用的 UA，
         // 这里必须原样使用，绝不能用写死的 App UA 去覆盖，否则签名失效导致大面积播放失败。
         var effectiveUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Yuune/0.29"
+            "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         if (headers != null && !headers.isEmpty) {
             val requestHeaders = HashMap<String, String>()
             for (key in headers.keySet()) {

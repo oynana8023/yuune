@@ -25,6 +25,14 @@ import {
   searchMusicFreePlugin,
 } from './musicFreeRuntime';
 import { fetchPluginSource } from './pluginSource';
+import { BUILTIN_YUUNE_SOURCES } from './builtinSources';
+import {
+  fetchYuuneLyrics,
+  loadYuuneSource,
+  looksLikeYuuneSource,
+  resolveYuuneTrack,
+  searchYuunePlugin,
+} from './yuuneRuntime';
 import {
   fetchLyricsWithPlugin,
   parsePluginManifestText,
@@ -53,6 +61,45 @@ function looksLikeDeclarativeManifest(text: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** 首次启动或音源升级时，自动同步 App 内置的第一方音源 */
+async function syncBuiltinPlugins(
+  current: InstalledPlugin[],
+): Promise<InstalledPlugin[]> {
+  let next = current;
+  for (const builtin of BUILTIN_YUUNE_SOURCES) {
+    const existing = next.find(
+      item => item.manifest.id === builtin.id || item.source === builtin.label,
+    );
+    if (
+      existing &&
+      existing.engine === 'yuune' &&
+      existing.builtin &&
+      existing.manifest.version === builtin.version &&
+      existing.yuuneSource === builtin.source
+    ) {
+      continue;
+    }
+    try {
+      const { manifest } = await loadYuuneSource(builtin.source);
+      const installed: InstalledPlugin = {
+        manifest,
+        enabled: existing?.enabled ?? true,
+        installedAt: existing?.installedAt ?? Date.now(),
+        source: builtin.label,
+        engine: 'yuune',
+        builtin: true,
+        yuuneSource: builtin.source,
+      };
+      next = existing
+        ? next.map(item => (item === existing ? installed : item))
+        : [installed, ...next];
+    } catch {
+      // 沙箱暂时不可用（如测试环境）时不阻塞 App 启动，下次启动会重试
+    }
+  }
+  return next;
 }
 
 interface PluginContextValue {
@@ -96,7 +143,11 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    loadJSON<Partial<PluginsData>>(STORAGE_KEYS.plugins, {}).then(stored => {
+    (async () => {
+      const stored = await loadJSON<Partial<PluginsData>>(
+        STORAGE_KEYS.plugins,
+        {},
+      );
       if (!alive) {
         return;
       }
@@ -109,10 +160,14 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
               typeof item.enabled === 'boolean',
           )
         : [];
-      pluginsRef.current = installed;
-      setPlugins(installed);
+      const synced = await syncBuiltinPlugins(installed);
+      if (!alive) {
+        return;
+      }
+      pluginsRef.current = synced;
+      setPlugins(synced);
       setReady(true);
-    });
+    })();
     return () => {
       alive = false;
     };
@@ -133,11 +188,17 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       }
       let manifest: PluginManifest;
       let engine: PluginEngine = 'declarative';
+      let yuuneSource: string | undefined;
       let musicFreeSource: string | undefined;
       let musicFreeMeta: MusicFreePluginMeta | undefined;
 
       if (looksLikeDeclarativeManifest(trimmed)) {
         manifest = parsePluginManifestText(trimmed);
+      } else if (looksLikeYuuneSource(trimmed)) {
+        const loaded = await loadYuuneSource(trimmed);
+        manifest = loaded.manifest;
+        engine = 'yuune';
+        yuuneSource = trimmed;
       } else if (looksLikeMusicFreeSource(trimmed)) {
         const loaded = await loadMusicFreePlugin(trimmed);
         manifest = loaded.manifest;
@@ -158,6 +219,8 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
           manifest,
           source: source ?? existing.source,
           engine,
+          builtin: false,
+          yuuneSource,
           musicFreeSource,
           musicFreeMeta,
         };
@@ -171,6 +234,8 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
           installedAt: Date.now(),
           source,
           engine,
+          builtin: false,
+          yuuneSource,
           musicFreeSource,
           musicFreeMeta,
         };
@@ -236,10 +301,15 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         .map(item => ({
           pluginId: item.manifest.id,
           pluginName: item.manifest.name,
-          search: (query: string) =>
-            item.engine === 'musicfree'
-              ? searchMusicFreePlugin(item, query)
-              : searchWithPlugin(item.manifest, query),
+          search: (query: string) => {
+            if (item.engine === 'yuune') {
+              return searchYuunePlugin(item, query);
+            }
+            if (item.engine === 'musicfree') {
+              return searchMusicFreePlugin(item, query);
+            }
+            return searchWithPlugin(item.manifest, query);
+          },
         }));
       const result = await searchEverything(keyword, null, providers);
       return result.pluginGroups;
@@ -270,6 +340,18 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     const baseTrack: Track = track.resolved
       ? { ...track, uri: originalUri }
       : track;
+    if (installed.engine === 'yuune') {
+      const resolved = await resolveYuuneTrack(installed, baseTrack);
+      if (!resolved.uri) {
+        throw new Error('未解析到可播放地址');
+      }
+      return {
+        ...resolved,
+        resolved: true,
+        resolvedAt: Date.now(),
+        originalUri,
+      };
+    }
     if (installed.engine === 'musicfree') {
       const resolved = await resolveMusicFreeTrack(installed, baseTrack);
       if (!resolved.uri) {
@@ -372,9 +454,11 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       ): Promise<string> => {
         try {
           const lrc =
-            plugin.engine === 'musicfree'
-              ? await fetchMusicFreeLyrics(plugin, target)
-              : await fetchLyricsWithPlugin(plugin.manifest, target);
+            plugin.engine === 'yuune'
+              ? await fetchYuuneLyrics(plugin, target)
+              : plugin.engine === 'musicfree'
+                ? await fetchMusicFreeLyrics(plugin, target)
+                : await fetchLyricsWithPlugin(plugin.manifest, target);
           return lrc.trim();
         } catch {
           return '';
@@ -397,9 +481,11 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
           for (const keyword of keywords) {
             try {
               const found =
-                plugin.engine === 'musicfree'
-                  ? await searchMusicFreePlugin(plugin, keyword)
-                  : await searchWithPlugin(plugin.manifest, keyword);
+                plugin.engine === 'yuune'
+                  ? await searchYuunePlugin(plugin, keyword)
+                  : plugin.engine === 'musicfree'
+                    ? await searchMusicFreePlugin(plugin, keyword)
+                    : await searchWithPlugin(plugin.manifest, keyword);
               if (found.length === 0) {
                 continue;
               }

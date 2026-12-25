@@ -223,8 +223,14 @@ export function PluginsScreen() {
                     <Text
                       style={[styles.pluginMeta, { color: colors.textMuted }]}
                     >
-                      {plugin.engine === 'musicfree' ? 'MusicFree · ' : ''}v
-                      {manifest.version}
+                      {plugin.builtin
+                        ? '予音内置 · '
+                        : plugin.engine === 'yuune'
+                          ? '予音原生 · '
+                          : plugin.engine === 'musicfree'
+                            ? 'MusicFree 兼容 · '
+                            : ''}
+                      v{manifest.version}
                       {manifest.author ? ` · ${manifest.author}` : ''}
                     </Text>
                     {plugin.source ? (
@@ -235,9 +241,11 @@ export function PluginsScreen() {
                           { color: colors.textMuted },
                         ]}
                       >
-                        {plugin.engine === 'musicfree'
-                          ? `MusicFree 沙箱 · ${plugin.source}`
-                          : plugin.source}
+                        {plugin.engine === 'yuune'
+                          ? `予音原生音源引擎 · ${plugin.source}`
+                          : plugin.engine === 'musicfree'
+                            ? `MusicFree 兼容沙箱 · ${plugin.source}`
+                            : plugin.source}
                       </Text>
                     ) : null}
                   </View>
@@ -267,19 +275,25 @@ export function PluginsScreen() {
                   ))}
                 </View>
                 <View style={styles.cardFooter}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`卸载 ${manifest.name}`}
-                    hitSlop={8}
-                    onPress={() => {
-                      removePlugin(manifest.id);
-                      showNotice(`已卸载「${manifest.name}」`);
-                    }}
-                  >
-                    <Text style={[styles.removeText, { color: colors.danger }]}>
-                      卸载
+                  {plugin.builtin ? (
+                    <Text style={[styles.pluginSource, { color: colors.textMuted }]}>
+                      内置音源随 App 自动更新 · 可随时开关
                     </Text>
-                  </Pressable>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`卸载 ${manifest.name}`}
+                      hitSlop={8}
+                      onPress={() => {
+                        removePlugin(manifest.id);
+                        showNotice(`已卸载「${manifest.name}」`);
+                      }}
+                    >
+                      <Text style={[styles.removeText, { color: colors.danger }]}>
+                        卸载
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
               </View>
             );
@@ -290,7 +304,7 @@ export function PluginsScreen() {
       <PromptModal
         visible={installMode !== null}
         title="网络导入"
-        hint="支持 MusicFree / 落雪音源直链、GitHub / Gitee 仓库或目录链接；也可直接粘贴插件 JSON / JS 内容"
+        hint="支持予音原生音源（YSP）、声明式 JSON 与 MusicFree 兼容插件；GitHub / Gitee 仓库或直链，也可直接粘贴内容"
         placeholder={
           'https://raw.githubusercontent.com/owner/repo/main/plugin.js\nhttps://github.com/owner/repo\n或粘贴插件 JSON / JS 内容…'
         }

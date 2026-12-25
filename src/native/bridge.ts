@@ -46,6 +46,16 @@ interface YuuneNativeModule {
   requestNotificationPermission(): Promise<boolean>;
   getDominantColor(uri: string): Promise<string | null>;
   pickPluginFile(): Promise<NativePickedFile | null>;
+  yuuneLoad(
+    pluginId: string,
+    source: string,
+    envJson: string,
+  ): Promise<string>;
+  yuuneInvoke(
+    pluginId: string,
+    method: string,
+    argsJson: string,
+  ): Promise<string>;
   musicFreeLoad(
     pluginId: string,
     source: string,
@@ -194,6 +204,44 @@ export async function pickPluginFile(): Promise<NativePickedFile | null> {
   } catch (error) {
     throw new Error(
       error instanceof Error ? error.message : '读取插件文件失败',
+    );
+  }
+}
+
+export async function yuuneLoad(
+  pluginId: string,
+  source: string,
+  envJson: string,
+): Promise<string> {
+  if (!native) {
+    throw new Error('当前环境不支持予音原生音源运行时');
+  }
+  try {
+    return await native.yuuneLoad(pluginId, source, envJson);
+  } catch (error) {
+    throw new Error(
+      error instanceof Error && error.message
+        ? error.message
+        : '予音音源加载失败',
+    );
+  }
+}
+
+export async function yuuneInvoke(
+  pluginId: string,
+  method: string,
+  argsJson: string,
+): Promise<string> {
+  if (!native) {
+    throw new Error('当前环境不支持予音原生音源运行时');
+  }
+  try {
+    return await native.yuuneInvoke(pluginId, method, argsJson);
+  } catch (error) {
+    throw new Error(
+      error instanceof Error && error.message
+        ? error.message
+        : '予音音源调用失败',
     );
   }
 }

@@ -26,14 +26,24 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
 
 /**
- * MusicFree 兼容插件沙箱：在不可见的隔离 WebView 中执行第三方 JS 插件，
- * 仅通过受控桥接暴露同步 HTTP 请求与结果回传，不开放文件或设备能力。
+ * 予音 JS 音源沙箱：在不可见的隔离 WebView 中执行音源插件，
+ * 仅通过受控桥接暴露 HTTP 请求与结果回传，不开放文件或设备能力。
+ *
+ * runtime 支持两种：
+ *  - "yuune"：予音自有音源协议 YSP v1（第一方音源）
+ *  - "musicfree"：第三方 MusicFree 兼容层（仅用于导入外部插件）
  */
-class MusicFreeSandbox(private val context: ReactApplicationContext) {
+class MusicFreeSandbox(
+    private val context: ReactApplicationContext,
+    private val runtime: String = "musicfree",
+) {
 
     companion object {
         private const val MAX_RESPONSE_BYTES = 12 * 1024 * 1024
+        private const val RUNTIME_YUUNE = "yuune"
     }
+
+    private val isYuuneRuntime = runtime == RUNTIME_YUUNE
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val httpExecutor = Executors.newFixedThreadPool(4)
@@ -172,7 +182,8 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
         mainHandler.post {
             val id = "mf${++callCounter}"
             payload.put("id", id)
-            val fn = if (kind == "load") "__mfLoad" else "__mfInvoke"
+            val prefix = if (isYuuneRuntime) "__yuune" else "__mf"
+            val fn = if (kind == "load") "${prefix}Load" else "${prefix}Invoke"
             val script = "window.$fn(${JSONObject.quote(payload.toString())})"
             val call = PendingCall(id, script, promise)
             pending[id] = call
@@ -290,7 +301,12 @@ class MusicFreeSandbox(private val context: ReactApplicationContext) {
         cachedHtml?.let { return it }
         val cryptoJs = readAsset("musicfree/crypto-js.min.js")
             .replace("</script", "<\\/script")
-        val runtimeJs = readAsset("musicfree/runtime.js")
+        val runtimePath = if (isYuuneRuntime) {
+            "yuune/runtime.js"
+        } else {
+            "musicfree/runtime.js"
+        }
+        val runtimeJs = readAsset(runtimePath)
             .replace("</script", "<\\/script")
         val html = """<!doctype html><html><head><meta charset="utf-8">""" +
             """<style>html,body{margin:0;padding:0;background:transparent}</style></head>""" +

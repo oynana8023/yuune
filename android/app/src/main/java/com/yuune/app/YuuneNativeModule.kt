@@ -53,6 +53,7 @@ class YuuneNativeModule(
     private val prefs = reactContext.getSharedPreferences("yuune_store", Context.MODE_PRIVATE)
 
     private var musicFreeSandbox: MusicFreeSandbox? = null
+    private var yuuneSandbox: MusicFreeSandbox? = null
     private var pendingFilePromise: Promise? = null
     private var pendingOverlayPromise: Promise? = null
 
@@ -155,6 +156,8 @@ class YuuneNativeModule(
         reactContext.removeLifecycleEventListener(lifecycleListener)
         musicFreeSandbox?.destroy()
         musicFreeSandbox = null
+        yuuneSandbox?.destroy()
+        yuuneSandbox = null
         super.invalidate()
     }
 
@@ -487,11 +490,45 @@ class YuuneNativeModule(
         }
     }
 
-    // ---------- MusicFree JS 插件沙箱 ----------
+    // ---------- 予音原生音源（YSP）与 MusicFree 兼容沙箱 ----------
 
     private fun sandbox(): MusicFreeSandbox {
-        return musicFreeSandbox ?: MusicFreeSandbox(reactContext).also {
+        return musicFreeSandbox ?: MusicFreeSandbox(reactContext, "musicfree").also {
             musicFreeSandbox = it
+        }
+    }
+
+    private fun yuuneSandbox(): MusicFreeSandbox {
+        return yuuneSandbox ?: MusicFreeSandbox(reactContext, "yuune").also {
+            yuuneSandbox = it
+        }
+    }
+
+    @ReactMethod
+    fun yuuneLoad(
+        pluginId: String,
+        source: String,
+        envJson: String,
+        promise: Promise,
+    ) {
+        try {
+            yuuneSandbox().load(pluginId, source, envJson, promise)
+        } catch (e: Exception) {
+            promise.reject("E_YUUNE_SANDBOX", e.message ?: "无法启动予音音源沙箱", e)
+        }
+    }
+
+    @ReactMethod
+    fun yuuneInvoke(
+        pluginId: String,
+        method: String,
+        argsJson: String,
+        promise: Promise,
+    ) {
+        try {
+            yuuneSandbox().invoke(pluginId, method, argsJson, promise)
+        } catch (e: Exception) {
+            promise.reject("E_YUUNE_SANDBOX", e.message ?: "予音音源调用失败", e)
         }
     }
 

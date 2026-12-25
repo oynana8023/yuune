@@ -612,7 +612,7 @@ async function fetchFromRepo(
     );
   }
   throw new Error(
-    '未在仓库中找到予音插件清单或 MusicFree 音源脚本，请确认仓库或目录内包含 plugin.json / .js 音源文件',
+    '未在仓库中找到予音插件清单或原生音源脚本，请确认仓库或目录内包含 .js / plugin.json 文件',
   );
 }
 

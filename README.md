@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.39.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.40.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -57,14 +57,17 @@
 
 ---
 
-## 音源插件
+## 自有音源体系 · YSP v1
 
-支持两种插件格式，统一收在「我的 → 音源插件」，仅两个入口：**本地导入 / 网络导入**。
+予音拥有**自己的原生音源协议 YSP v1（Yuune Source Protocol）**，第一方音源随 App 内置、开箱即用，不依赖任何第三方插件规范。
 
-1. **声明式 JSON 清单**：宿主内解析执行，支持 `search` / `resolve` / `lyrics`，通过 `{{keyword}}`、`{{id}}` 等占位符对接 HTTP 接口。
-2. **MusicFree 兼容 `.js` 音源**：隔离 WebView 沙箱运行，内置 axios / cheerio / crypto-js / dayjs / qs / he 兼容层，桥接仅开放 HTTP 请求，不暴露文件或设备能力；支持 `search` / `getMediaSource` / `getLyric`，兼容社区海量 MusicFree 音源。
+| 层级 | 说明 |
+|---|---|
+| **内置第一方音源（YSP v1）** | 随 App 自动安装与升级，直接调用 `yuune.http` / `yuune.storage` / `yuune.crypto` 原生能力，无需 axios/fetch 兼容垫片。当前内置「B站免费音源」：作品 IP 定向召回主题曲/片尾曲/插曲/OST、多P合集展开、三源歌词融合、dash 直链 + Referer/UA 透传 |
+| **声明式 JSON 清单** | 用 `{{keyword}}` / `{{id}}` 占位符对接 HTTP 接口，适合轻量自定义音源 |
+| **MusicFree 兼容层** | 可选能力，用于导入社区第三方 `.js` 插件；隔离 WebView 沙箱运行，仅开放 HTTP 请求 |
 
-网络导入可粘贴直链、GitHub / Gitee 仓库或目录链接，以及插件 JSON / JS 内容；多音源仓库会弹出列表供选择；插件未启用或未声明能力时，对应入口自动隐藏。同歌可换源，能力缺失自动隐藏。
+音源统一收在「我的 → 音源插件」，仅两个入口：**本地导入 / 网络导入**。内置音源可随时开关并随 App 更新；网络导入支持直链、GitHub / Gitee 仓库或目录链接，多音源仓库会弹出列表供选择。全链路采用同一套曲目契约——搜索 → 播放解析（含请求头透传）→ 歌词 → 同歌换源，地址过期自动重解析，能力缺失自动隐藏。
 
 > 配套合规免费音源：[网易云免费正版音源](./docs/sources/netease-free-source.md) · [Audius 免费音源](./docs/sources/audius-free-source.md) · [B站音源](./docs/sources/bilibili-free-source.md)（只取平台公开免费内容，不含任何 VIP 破解 / 付费绕过）。
 
@@ -75,22 +78,23 @@
 > 两版功能、架构完全一致，arm64 + x86_64 双架构，均支持 Android 12 ~ 16，与旧版同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**下载：** [下载页](https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U&v=390) · [精简版 19,250,504 B](https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.39.0-lite.apk?sharecode=ELQVZ65W4U&v=390)（MD5 `f45df093990491ada6874e755ae60c57`） · [完整版 38,254,520 B](https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.39.0.apk?sharecode=ELQVZ65W4U&v=390)（MD5 `f1f1d7a0ab3517ef5631d16367ee38b3`）。可直接覆盖安装。
+**下载：** [下载页](https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U&v=400) · [精简版 19,333,521 B](https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.40.0-lite.apk?sharecode=ELQVZ65W4U&v=400)（MD5 `fa25a8251c909fb05a57dbee2dffa7aa`） · [完整版 38,337,089 B](https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.40.0.apk?sharecode=ELQVZ65W4U&v=400)（MD5 `e7f27d0d09d2c20d5c477404d517095f`）。可直接覆盖安装。
 
-仓库内也附带安装包：[精简版 APK](./releases/yuune-v0.39.0-lite.apk) · [完整版 APK](./releases/yuune-v0.39.0.apk)。
+仓库内也附带安装包：[精简版 APK](./releases/yuune-v0.40.0-lite.apk) · [完整版 APK](./releases/yuune-v0.40.0.apk)。
 
 | 版本 | 包名 / versionCode | 适合 |
 |------|--------------------|------|
-| `v0.39.0-lite` 精简版 19.25 MB | `com.yuune.app` · 32 | 手机推荐，安装更快、更省空间 |
-| `v0.39.0` 完整版 38.25 MB | `com.yuune.app` · 32 | 安装后启动略快 |
+| `v0.40.0-lite` 精简版 19.33 MB | `com.yuune.app` · 33 | 手机推荐，安装更快、更省空间 |
+| `v0.40.0` 完整版 38.34 MB | `com.yuune.app` · 33 | 安装后启动略快 |
 
 <details>
-<summary><b>v0.39.0 更新了什么</b></summary>
+<summary><b>v0.40.0 更新了什么</b></summary>
 
-- **全项目细节体检与集中优化**：播放页 5 项显示调节接入持久化，新增「恢复默认显示设置」
-- 定时预设补上最常用的 10 分钟，并高亮当前生效档位；「功能」抽屉把常用操作提到最前面
-- 设置页底部显示版本号，方便核对装包；清理死回调、统一图标与主题细节
-- 往期：v0.38.8 自定义分钟数 · v0.38.7 原生层睡眠定时后台到点即停 · v0.38.6 系统媒体通知模板 · v0.38.5 播放器线程安全 · v0.38.4 崩溃日志一键复制/清除 · v0.38.3 全项目统一「雨中的猫」品牌 logo · v0.38.1 Android 16 闪退根因修复（`BadForegroundServiceNotificationException`）· Android 12 ~ 16 兼容、HD 大屏宽度约束、低端机自动降载
+- **自有音源体系 YSP v1 上线**：B站音源成为内置第一方音源（v4.0.0），开箱即用、随 App 自动更新，不再依赖 MusicFree 兼容层或手动导入
+- 原生音源运行时提供 `yuune.http / storage / crypto / env` 直连能力，搜索、播放解析、歌词、同歌换源自洽闭环；保留声明式 JSON 与 MusicFree 兼容层供外部导入
+- 作品/IP 定向召回主题曲/片尾曲/插曲/OST、多P合集展开、三源歌词融合、dash 直链 + Referer/UA 透传全部继承
+- 清理默认 UA 与界面里的第三方兼容残留文案
+- 往期：v0.39.0 播放页显示调节持久化与入口集中 · v0.38.8 自定义分钟数 · v0.38.7 原生层睡眠定时后台到点即停 · v0.38.6 系统媒体通知模板 · v0.38.5 播放器线程安全 · v0.38.4 崩溃日志一键复制/清除 · v0.38.3 全项目统一「雨中的猫」品牌 logo · v0.38.1 Android 16 闪退根因修复 · Android 12 ~ 16 兼容、HD 大屏宽度约束、低端机自动降载
 
 </details>
 
@@ -116,7 +120,7 @@ src/
 android/       原生工程（Media3 播放服务、通知栏、媒体库扫描、取色、品牌图标）
 docs/          真机截图、展示素材、音源文档
 plugins/       配套免费音源插件
-releases/      v0.39.0 安装包
+releases/      v0.40.0 安装包
 .github/       GitHub Actions 工作流（CI / Android Build）
 ```
 
