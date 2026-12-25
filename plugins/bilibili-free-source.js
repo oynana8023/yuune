@@ -1,10 +1,14 @@
 /**
- * B站免费音乐音源 v3.4（MusicFree 格式 · 适配 yuune v0.29.1+）
+ * B站免费音乐音源 v3.5（MusicFree 格式 · 适配 yuune v0.29.1+）
  * ==================================================================
  * 聚合 B站公开上传的翻唱 / AI 翻唱 / 原创 / 现场 / 官方MV / 无损音乐，提取纯音频播放。
  *
  * 核心机制：
  *  - 播放：B站 CDN 校验 Referer + UA，getMediaSource 返回 {url, headers}，引擎 v0.29.1+ 透传。
+ *  - 搜索(v3.5)：智能三模式——具体歌名 / 作品IP定向召回 / 榜单场景合集。
+ *    搜「熊出没」这类作品名时，原始结果几乎全是动画正片/鬼畜/配音，自动并发追加
+ *    「主题曲/片尾曲/插曲/OST/歌曲」多路检索，配合正向音乐体裁过滤、体裁加权排序与
+ *    音乐合集展开，精准召回主题曲/片尾曲/大电影插曲/原声带，排除口播与配音视频。
  *  - 歌词：网易云 → 酷狗 → LRCLIB 三源并发 + 标题相似度校验，带 LRU 缓存。
  *  - 点击即播(v3.4)：移除 v3.2 的串行节流。实测 40 并发零风控、0.3s 完成，
  *    证明 B站风控因素是 UA（已由 APP 修复）而非频率；串行节流只会让"点一首歌等整队列
@@ -79,6 +83,15 @@ var RE = {
   musicSignal: /(音乐|歌曲|歌单|热歌|神曲|歌|唱|bgm|纯音乐|轻音乐|音质|无损|hires|耳机|听歌|循环|华语|流行|现场|演唱会|mv|电台|翻唱|原唱|专辑)/i,
   // 明确非音乐（合集模式也要过滤）
   nonMusicStrict: /穿搭|碎碎念|安家|插画|系统课|vlog|美食|做饭|健身教程|游戏|影视|解说|测评|开箱|直播回放|钢管舞|身材|抓包|网友|你们看过/i,
+  // v3.5 实体(IP/作品)模式：强音乐体裁（命中即确认是音乐，可豁免软性非音乐词）
+  // 注意：书名号不作强音乐信号——B站动画正片标题大量用《》(如"熊出没《吃水饺》")
+  strongMusic: /(主题曲|片头曲|片尾曲|插曲|主题歌|片尾歌|OST|原声带?|配乐|BGM|纯音乐|轻音乐|歌曲|MV|翻唱|cover|合唱|独唱|演唱|主唱|伴奏|歌词|单曲|专辑|无损|Hi-?Res)/i,
+  // 更宽的音乐信号（仅作辅助，用于兜底识别音乐内容）
+  broadMusic: /(主题曲|片头曲|片尾曲|插曲|主题歌|片尾歌|OST|原声|配乐|BGM|纯音乐|轻音乐|音乐|歌曲|歌单|MV|翻唱|cover|伴奏|歌词|单曲|专辑|无损|Hi-?Res)/i,
+  // 实体模式硬过滤：即使带音乐体裁词也排除（配音/鬼畜/解说/正片二创等）
+  entityHardNon: /(配音|口播|台词|朗读|念白|解说|讲解|吐槽|鬼畜|沙雕|混剪|剪辑|二创|名场面|壁纸|动态壁纸|实况|录屏|游戏|必剪|恶搞|整活|短剧|弹幕|教学|教程|琴谱|乐谱|用\s*\d+\s*键弹|盘点|测评|开箱|reaction|反应视频|爆料|新闻|资讯|花絮|幕后|采访|综艺|是什么|为什么|如何|怎么|排行|榜单|TOP\s*\d|声优|模仿|变声|翻配|特效|声卡|调试|VS|哪个版本|你觉得|好听吗|盲盒|攻略|全皮肤|一览)/i,
+  // 实体模式软过滤：仅当没有强音乐体裁时才排除（动画正片/连播/修复/分集等）
+  entitySoftNon: /(第\s*\d+\s*[集话期]|连播|超长连播|全集|全季|动画短片|国产动画|动漫|动画片|动画|4K\s*60\s*帧|4K60帧|60帧修复|修复|下饭|睡前|吃饭|一集|看个爽)/i,
 };
 
 // ==================== LRU 缓存 ====================
@@ -118,6 +131,15 @@ var mediaCache = LRU(MEDIA_CACHE_MAX, MEDIA_TTL); // 播放地址缓存，命中
 var COLLECTION_EXPAND_MIN_SEC = 15 * 60;   // 15 分钟
 var COLLECTION_EXPAND_MAX = 30;            // 单个合集最多展开的分P数（防止刷屏）
 var COLLECTION_EXPAND_TOP = 3;             // 每次搜索最多展开几个合集（控制请求数与速度）
+
+// v3.5 实体(IP/作品)定向召回：
+// 搜「熊出没」这类作品名时，B站默认排序几乎全是动画正片/鬼畜/配音，音乐占比极低。
+// 当原始结果音乐占比低于阈值时，并发追加「关键词 + 音乐体裁词」多路检索，
+// 把主题曲/片头曲/片尾曲/插曲/OST/原声带捞回来，再统一按强体裁过滤与加权排序。
+var ENTITY_SINGLE_HITS_MIN = 8;            // 原始结果可用单曲少于此数 → 触发定向多路召回
+var ENTITY_SUFFIXES = ['主题曲', '片尾曲', '插曲', 'OST', '歌曲']; // 定向召回体裁词（并发请求）
+var ENTITY_EXPAND_TOP = 6;                 // 实体模式允许展开更多高分音乐合集（召回更多单曲）
+var ENTITY_RETURN_MAX = 120;               // 实体模式结果上限，避免合集展开刷屏
 
 
 // ==================== 工具函数 ====================
@@ -182,38 +204,70 @@ function isCollectionQuery(query) {
   return RE.collectionIntent.test(q);
 }
 
-// 判断是否为可播放的音乐视频（mode: 'single' 单曲 / 'collection' 合集）
-function isMusicLike(title, description, duration, tags, mode) {
+// 判断是否为可播放的音乐视频（mode: 'single' 单曲 / 'collection' 合集 / 'entity' 作品定向）
+function isMusicLike(title, description, duration, tags, mode, query) {
   var t = String(title || '');
   var tagStr = String(tags || '');
-  var isCollection = mode === 'collection';
+  var descStr = String(description || '');
 
-  // 严格非音乐：任何模式都过滤
-  if (RE.nonMusicStrict.test(t) || RE.nonMusicStrict.test(tagStr)) return false;
-  // 教程/制作/软件类 tag
+  // 教程/制作/软件类 tag：任何模式都过滤
   if (/\b(教程|教学|制作|软件|插件|下载|安装)\b/.test(tagStr)) return false;
 
-  if (isCollection) {
+  if (mode === 'entity') {
+    // v3.5 实体模式：先硬排除配音/鬼畜/解说/正片二创等，再要求明确音乐体裁信号
+    if (RE.entityHardNon.test(t) || RE.entityHardNon.test(tagStr)) return false;
+    var hasStrong = RE.strongMusic.test(t) || RE.strongMusic.test(tagStr) || RE.strongMusic.test(descStr);
+    if (!hasStrong) {
+      // 无强音乐体裁时，动画正片/连播/分集/修复等软性非音乐词直接排除
+      if (RE.entitySoftNon.test(t) || RE.nonMusicStrict.test(t) || RE.nonMusicStrict.test(tagStr)) return false;
+      if (!RE.broadMusic.test(t) && !RE.broadMusic.test(tagStr) && !RE.broadMusic.test(descStr)) return false;
+    }
+    if (!duration || duration < 30 || duration > 12 * 3600) return false;
+    return true;
+  }
+
+  // 严格非音乐：单曲/合集模式都过滤
+  if (RE.nonMusicStrict.test(t) || RE.nonMusicStrict.test(tagStr)) return false;
+  // B站占位/凑数视频（UP主探索中、加载中、求三连等）
+  if (/求三连|求关注|加载中|欢迎收看| Up主探索中|持续更新中/.test(t)) return false;
+
+  if (mode === 'collection') {
     // 合集模式：放宽时长(30s–12h)、允许合集标题，但必须有音乐信号
     if (!duration || duration < 30 || duration > 12 * 3600) return false;
-    var hasMusic = RE.musicSignal.test(t) || RE.musicSignal.test(tagStr) || RE.musicSignal.test(description || '');
+    var hasMusic = RE.musicSignal.test(t) || RE.musicSignal.test(tagStr) || RE.musicSignal.test(descStr);
     if (!hasMusic) return false;
     return true;
   }
 
   // 单曲模式：保持严格过滤
   if (RE.nonMusic.test(t)) return false;
+  // v3.5：排除配音/鬼畜/解说/名场面，以及动画正片分集(带《》也不能放行)
+  if (RE.entityHardNon.test(t)) return false;
+  if (/第\s*\d+\s*[集话期]|连播|全集|全季|一集|看个爽|下饭|睡前|吃饭/.test(t)) return false;
   if (t.length > 28 && !/《[^》]+》/.test(t)) return false;
   if (RE.collection.test(t)) return false;
-  if (!duration || duration < 30 || duration > 900) return false;
+  if (!duration || duration < 45 || duration > 900) return false;
+  // v3.5 正向音乐信号：标题不含明确音乐体裁时，歌名须与查询词高度吻合（即搜的就是这首歌）
+  // 否则视为作品/动画正片，拦在定向召回之前（如「熊出没《吃水饺》」「喜羊羊全皮肤一览」）
+  var hasGenre = RE.strongMusic.test(t) || RE.strongMusic.test(tagStr) || RE.strongMusic.test(descStr);
+  if (!hasGenre) {
+    var name = cleanSongName(t, descStr);
+    var exact = query && (name === query || (name.indexOf(query) >= 0 && name.length <= query.length + 6));
+    if (!exact) return false;
+  }
   return true;
 }
 
-// 音质/相关度评分
+// 音质/体裁/相关度评分
 function scoreItem(rawTitle, tags, songName, play, query, mode) {
   var score = 0;
   if (RE.hq.test(rawTitle) || (tags && /无损|Hi-Res|HIFI|高音质/.test(tags))) score += 30;
   if (RE.official.test(rawTitle)) score += 15;
+  // v3.5 音乐体裁加权：主题曲/片头曲/片尾曲/插曲/OST/原声带优先靠前
+  if (/主题曲|片头曲|主题歌|\bOP\b/i.test(rawTitle)) score += 28;
+  if (/片尾曲|片尾歌|\bED\b/i.test(rawTitle)) score += 24;
+  if (/插曲|OST|原声带?|配乐|BGM|纯音乐/i.test(rawTitle)) score += 26;
+  if (/《[^》]{1,40}》/.test(rawTitle)) score += 10;
   if (mode === 'collection') {
     // 合集模式：音乐信号越强越优先，播放量加权更高
     var signalHits = (String(rawTitle).match(RE.musicSignal) || []).length +
@@ -226,6 +280,8 @@ function scoreItem(rawTitle, tags, songName, play, query, mode) {
     if (isClean) score += 12;
     if (isClean && RE.live.test(rawTitle)) score += 8;
     score += Math.min(10, Math.floor((parseInt(play, 10) || 0) / 100000));
+    // 实体/单曲模式：短视频片段(1分内)适度降权，减少"片头播放10秒"之类凑数结果
+    if (mode === 'entity' && /纯音乐|原声|配乐|BGM/i.test(rawTitle)) score += 6;
   }
   if (query && rawTitle.indexOf(query) >= 0) score += 10;
   return score;
@@ -295,7 +351,7 @@ var cookieReady = null;
 var cookieFetchedAt = 0;
 
 function fetchCookie() {
-  // 也走节流队列，避免 cookie 探测插队成为风控突破口
+  // 走统一请求入口（含在途去重），避免 cookie 探测重复发请求
   return throttledGet(API.cookie, { headers: { 'User-Agent': UA }, validateStatus: function () { return true; } })
     .then(function (res) {
       var d = (res && res.data && res.data.data) || {};
@@ -325,7 +381,7 @@ function withCookie(base) {
   return h;
 }
 
-// 统一 B站请求入口：串行节流 + validateStatus 放行 + 风控退避重试 + 熔断
+// 统一 B站请求入口：validateStatus 放行 + 风控退避重试 + 熔断
 // retry=false 用于 cookie 探测等轻量请求，避免自我递归。
 async function biliGet(url, params, baseHeaders, retry) {
   if (circuitOpen()) {
@@ -382,7 +438,12 @@ function formatItem(r, query, mode) {
   var desc = r.description || '';
   var tags = r.tag || '';
   var dur = durationToSec(r.duration);
-  if (!isMusicLike(rawTitle, desc, dur, tags, mode)) return null;
+  if (!isMusicLike(rawTitle, desc, dur, tags, mode, query)) return null;
+  // 实体模式：定向召回的条目必须与查询词相关，避免「晴天」带出无关原声带
+  if (mode === 'entity' && query) {
+    var related = rawTitle.indexOf(query) >= 0 || tags.indexOf(query) >= 0 || desc.indexOf(query) >= 0;
+    if (!related) return null;
+  }
 
   var pic = r.pic || '';
   if (pic.indexOf('//') === 0) pic = 'https:' + pic;
@@ -407,21 +468,26 @@ function formatItem(r, query, mode) {
     playCount: play,
     pubDate: r.pubdate || 0,
     _cid: r.cid || '',
-    _isCollection: mode === 'collection' && dur > 900,
+    _isCollection: mode !== 'single' && dur > 900,
     _score: scoreItem(rawTitle, tags, songName, play, query, mode),
   };
 }
 
 // 把多P合集展开成多首单曲：每个分P用 part 做歌名、真实时长、cid 做标识。
 // 返回展开后的数组；若不是多P合集则返回空数组。
-async function expandCollection(base, bvid) {
+async function expandCollection(base, bvid, mode, query) {
   var pages = await getPages(bvid);
   if (pages.length <= 1) return []; // 单P长视频：保持原样，不展开
   var limit = Math.min(pages.length, COLLECTION_EXPAND_MAX);
   var out = [];
+  // 实体模式：合集父标题或分P名必须与查询词相关，防止无关全集/原声带被展开灌入
+  var parentRelated = !query || String(base.rawTitle || '').indexOf(query) >= 0;
   for (var i = 0; i < limit; i++) {
     var pg = pages[i];
     var partName = decodeHtml(pg.part || ('P' + (i + 1)));
+    // 实体模式下跳过分P里的配音/花絮/解说等非音乐内容
+    if (mode === 'entity' && RE.entityHardNon.test(partName)) continue;
+    if (mode === 'entity' && query && !parentRelated && partName.indexOf(query) < 0) continue;
     // 去掉常见的前导序号和书名号，如 "01.《慌啥子嘛》" → "慌啥子嘛"
     var cleaned = partName
       .replace(/^\s*\d+\s*[.、．)）:：-]?\s*/, '')
@@ -457,38 +523,97 @@ async function expandCollection(base, bvid) {
   return out;
 }
 
+// 原始结果按"单曲模式"快筛后的可用音乐数量：
+// 数量少说明搜的是"作品/IP 名"（如「熊出没」「喜羊羊」），默认排序里几乎全是正片/鬼畜，需定向召回。
+function countSingleHits(list, q) {
+  var hits = 0;
+  for (var i = 0; i < list.length; i++) {
+    var r = list[i];
+    if (isMusicLike(decodeHtml(r.title), r.description || '', durationToSec(r.duration), r.tag || '', 'single', q)) hits++;
+  }
+  return hits;
+}
+
+// 精确歌名命中数：清洗后的歌名直接等于查询词（如搜「晴天」出来多条《晴天》），
+// 说明用户搜的就是具体歌名，无需实体定向召回（避免带出无关原声带合集）。
+function countExactSongHits(list, q) {
+  var hits = 0;
+  for (var i = 0; i < list.length; i++) {
+    var r = list[i];
+    var title = decodeHtml(r.title);
+    if (!isMusicLike(title, r.description || '', durationToSec(r.duration), r.tag || '', 'single', q)) continue;
+    if (cleanSongName(title, r.description || '') === q) hits++;
+  }
+  return hits;
+}
+
+// 并发发起「关键词 + 体裁词」定向检索，汇总原始条目（失败路静默忽略）
+async function entitySupplement(q, p) {
+  var tasks = ENTITY_SUFFIXES.map(function (suffix) {
+    return biliGet(API.search, {
+      search_type: 'video', keyword: q + ' ' + suffix, page: p,
+      page_size: PAGE_SIZE, order: 'totalrank', platform: 'pc', highlight: 0,
+    }, H.search, true).then(function (r) {
+      return ((r && r.data && r.data.data) || {}).result || [];
+    }).catch(function () { return []; });
+  });
+  var groups = await Promise.all(tasks);
+  var merged = [];
+  for (var i = 0; i < groups.length; i++) merged = merged.concat(groups[i]);
+  return merged;
+}
+
 async function search(query, page, type) {
   await ensureCookie();
   var q = String(query || '').trim();
+  var p = page || 1;
   var mode = isCollectionQuery(q) ? 'collection' : 'single';
   var res = await biliGet(API.search, {
-    search_type: 'video', keyword: query, page: page || 1,
+    search_type: 'video', keyword: query, page: p,
     page_size: PAGE_SIZE, order: 'totalrank', platform: 'pc', highlight: 0,
   }, H.search, true);
   var list = ((res && res.data && res.data.data) || {}).result || [];
 
-  // 第一遍：格式化 + 跨页去重 + 评分排序（不触发任何额外请求）
+  // v3.5 自适应定向召回：单曲模式下若原始结果可用音乐过少，
+  // 说明搜的是"作品/IP 名"而非具体歌名，并发追加主题曲/片尾曲/插曲/OST/歌曲多路检索。
+  var entityMode = false;
+  var rawPool = list;
+  if (mode === 'single' &&
+      countExactSongHits(list, q) < 2 &&
+      countSingleHits(list, q) < ENTITY_SINGLE_HITS_MIN) {
+    entityMode = true;
+    rawPool = list.concat(await entitySupplement(q, p));
+  }
+  var activeMode = entityMode ? 'entity' : mode;
+
+  // 第一遍：格式化 + 跨路去重 + 评分排序（不触发任何额外请求）
   var candidates = [];
   var seenBvid = {};
-  for (var i = 0; i < list.length; i++) {
-    var item = formatItem(list[i], q, mode);
-    if (!item || seenBvid[item.bvid || item.id]) continue;
-    seenBvid[item.bvid || item.id] = 1;
+  for (var i = 0; i < rawPool.length; i++) {
+    var item = formatItem(rawPool[i], q, activeMode);
+    if (!item) continue;
+    var dedupKey = item.bvid + '|' + (item._cid || '');
+    if (seenBvid[dedupKey]) continue;
+    seenBvid[dedupKey] = 1;
     candidates.push(item);
   }
   candidates.sort(function (a, b) { return b._score - a._score; });
+  if (entityMode && candidates.length > ENTITY_RETURN_MAX) {
+    candidates = candidates.slice(0, ENTITY_RETURN_MAX);
+  }
 
-  // 第二遍：只对评分最高的前 N 个"疑似多P合集"展开，控制请求数与速度。
+  // 第二遍：只对评分最高的前 N 个"疑似多P合集"展开，把整张主题曲/原声带歌单拆成单曲。
   // 展开失败/非多P则保留原条目；其余合集不展开，避免首次搜索过慢。
   var out = [];
   var seenId = {};
+  var expandTop = entityMode ? ENTITY_EXPAND_TOP : COLLECTION_EXPAND_TOP;
   var expandedCount = 0;
   for (var j = 0; j < candidates.length; j++) {
     var c = candidates[j];
     var isLong = c.duration / 1000 >= COLLECTION_EXPAND_MIN_SEC;
-    if (isLong && c.bvid && expandedCount < COLLECTION_EXPAND_TOP) {
+    if (isLong && c.bvid && expandedCount < expandTop) {
       try {
-        var expanded = await expandCollection(c, c.bvid);
+        var expanded = await expandCollection(c, c.bvid, activeMode, q);
         if (expanded.length) {
           expandedCount++;
           for (var k = 0; k < expanded.length; k++) {
@@ -507,6 +632,18 @@ async function search(query, page, type) {
     out.push(c);
   }
   out.sort(function (a, b) { return b._score - a._score; });
+  // 实体模式按歌名去重（同一首主题曲常出现在多个合集/多个UP的搬运里），保留评分最高的一条
+  if (entityMode) {
+    var seenTitle = {};
+    var unique = [];
+    for (var m = 0; m < out.length; m++) {
+      var tkey = String(out[m].title || '').toLowerCase().replace(/\s+/g, '');
+      if (tkey && seenTitle[tkey]) continue;
+      if (tkey) seenTitle[tkey] = 1;
+      unique.push(out[m]);
+    }
+    out = unique;
+  }
   return out;
 }
 
@@ -695,9 +832,9 @@ async function getLyric(musicItem) {
 // ==================== 元信息 ====================
 module.exports = {
   platform: 'B站免费音源',
-  version: '3.4.0',
+  version: '3.5.0',
   author: 'Yuune Free Source',
-  description: 'B站翻唱/AI/无损音乐 + 热歌榜单/情绪场景合集（智能双模式）· 多P合集展开成单曲 · 三源歌词 · 点击即播(无节流) + 地址缓存，需 yuune v0.29.1+',
+  description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 + 热歌榜单/情绪场景合集（智能三模式）· 多P合集展开成单曲 · 三源歌词 · 点击即播(无节流) + 地址缓存，需 yuune v0.29.1+',
   primaryKey: ['bvid', 'aid', 'id'],
   supportedSearchType: ['music'],
   search: search,
