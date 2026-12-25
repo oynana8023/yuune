@@ -352,7 +352,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       }
 
       const keywords = buildSearchKeywords(track);
-      const plugins = pluginsRef.current
+      const lyricPlugins = pluginsRef.current
         .filter(item => item.enabled && pluginSupports(item.manifest, 'lyrics'))
         .sort((a, b) => {
           const aScore =
@@ -381,7 +381,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         }
       };
 
-      for (const plugin of plugins) {
+      for (const plugin of lyricPlugins) {
         const isOwnPlugin =
           track.source === 'plugin' && track.pluginId === plugin.manifest.id;
 

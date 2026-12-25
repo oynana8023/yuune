@@ -1,5 +1,6 @@
 package com.yuune.app.playback
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,6 +20,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.FrameLayout
 import android.widget.RemoteViews
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -56,6 +58,9 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_PREV = "com.yuune.app.action.PREV"
         const val ACTION_NEXT = "com.yuune.app.action.NEXT"
         const val ACTION_STOP = "com.yuune.app.action.STOP"
+        const val ACTION_LIKE = "com.yuune.app.action.LIKE"
+        const val ACTION_LYRICS = "com.yuune.app.action.LYRICS"
+        const val EXTRA_OPEN_LYRICS = "openLyrics"
         const val EXTRA_URLS = "urls"
         const val EXTRA_IDS = "ids"
         const val EXTRA_TITLES = "titles"
@@ -70,9 +75,77 @@ class PlaybackService : MediaSessionService() {
         private const val CHANNEL_ID = "yuune_playback"
         private const val NOTIFICATION_ID = 4201
 
+        /** 睡眠定时到点（AlarmManager 兜底触发）。 */
+        private const val ACTION_SLEEP_ALARM = "com.yuune.app.action.SLEEP_ALARM"
+
+        /** 睡眠定时截止时间戳（epoch ms），持久化以便服务重启后恢复。 */
+        private const val KEY_SLEEP_DEADLINE = "yuune_sleep_deadline_ms"
+
+        /** 睡前渐弱时长。 */
+        private const val SLEEP_FADE_MS = 30_000L
+
+        /** 睡眠定时相关 prefs 文件名，与 YuuneNativeModule 保持一致。 */
+        private const val SLEEP_PREFS = "yuune_store"
+
+        /**
+         * 是否使用「系统媒体通知模板」。
+         *
+         * true  = 不设 customContentView，交给 vivo OriginOS / 小米 HyperOS 等 ROM 自带的
+         *         媒体卡片模板渲染：左侧是专辑封面，整张卡片都是播放内容，不再画应用图标。
+         * false = 用我们自己的 RemoteViews（有主题色底、自定义排版），但系统会退回
+         *         普通通知外框，左侧被强制画上应用图标（那颗用户反复要删掉的小 logo）。
+         */
+        private const val USE_SYSTEM_MEDIA_TEMPLATE = true
+
         @Volatile
         var instance: PlaybackService? = null
             private set
+
+        /**
+         * 主线程 Handler。
+         *
+         * 【为什么需要】setThemeAccent / setLiked 由 JS 桥接层直接调用，
+         * 调用线程是 RN 的原生模块线程（pool-4-thread-1），而 ExoPlayer 只允许
+         * 在主线程访问；在子线程读 exo.playbackState 会抛
+         * IllegalStateException: Player is accessed on the wrong thread 并杀掉进程。
+         * 所以这里一律 post 回主线程再刷新通知。
+         */
+        private val mainThread = Handler(Looper.getMainLooper())
+
+        /** 通知栏强调色，跟随 App 背景主题（默认暖棕红）。 */
+        @Volatile
+        var themeAccent: Int = 0xFF8C4A4A.toInt()
+            private set
+
+        @Volatile
+        var themeKey: String = "none"
+            private set
+
+        /** 当前曲目是否已收藏，驱动通知栏心形图标。 */
+        @Volatile
+        var liked: Boolean = false
+            private set
+
+        fun setThemeAccent(theme: String?) {
+            val key = theme ?: "none"
+            themeKey = key
+            themeAccent = when (key) {
+                "snow" -> 0xFF557089.toInt()
+                "meteor" -> 0xFF5A5E94.toInt()
+                "maple" -> 0xFFA55E32.toInt()
+                "sakura" -> 0xFFAE5D80.toInt()
+                "firefly" -> 0xFF3C7A66.toInt()
+                "rain" -> 0xFF4C677F.toInt()
+                else -> 0xFF8C4A4A.toInt()
+            }
+            mainThread.post { instance?.syncNotification() }
+        }
+
+        fun setLiked(liked: Boolean) {
+            if (this.liked == liked) return
+            this.liked = liked
+            mainThread.post { instance?.syncNotification() }
+        }
 
         private val pendingActions = mutableListOf<(PlaybackService) -> Unit>()
 
@@ -143,6 +216,38 @@ class PlaybackService : MediaSessionService() {
     private var foregroundActive = false
     private var channelReady = false
 
+    /** 睡眠定时：截止时间戳（epoch ms），0 表示未开启。只在主线程读写。 */
+    private var sleepDeadlineMs = 0L
+    private val sleepHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * 睡眠定时心跳。
+     *
+     * 【为什么放在原生层】
+     * 以前定时跑在 JS 的 setInterval 里，App 进后台后 JS 引擎被系统挂起，
+     * 到点不会执行；等用户回到前台 JS 恢复，计时器才补跑一次 ——
+     * 表现就是"定了 10 分钟，后台听 10 分钟不关，一进 App 立刻关"。
+     * 播放服务是前台服务、进程活着，这里用 Handler 计时，到点直接停播并结束服务。
+     */
+    private val sleepTick = object : Runnable {
+        override fun run() {
+            val deadline = sleepDeadlineMs
+            if (deadline <= 0L) {
+                return
+            }
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0L) {
+                finishSleepTimer()
+                return
+            }
+            if (remaining <= SLEEP_FADE_MS) {
+                val factor = (remaining.toFloat() / SLEEP_FADE_MS).coerceIn(0.05f, 1f)
+                player?.volume = factor
+            }
+            sleepHandler.postDelayed(this, 500L)
+        }
+    }
+
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
@@ -197,6 +302,12 @@ class PlaybackService : MediaSessionService() {
             .build()
         exoPlayer.addListener(playerListener)
         exoPlayer.repeatMode = Player.REPEAT_MODE_ALL
+        // 播放期间持有 PARTIAL_WAKE_LOCK：息屏后 CPU 不进入深度休眠，
+        // 音频不中断、睡眠定时的 Handler 计时也照常走（需要 WAKE_LOCK 权限）。
+        try {
+            exoPlayer.setWakeMode(C.WAKE_MODE_NETWORK)
+        } catch (_: Exception) {
+        }
         player = exoPlayer
 
         val session = MediaSession.Builder(this, exoPlayer).build()
@@ -204,9 +315,19 @@ class PlaybackService : MediaSessionService() {
         // 主动注册会话，保证未通过 MediaController 绑定时也能展示通知并进入前台
         addSession(session)
 
+        // 服务被系统重建时，把未到点的睡眠定时接着跑完
+        restoreSleepTimer()
+
         val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        // 【Android 13+ / API 33+】registerReceiver 必须显式声明导出标志，
+        // 否则抛 SecurityException；【Android 14+ / API 34+】未声明会直接崩溃。
+        // ACTION_AUDIO_BECOMING_NOISY 是系统广播，用 RECEIVER_NOT_EXPORTED 即可。
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(becomingNoisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(
+                becomingNoisyReceiver,
+                noisyFilter,
+                Context.RECEIVER_NOT_EXPORTED,
+            )
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(becomingNoisyReceiver, noisyFilter)
@@ -237,13 +358,128 @@ class PlaybackService : MediaSessionService() {
         channelReady = true
     }
 
+    /**
+     * 确保服务处于前台状态。
+     *
+     * 优先用真实播放通知；若队列为空（尚未收到播放请求）则退回占位通知。
+     * 占位通知刻意只用系统标准 MediaStyle，不含任何自定义 RemoteViews：
+     * 自定义 RemoteViews 在个别 ROM 上 inflate 会失败，
+     * 若在占位阶段就抛异常，服务永远进不了前台，5 秒后会被系统杀掉。
+     */
+    private fun ensureForeground() {
+        if (foregroundActive) {
+            return
+        }
+        val exo = player
+        val notification = if (exo != null && exo.mediaItemCount > 0) {
+            buildNotificationSafely(exo)
+        } else {
+            null
+        } ?: try {
+            buildPlaceholderNotification()
+        } catch (_: Exception) {
+            null
+        } ?: return
+        enterForeground(notification)
+    }
+
+    /** 占位用的系统标准媒体通知，不含任何自定义 RemoteViews。 */
+    private fun buildPlaceholderNotification(): Notification {
+        val style = Notification.MediaStyle().setShowActionsInCompactView(0)
+        mediaSession?.let { style.setMediaSession(it.platformToken) }
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_yuune)
+            .setContentTitle("予音")
+            .setContentText("准备播放")
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setColor(themeAccent)
+            .setStyle(style)
+            .build()
+    }
+
+    /**
+     * 统一的进入前台实现。
+     *
+     * 【Android 14+ / API 34+】调用 startForeground(id, notification, type) 时，
+     * type 必须是清单里声明过的前台服务类型，否则抛 SecurityException。
+     * 【Android 12+ / API 31+】从后台启动前台服务会抛
+     * ForegroundServiceStartNotAllowedException，这两种都要捕获住，
+     * 否则异常冒泡到主线程会让整个进程崩溃。
+     *
+     * 【关键降级链】自定义 RemoteViews 通知在个别国产 ROM 的 SystemUI 里
+     * inflate 会失败，系统此时抛 RemoteServiceException("Bad notification for startForeground")，
+     * 这是"一播放就闪退"的经典成因。所以失败后先用不含 RemoteViews 的
+     * 系统标准媒体通知重试一次，两次都失败才结束服务。
+     *
+     * 最后失败时必须主动 stopSelf()：服务是被 startForegroundService 拉起的，
+     * 一直不 startForeground 的话，5 秒后系统会抛
+     * ForegroundServiceDidNotStartInTimeException 直接杀进程。
+     */
+    private fun enterForeground(notification: Notification): Boolean {
+        if (tryStartForeground(notification)) {
+            foregroundActive = true
+            return true
+        }
+        // 第一次失败：换系统标准通知再试一次（去掉自定义 RemoteViews）
+        val fallback = try {
+            val exo = player
+            if (exo != null) {
+                buildFallbackNotification(exo, IllegalStateException("custom notification rejected"))
+            } else {
+                buildPlaceholderNotification()
+            }
+        } catch (_: Exception) {
+            null
+        }
+        if (fallback != null && tryStartForeground(fallback)) {
+            foregroundActive = true
+            return true
+        }
+        foregroundActive = false
+        // 两次都进不了前台，就不能挂在这个进程里等系统的 5 秒超时
+        try {
+            stopSelf()
+        } catch (_: Exception) {
+        }
+        return false
+    }
+
+    private fun tryStartForeground(notification: Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        // 【Android 8.0+ 前台服务契约】
+        // 本服务既可能被 startForegroundService() 拉起（RN 播放入口、通知栏按钮），
+        // 也可能被 startService() 拉起（停止按钮）。
+        // 前者要求：5 秒内必须调用 startForeground()，
+        // 否则系统抛 ForegroundServiceDidNotStartInTimeException 直接杀死进程（表现为闪退）。
+        // 所以凡是"需要继续播放"的动作，都必须无条件先进前台。
+        val action = intent?.action
+        when (action) {
             ACTION_TOGGLE -> {
+                ensureForeground()
                 val exo = player
                 if (exo != null) {
                     if (exo.isPlaying || exo.playWhenReady) {
@@ -256,27 +492,104 @@ class PlaybackService : MediaSessionService() {
                 return START_STICKY
             }
             ACTION_PREV -> {
+                ensureForeground()
                 skipPreviousManual()
                 syncNotification()
                 return START_STICKY
             }
             ACTION_NEXT -> {
+                ensureForeground()
                 skipNextManual()
                 syncNotification()
                 return START_STICKY
             }
+            ACTION_SLEEP_ALARM -> {
+                // 闹钟兜底：系统把服务重新拉起后，判断时间是否真的到了。
+                // 到点 → 立刻停播并结束服务；没到点 → 重新排一次闹钟。
+                val deadline = if (sleepDeadlineMs > 0L) {
+                    sleepDeadlineMs
+                } else {
+                    sleepPrefs().getLong(KEY_SLEEP_DEADLINE, 0L)
+                }
+                if (deadline > 0L && System.currentTimeMillis() >= deadline) {
+                    finishSleepTimer()
+                } else if (deadline > 0L) {
+                    sleepDeadlineMs = deadline
+                    armSleepAlarm(deadline)
+                    sleepHandler.removeCallbacks(sleepTick)
+                    sleepHandler.post(sleepTick)
+                    return START_STICKY
+                } else {
+                    stopSelf()
+                }
+                return START_NOT_STICKY
+            }
             ACTION_STOP -> {
+                // 停止动作走 startService()，不需要（也不应该）再进前台，
+                // 直接退下前台并结束服务。
+                clearSleepTimer()
                 clearQueue()
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_LIKE -> {
+                // 收藏状态以 RN 曲库为准，这里只转发事件，由 RN 切换后回写图标
+                ensureForeground()
+                PlaybackBus.emitUiEvent("like")
+                return START_STICKY
+            }
+            ACTION_LYRICS -> {
+                ensureForeground()
+                PlaybackBus.emitUiEvent("lyrics")
+                val launch = Intent(this, MainActivity::class.java).apply {
+                    setFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                    )
+                    putExtra(EXTRA_OPEN_LYRICS, true)
+                }
+                try {
+                    startActivity(launch)
+                } catch (_: Exception) {
+                    // Android 10+ 禁止后台启动 Activity，这里静默忽略
+                }
+                return START_STICKY
+            }
             ACTION_PLAY_QUEUE -> {
+                // 先占住前台身份，再处理队列。
+                // RN 侧用 startForegroundService() 拉起本服务，
+                // 系统要求 5 秒内必须 startForeground()，否则直接杀进程。
+                ensureForeground()
                 handlePlayQueue(intent)
                 flushPendingActions()
                 return START_STICKY
             }
+            else -> {
+                // 【关键兜底】这里的两种来源都可能是 startForegroundService 拉起的，
+                // 必须在 5 秒内 startForeground()，否则系统抛
+                // ForegroundServiceDidNotStartInTimeException 直接杀进程：
+                //
+                // 1) action == null：系统按 START_STICKY 重启被杀的服务时，
+                //    只会传一个空 Intent。此时播放器是新建的，队列是空的。
+                //
+                // 2) action == ACTION_MEDIA_BUTTON：耳机 / 蓝牙 / 通知栏媒体按钮。
+                //    androidx.media3.session.MediaButtonReceiver 内部调用的是
+                //    ContextCompat.startForegroundService()，同样受 5 秒契约约束；
+                //    而 Media3 的 MediaSessionService.onStartCommand 只负责
+                //    分发按键，本身不会调用 startForeground()，
+                //    所以必须由我们自己兜住前台身份。
+                ensureForeground()
+                if (action == null && player?.mediaItemCount == 0) {
+                    // 系统重启后没有任何内容可播，不要留下一条划不掉的"准备播放"通知。
+                    // 这与 handlePlayQueue 空队列分支是同一套收尾逻辑。
+                    leaveForeground()
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                return super.onStartCommand(intent, flags, startId)
+            }
         }
-        return super.onStartCommand(intent, flags, startId)
     }
 
     /** 接管 Media3 默认通知，替换为与 App 设计一致的自定义播放通知卡片。 */
@@ -300,6 +613,7 @@ class PlaybackService : MediaSessionService() {
         if (instance === this) {
             instance = null
         }
+        sleepHandler.removeCallbacks(sleepTick)
         try {
             unregisterReceiver(becomingNoisyReceiver)
         } catch (e: Exception) {
@@ -329,8 +643,17 @@ class PlaybackService : MediaSessionService() {
         val artists = intent.getStringArrayListExtra(EXTRA_ARTISTS) ?: arrayListOf()
         val albums = intent.getStringArrayListExtra(EXTRA_ALBUMS) ?: arrayListOf()
         val artworks = intent.getStringArrayListExtra(EXTRA_ARTWORKS) ?: arrayListOf()
-        val headerBundles = intent.getParcelableArrayListExtra<Bundle>(EXTRA_HEADERS)
-            ?: arrayListOf()
+        val headerBundles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // 【Android 13+ / API 33+】必须用类型化重载。
+            // 旧版 getParcelableArrayListExtra(String) 在 API 33+ 已废弃，
+            // 跨进程反序列化时可能抛 BadParcelableException。
+            intent.getParcelableArrayListExtra(EXTRA_HEADERS, Bundle::class.java)
+                ?: arrayListOf()
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayListExtra<Bundle>(EXTRA_HEADERS)
+                ?: arrayListOf()
+        }
 
         val sources = ArrayList<MediaSource>(urls.size)
         val requestedStart = intent.getIntExtra(EXTRA_INDEX, 0).coerceAtLeast(0)
@@ -356,6 +679,11 @@ class PlaybackService : MediaSessionService() {
             sources.add(buildMediaSource(item, headers))
         }
         if (sources.isEmpty()) {
+            // 队列为空：onCreate 里已经用占位通知进过前台，
+            // 这里直接退出前台并结束服务，绝不能留下"启动了却没进前台"的悬空状态
+            // （那会触发 ForegroundServiceDidNotStartInTimeException 直接杀进程）。
+            leaveForeground()
+            stopSelf()
             return
         }
         val startIndex = if (mappedStart in sources.indices) {
@@ -369,7 +697,10 @@ class PlaybackService : MediaSessionService() {
         exo.prepare()
         exo.playWhenReady = playWhenReady
         publishState()
-        updateNotification(playWhenReady)
+        // 强制进前台：本服务是被 startForegroundService() 拉起的，
+        // 无论 playWhenReady 是否为 true，都必须在 5 秒内完成 startForeground，
+        // 否则系统抛 ForegroundServiceDidNotStartInTimeException 直接杀进程。
+        updateNotification(true)
     }
 
     /**
@@ -381,21 +712,31 @@ class PlaybackService : MediaSessionService() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
-            .setUserAgent(
-                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
-                    "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Yuune/0.29",
-            )
+
+        // 默认 UA：仅当插件没有提供 User-Agent 时才使用。
+        // 关键：B站等 CDN 的音频直链会绑定"生成链接时的 UA"做签名，播放时 UA 必须与
+        // 生成时一致，否则 403。插件(如 B站音源)会在 headers 里带回它生成链接用的 UA，
+        // 这里必须原样使用，绝不能用写死的 App UA 去覆盖，否则签名失效导致大面积播放失败。
+        var effectiveUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Yuune/0.29"
         if (headers != null && !headers.isEmpty) {
             val requestHeaders = HashMap<String, String>()
             for (key in headers.keySet()) {
                 val value = headers.getString(key)
-                if (!value.isNullOrEmpty()) {
+                if (value.isNullOrEmpty()) continue
+                // 大小写不敏感匹配 User-Agent；插件提供的值覆盖默认 UA
+                if (key.equals("User-Agent", ignoreCase = true)) {
+                    effectiveUa = value
+                } else {
                     requestHeaders[key] = value
                 }
             }
+            httpFactory.setUserAgent(effectiveUa)
             if (requestHeaders.isNotEmpty()) {
                 httpFactory.setDefaultRequestProperties(requestHeaders)
             }
+        } else {
+            httpFactory.setUserAgent(effectiveUa)
         }
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
         return DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(item)
@@ -406,13 +747,101 @@ class PlaybackService : MediaSessionService() {
         val exo = player ?: return
         exo.stop()
         exo.clearMediaItems()
-        if (foregroundActive) {
-            stopForeground(Service.STOP_FOREGROUND_REMOVE)
-            foregroundActive = false
-        }
+        leaveForeground()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         manager?.cancel(NOTIFICATION_ID)
         publishState()
+    }
+
+    private fun sleepPrefs() =
+        getSharedPreferences(SLEEP_PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * 设置 / 取消睡眠定时。minutes <= 0 表示取消。必须在主线程调用。
+     */
+    fun applySleepTimer(minutes: Int) {
+        clearSleepTimer()
+        if (minutes <= 0) {
+            player?.volume = 1f
+            return
+        }
+        val deadline = System.currentTimeMillis() + minutes * 60_000L
+        sleepDeadlineMs = deadline
+        sleepPrefs().edit().putLong(KEY_SLEEP_DEADLINE, deadline).apply()
+        armSleepAlarm(deadline)
+        sleepHandler.post(sleepTick)
+    }
+
+    private fun restoreSleepTimer() {
+        val deadline = sleepPrefs().getLong(KEY_SLEEP_DEADLINE, 0L)
+        if (deadline <= 0L) {
+            return
+        }
+        if (deadline <= System.currentTimeMillis()) {
+            // 已经过期的定时不要误杀新的播放会话
+            sleepPrefs().edit().remove(KEY_SLEEP_DEADLINE).apply()
+            return
+        }
+        sleepDeadlineMs = deadline
+        armSleepAlarm(deadline)
+        sleepHandler.removeCallbacks(sleepTick)
+        sleepHandler.post(sleepTick)
+    }
+
+    /** 用 AlarmManager 兜底：服务被系统回收或 CPU 休眠时，到点仍能把服务拉起来收尾。 */
+    private fun armSleepAlarm(deadline: Long) {
+        try {
+            val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val pi = sleepAlarmIntent()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, deadline, pi)
+            } else {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, deadline, pi)
+            }
+        } catch (_: Exception) {
+            // 没有精确闹钟权限等异常时，服务内的 Handler 定时仍在工作
+        }
+    }
+
+    private fun cancelSleepAlarm() {
+        try {
+            val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            am.cancel(sleepAlarmIntent())
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun sleepAlarmIntent(): PendingIntent {
+        val intent = Intent(this, PlaybackService::class.java).apply {
+            action = ACTION_SLEEP_ALARM
+        }
+        return PendingIntent.getService(
+            this,
+            7,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    /** 清掉定时状态与闹钟，但不改变播放。 */
+    private fun clearSleepTimer() {
+        sleepHandler.removeCallbacks(sleepTick)
+        sleepDeadlineMs = 0L
+        sleepPrefs().edit().remove(KEY_SLEEP_DEADLINE).apply()
+        cancelSleepAlarm()
+    }
+
+    /** 睡眠定时到点：渐弱收尾，直接结束后台播放（清队列 + 退前台 + 移除通知 + 停服务）。 */
+    private fun finishSleepTimer() {
+        clearSleepTimer()
+        player?.let {
+            it.volume = 1f
+            it.pause()
+        }
+        clearQueue()
+        // 通知 JS：清掉界面上的倒计时（JS 在后台时这条事件可能丢失，回前台 tick 也会兜底清理）
+        PlaybackBus.emitUiEvent("sleepTimerEnded")
+        stopSelf()
     }
 
     fun pausePlayback() {
@@ -521,35 +950,180 @@ class PlaybackService : MediaSessionService() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
         if (exo.mediaItemCount == 0) {
-            if (foregroundActive) {
-                stopForeground(Service.STOP_FOREGROUND_REMOVE)
-                foregroundActive = false
-            }
+            // 队列已空：这是明确的"停止"语义，退下前台并撤下通知
+            leaveForeground()
             manager.cancel(NOTIFICATION_ID)
             return
         }
-        val notification = buildNotification(exo)
-        if (startInForeground) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-            foregroundActive = true
+        val notification = buildNotificationSafely(exo) ?: return
+        if (startInForeground || foregroundActive) {
+            // 已经或即将进入前台：startForeground 会顺带刷新通知内容。
+            // 重复调用是安全的（覆盖同一 id 的通知）。
+            enterForeground(notification)
         } else {
-            if (foregroundActive) {
-                stopForeground(Service.STOP_FOREGROUND_DETACH)
-                foregroundActive = false
-            }
-            manager.notify(NOTIFICATION_ID, notification)
+            notifySafely(manager, notification)
         }
     }
 
+    /**
+     * 预检：自定义通知布局能否在当前系统上 inflate。
+     *
+     * 【为什么必须预检】
+     * Android 16 起 RemoteViews 在系统进程 inflate 时会校验 @RemoteView 注解。
+     * 布局里一旦混入没有该注解的控件（例如 android.view.View），SystemUI
+     * inflate 失败后会抛 RemoteServiceException$BadForegroundServiceNotificationException
+     * 直接把应用进程杀掉 —— 这个异常发生在系统进程，应用侧 try/catch 抓不到，
+     * 唯一可靠的办法是「绝不把坏通知交给系统」。
+     *
+     * 这里用同一套 RemoteViews 在本地先 apply 一次，走的是与 SystemUI
+     * 完全相同的 inflate 路径；一旦失败就永久降级到系统标准通知。
+     */
+    private var customNotificationInflatable: Boolean? = null
+
+    private fun canInflateCustomNotification(): Boolean {
+        customNotificationInflatable?.let { return it }
+        val ok = try {
+            val layoutId = if (useCompactNotification()) {
+                R.layout.notification_player_compact
+            } else {
+                R.layout.notification_player
+            }
+            RemoteViews(packageName, layoutId).apply(this, FrameLayout(this))
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        customNotificationInflatable = ok
+        return ok
+    }
+
+    /**
+     * 构造播放通知，任何异常都就地降级，绝不让异常冒泡到主线程。
+     *
+     * 自定义 RemoteViews 在个别国产 ROM 的 SystemUI 里 inflate 会失败，
+     * 此时退回系统标准媒体通知；连兜底通知都构造不出来时才放弃。
+     */
+    private fun buildNotificationSafely(exo: ExoPlayer): Notification? {
+        // 预检不通过就直接走系统标准通知，不再尝试自定义布局
+        if (!canInflateCustomNotification()) {
+            return try {
+                buildFallbackNotification(exo, IllegalStateException("custom notification precheck failed"))
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return try {
+            buildNotification(exo)
+        } catch (e: Exception) {
+            try {
+                buildFallbackNotification(exo, e)
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun notifySafely(manager: NotificationManager, notification: Notification) {
+        try {
+            manager.notify(NOTIFICATION_ID, notification)
+        } catch (_: Exception) {
+            // 通知权限被关闭时不阻断播放
+        }
+    }
+
+    /**
+     * 退出前台状态。
+     *
+     * 【Android 13+ / API 33+】Service.STOP_FOREGROUND_DETACH 已废弃，
+     * 【Android 14+ / API 34+】传 DETACH 会被系统当作 REMOVE 处理。
+     * 这里统一使用 STOP_FOREGROUND_REMOVE（API 24+，本项目 minSdk 26 恒可用）。
+     */
+    private fun leaveForeground() {
+        if (!foregroundActive) {
+            return
+        }
+        foregroundActive = false
+        try {
+            stopForeground(Service.STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 自定义通知视图不可用时的系统标准媒体通知兜底。 */
+    private fun buildFallbackNotification(exo: ExoPlayer, error: Exception): Notification {
+        val meta = exo.mediaMetadata
+        val title = meta?.title?.toString().orEmpty().ifBlank { "予音" }
+        val artist = meta?.artist?.toString().orEmpty().ifBlank { "未知歌手" }
+        val playing = exo.isPlaying || exo.playWhenReady
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+            flags,
+        )
+        val toggleIntent = servicePendingIntent(ACTION_TOGGLE, 2)
+        val toggleIcon = if (playing) R.drawable.ic_notif_pause else R.drawable.ic_notif_play
+        val style = Notification.MediaStyle().setShowActionsInCompactView(0)
+        mediaSession?.let { style.setMediaSession(it.platformToken) }
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_yuune)
+            .setContentTitle(title)
+            .setContentText(artist)
+            .setContentIntent(contentIntent)
+            .setDeleteIntent(stopPendingIntent(ACTION_STOP, 4))
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
+            .setOngoing(playing)
+            .setColor(themeAccent)
+            .setStyle(style)
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(this, toggleIcon),
+                    if (playing) "暂停" else "播放",
+                    toggleIntent,
+                ).build(),
+            )
+            .build()
+    }
+
+    /**
+     * 通知栏控制按钮的 PendingIntent。
+     *
+     * 【Android 8.0+ / API 26+】必须用 PendingIntent.getForegroundService，
+     * 不能用 getService：本服务在清单里声明了 foregroundServiceType="mediaPlayback"，
+     * 用 getService 从后台拉起时，系统会把它当成"普通服务"处理，
+     * 后续 startForeground() 会因类型不匹配抛异常，
+     * 通知栏点一下播放/暂停就可能直接把 App 干掉。
+     * getForegroundService 让系统按前台服务语义拉起，通知按钮才真正可用。
+     *
+     * 【Android 12+ / API 31+】FLAG_IMMUTABLE 是必需的，缺少它会抛 IllegalArgumentException。
+     */
     private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, PlaybackService::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getForegroundService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    /**
+     * 停止类动作的 PendingIntent。
+     *
+     * 停止不需要进入前台，用 getService 即可：
+     * 反过来用 getForegroundService 会在后台凭空拉起一个前台服务，
+     * 系统随后要求 5 秒内 startForeground，而停止分支根本没打算进前台，
+     * 结果就是 ForegroundServiceDidNotStartInTimeException 杀进程。
+     */
+    private fun stopPendingIntent(action: String, requestCode: Int): PendingIntent {
         val intent = Intent(this, PlaybackService::class.java).apply {
             this.action = action
         }
@@ -559,6 +1133,34 @@ class PlaybackService : MediaSessionService() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    /**
+     * 国产 ROM（MIUI / EMUI / ColorOS / One UI 等）会在系统层二次压缩通知内容区宽度，
+     * 横排布局里的封面 + 三个按钮会把文字挤到只剩一个字。对这些厂商改用紧凑布局：
+     * 封面、边距、按钮都压紧，把宽度让给歌名 / 歌手。原生 Android 通知更宽，继续用完整版。
+     */
+    private fun useCompactNotification(): Boolean {
+        val brand = Build.BRAND.lowercase()
+        val manufacturer = Build.MANUFACTURER.lowercase()
+        val oems = listOf(
+            "xiaomi", "redmi", "huawei", "honor", "oppo", "oneplus",
+            "vivo", "iqoo", "realme", "meizu", "samsung", "lenovo",
+            "motorola", "asus", "nubia", "zte", "smartisan", "blackshark",
+            "rog", "nokia", "sony", "lg", "htc", "tcl", "transsion",
+            "tecno", "infinix", "gionee", "coolpad", "hisense",
+        )
+        return oems.any { brand.contains(it) || manufacturer.contains(it) }
+    }
+
+    private fun playBgFor(theme: String): Int = when (theme) {
+        "snow" -> R.drawable.notification_play_bg_snow
+        "meteor" -> R.drawable.notification_play_bg_meteor
+        "maple" -> R.drawable.notification_play_bg_maple
+        "sakura" -> R.drawable.notification_play_bg_sakura
+        "firefly" -> R.drawable.notification_play_bg_firefly
+        "rain" -> R.drawable.notification_play_bg_rain
+        else -> R.drawable.notification_play_bg
     }
 
     private fun buildNotification(exo: ExoPlayer): Notification {
@@ -578,9 +1180,28 @@ class PlaybackService : MediaSessionService() {
         val prevIntent = servicePendingIntent(ACTION_PREV, 1)
         val toggleIntent = servicePendingIntent(ACTION_TOGGLE, 2)
         val nextIntent = servicePendingIntent(ACTION_NEXT, 3)
-        val stopIntent = servicePendingIntent(ACTION_STOP, 4)
+        val stopIntent = stopPendingIntent(ACTION_STOP, 4)
+        val likeIntent = servicePendingIntent(ACTION_LIKE, 5)
+        val lyricsLaunch = Intent(this, MainActivity::class.java).apply {
+            setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(EXTRA_OPEN_LYRICS, true)
+        }
+        val lyricsIntent = PendingIntent.getActivity(this, 6, lyricsLaunch, flags)
 
-        val views = RemoteViews(packageName, R.layout.notification_player)
+        val compact = useCompactNotification()
+        val views = RemoteViews(
+            packageName,
+            if (compact) R.layout.notification_player_compact
+            else R.layout.notification_player,
+        )
+        views.setTextViewText(
+            R.id.notif_status,
+            when {
+                playing && compact -> "♪ 播放中"
+                playing -> "♪ 正在播放"
+                else -> "♪ 已暂停"
+            },
+        )
         views.setTextViewText(R.id.notif_title, title)
         views.setTextViewText(R.id.notif_artist, artist)
         if (bitmap != null) {
@@ -588,11 +1209,23 @@ class PlaybackService : MediaSessionService() {
         } else {
             views.setImageViewResource(R.id.notif_cover, R.drawable.ic_brand_badge)
         }
+        // 播放按钮的主题底色与图标拆成两层 ImageView，全部用 setImageViewResource 切换。
+        // 绝不调用 RemoteViews.setInt 反射（setBackgroundResource / setColorFilter）：
+        // 在部分国产 ROM 的 SystemUI 里，反射 action inflate 失败会抛 ActionException，
+        // 进而以 RemoteServiceException: Bad notification for startForeground 让 App 一播放就闪退。
+        views.setImageViewResource(R.id.notif_play_bg, playBgFor(themeKey))
         views.setImageViewResource(
-            R.id.notif_play,
+            R.id.notif_play_icon,
             if (playing) R.drawable.ic_notif_pause else R.drawable.ic_notif_play,
         )
+        views.setImageViewResource(
+            R.id.notif_like,
+            if (liked) R.drawable.ic_notif_heart_filled else R.drawable.ic_notif_heart,
+        )
         views.setOnClickPendingIntent(R.id.notif_root, contentIntent)
+        views.setOnClickPendingIntent(R.id.notif_collapse, contentIntent)
+        views.setOnClickPendingIntent(R.id.notif_like, likeIntent)
+        views.setOnClickPendingIntent(R.id.notif_lyrics, lyricsIntent)
         views.setOnClickPendingIntent(R.id.notif_prev, prevIntent)
         views.setOnClickPendingIntent(R.id.notif_play, toggleIntent)
         views.setOnClickPendingIntent(R.id.notif_next, nextIntent)
@@ -623,6 +1256,20 @@ class PlaybackService : MediaSessionService() {
             style.setMediaSession(session.platformToken)
         }
 
+        val likeAction = Notification.Action.Builder(
+            Icon.createWithResource(
+                this,
+                if (liked) R.drawable.ic_notif_heart_filled else R.drawable.ic_notif_heart,
+            ),
+            if (liked) "取消喜欢" else "喜欢",
+            likeIntent,
+        ).build()
+        val lyricsAction = Notification.Action.Builder(
+            Icon.createWithResource(this, R.drawable.ic_notif_lyrics),
+            "歌词",
+            lyricsIntent,
+        ).build()
+
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_yuune)
             .setContentTitle(title)
@@ -634,20 +1281,27 @@ class PlaybackService : MediaSessionService() {
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setOngoing(playing)
-            .setColor(0xFF8C4A4A.toInt())
+            .setColor(themeAccent)
             .setStyle(style)
-            .setCustomContentView(views)
-            .setCustomBigContentView(views)
             .addAction(actions[0])
             .addAction(actions[1])
             .addAction(actions[2])
-        if (bitmap != null) {
-            builder.setLargeIcon(bitmap)
-        } else {
+            .addAction(likeAction)
+            .addAction(lyricsAction)
+
+        if (USE_SYSTEM_MEDIA_TEMPLATE) {
+            // 走系统媒体模板：不设 customContentView，系统才会把通知当成「媒体通知」渲染。
+            // 左侧的封面位用 largeIcon 填上（有封面用封面，没有用品牌徽章兜底），
+            // 这样左侧显示的是封面而不是应用图标。
             builder.setLargeIcon(
-                Icon.createWithResource(this, R.drawable.ic_brand_badge),
+                bitmap?.let { Icon.createWithBitmap(it) }
+                    ?: Icon.createWithResource(this, R.drawable.ic_brand_badge),
             )
+        } else {
+            builder.setCustomContentView(views).setCustomBigContentView(views)
         }
+        // 注意：走自定义 RemoteViews 时不能设 largeIcon —— 系统会在自定义内容左侧
+        // 再画一个大图标，把播放信息挤窄；只有走系统媒体模板时 largeIcon 才是封面位。
         return builder.build()
     }
 
@@ -718,6 +1372,11 @@ class PlaybackService : MediaSessionService() {
 
     /** 在主线程读取 ExoPlayer 的实时播放快照（位置 / 时长 / 状态）。 */
     fun snapshotState(): PlaybackBus.State? {
+        // 兜底：ExoPlayer 只能在主线程访问。任何线程误调都退回最近一次快照，
+        // 宁可读到略旧的数据，也不能抛 IllegalStateException 让进程崩溃。
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            return PlaybackBus.lastState
+        }
         val exo = player ?: return null
         val status = when {
             exo.playerError != null -> "error"

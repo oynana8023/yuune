@@ -21,11 +21,13 @@ import {
   playerSeekToIndex,
   playerSetRepeatMode,
   playerSetShuffle,
+  playerSetSleepTimer,
   playerSetVolume,
   playerSkipNext,
   playerSkipPrevious,
   requestNotificationPermission,
   subscribePlaybackState,
+  subscribeUiEvent,
 } from '../../native/bridge';
 import { useLibrary } from '../library/LibraryProvider';
 import { usePlugins } from '../plugins/PluginProvider';
@@ -40,7 +42,6 @@ import {
 } from './queue';
 
 const MAX_PERSISTED_QUEUE = 200;
-const SLEEP_FADE_MS = 30000;
 const PREPARE_CONCURRENCY = 4;
 
 export interface SleepTimerState {
@@ -94,7 +95,7 @@ interface SessionData {
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { settings, loaded: settingsLoaded } = useSettings();
   const { recordPlay, recordListenTime } = useLibrary();
-  const { resolveTrack } = usePlugins();
+  const { resolveTrack, findSourceCandidates } = usePlugins();
 
   const [sessionReady, setSessionReady] = useState(false);
   const [queue, setQueue] = useState<Track[]>([]);
@@ -128,7 +129,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const lastPositionSaveRef = useRef(0);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const notificationAskedRef = useRef(false);
-  const errorRetryRef = useRef<{ trackId: string; at: number } | null>(null);
+  // 播放请求令牌：每次 playTracks 递增，异步解析完成后校验，丢弃过期请求，
+  // 防止快速切歌时旧请求后完成覆盖新请求（"点了B却播A"的根因）
+  const playRequestRef = useRef(0);
+  const errorRetryRef = useRef<{
+    trackId: string;
+    at: number;
+    triedIds: string[];
+  } | null>(null);
 
   const applyStatus = useCallback((next: PlaybackStatus) => {
     statusRef.current = next;
@@ -330,8 +338,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (tracks.length === 0) {
         return;
       }
+      // 令牌自增：只有最后一次 playTracks 调用有权落地播放状态
+      const requestId = playRequestRef.current + 1;
+      playRequestRef.current = requestId;
       try {
         const prepared = await prepareQueue(tracks, startIndex);
+        // 解析是异步的，期间用户可能又点了别的歌；过期请求直接丢弃
+        if (playRequestRef.current !== requestId) {
+          return;
+        }
         const startTrack = prepared.tracks[prepared.startIndex];
         const maxStart =
           startTrack.duration > 0
@@ -360,6 +375,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           void requestNotificationPermission();
         }
       } catch (error) {
+        // 过期请求被新请求取代，其错误无意义，不要覆盖新播放状态
+        if (playRequestRef.current !== requestId) {
+          return;
+        }
         const message =
           error instanceof Error ? error.message : '播放失败，请稍后重试';
         applyStatus('error');
@@ -582,12 +601,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     (minutes: number) => {
       if (minutes <= 0) {
         setSleepTimer(null);
+        void playerSetSleepTimer(0);
         void playerSetVolume(1);
         return;
       }
       const endsAt = Date.now() + minutes * 60000;
       setSleepRemainingMs(minutes * 60000);
       setSleepTimer({ minutes, endsAt });
+      // 真正的计时交给原生播放服务：App 进后台 JS 会被挂起，
+      // 只有原生层才能保证到点就停，而不是回到前台才停。
+      void playerSetSleepTimer(minutes);
       showNotice(`已开启 ${minutes} 分钟睡眠定时`);
     },
     [showNotice],
@@ -596,6 +619,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const cancelSleepTimer = useCallback(() => {
     setSleepTimer(null);
     setSleepRemainingMs(0);
+    void playerSetSleepTimer(0);
     void playerSetVolume(1);
   }, []);
 
@@ -603,6 +627,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     await playerClearQueue();
     nativeLoadedRef.current = false;
     lastRecordedRef.current = null;
+    void playerSetSleepTimer(0);
     setSleepTimer(null);
     setSleepRemainingMs(0);
     applyQueue([], -1);
@@ -615,29 +640,71 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const subscription = subscribePlaybackState(event => {
       if (event.status === 'error' && statusRef.current !== 'error') {
-        showNotice('播放失败，请检查网络或音源');
         const failedTrack = queueRef.current[indexRef.current];
         const lastRetry = errorRetryRef.current;
+        const inCooldown =
+          lastRetry &&
+          lastRetry.trackId === failedTrack?.id &&
+          Date.now() - lastRetry.at < 15000;
         if (
           failedTrack &&
           failedTrack.source === 'plugin' &&
           failedTrack.pluginId &&
-          !(
-            lastRetry &&
-            lastRetry.trackId === failedTrack.id &&
-            Date.now() - lastRetry.at < 15000
-          )
+          !inCooldown
         ) {
-          // 临时播放地址可能已过期：重新解析当前曲目并原地替换一次
-          errorRetryRef.current = { trackId: failedTrack.id, at: Date.now() };
-          void resolveTrack({ ...failedTrack, resolved: true })
-            .then(resolved => {
-              if (queueRef.current[indexRef.current]?.id === failedTrack.id) {
-                return replaceCurrentTrack(resolved);
+          // 自动换源：先重解析原曲（临时地址过期场景），失败再依次尝试同歌其他音源。
+          // 用 series 记录本轮已尝试的曲目 id，避免多个音源循环重试。
+          errorRetryRef.current = {
+            trackId: failedTrack.id,
+            at: Date.now(),
+            triedIds: [failedTrack.id],
+          };
+          void (async () => {
+            const stillCurrent = () =>
+              queueRef.current[indexRef.current]?.id === failedTrack.id;
+            // 第一步：地址可能过期，重解析原曲目
+            try {
+              const refreshed = await resolveTrack({
+                ...failedTrack,
+                resolved: true,
+              });
+              if (refreshed.uri && stillCurrent()) {
+                await replaceCurrentTrack(refreshed);
+                return;
               }
-              return undefined;
-            })
-            .catch(() => undefined);
+            } catch {
+              // 重解析失败，继续找候选源
+            }
+            if (!stillCurrent()) {
+              return;
+            }
+            // 第二步：找同歌的其他音源候选，逐个解析，第一个能播的替换上去
+            try {
+              const candidates = await findSourceCandidates(failedTrack);
+              for (const candidate of candidates) {
+                if (!stillCurrent()) {
+                  return;
+                }
+                try {
+                  const resolved = await resolveTrack(candidate);
+                  if (resolved.uri && stillCurrent()) {
+                    await replaceCurrentTrack(resolved);
+                    showNotice('已自动切换到其他音源');
+                    return;
+                  }
+                } catch {
+                  // 该候选不可用，试下一个
+                }
+              }
+            } catch {
+              // 候选搜索失败，落到统一提示
+            }
+            if (stillCurrent()) {
+              showNotice('播放失败，请检查网络或音源');
+            }
+          })();
+        } else {
+          showNotice('播放失败，请检查网络或音源');
         }
       }
       if (event.status) {
@@ -669,6 +736,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     applyStatus,
     showNotice,
     resolveTrack,
+    findSourceCandidates,
     replaceCurrentTrack,
   ]);
 
@@ -747,7 +815,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [currentTrack, status, recordPlay, flushListenTick]);
 
-  // 睡眠定时：最后 30 秒渐弱并暂停
+  // 睡眠定时：界面倒计时。
+  // 计时与到点停播都在原生 PlaybackService 里（Handler + AlarmManager），
+  // 这里只负责把剩余时间画出来，并兜底清理已过期的状态。
   useEffect(() => {
     if (!sleepTimer) {
       setSleepRemainingMs(0);
@@ -756,29 +826,35 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const tick = () => {
       const remaining = sleepTimer.endsAt - Date.now();
       if (remaining <= 0) {
-        setSleepTimer(null);
         setSleepRemainingMs(0);
-        void playerSetVolume(1);
-        if (
-          statusRef.current === 'playing' ||
-          statusRef.current === 'buffering'
-        ) {
-          applyStatus('paused');
-          void playerPause();
-        }
-        showNotice('睡眠定时已结束');
+        setSleepTimer(null);
         return;
       }
       setSleepRemainingMs(remaining);
-      if (remaining <= SLEEP_FADE_MS) {
-        const volume = Math.max(0.05, remaining / SLEEP_FADE_MS);
-        void playerSetVolume(volume);
-      }
     };
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [sleepTimer, applyStatus, showNotice]);
+  }, [sleepTimer]);
+
+  // 原生定时到点后会发 sleepTimerEnded：把界面状态收干净
+  useEffect(() => {
+    const sub = subscribeUiEvent(event => {
+      if (event !== 'sleepTimerEnded') {
+        return;
+      }
+      setSleepTimer(null);
+      setSleepRemainingMs(0);
+      showNotice('睡眠定时已结束');
+      if (
+        statusRef.current === 'playing' ||
+        statusRef.current === 'buffering'
+      ) {
+        applyStatus('paused');
+      }
+    });
+    return () => sub.remove();
+  }, [applyStatus, showNotice]);
 
   const progress = useMemo<PlayerProgressValue>(
     () => ({ position, duration }),

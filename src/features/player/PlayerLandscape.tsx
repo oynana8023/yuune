@@ -76,6 +76,8 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   const { width, height } = useWindowDimensions();
   const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
   const playing = props.status === 'playing' || props.status === 'buffering';
+  // v0.31：歌名大小可调（默认 1），横屏歌名适度缩小
+  const titleScale = props.titleScale ?? 1;
 
   const isMint = props.layout === 'minimal';
   const isGlass = props.layout === 'theater';
@@ -274,7 +276,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         controlPanelBorder: 'rgba(255,255,255,0.16)',
       };
 
-  const renderLyrics = (lyricsWidth: number) => {
+  const renderLyrics = (areaWidth: number) => {
     if (lines.length === 0) {
       return (
         <LyricsPlaceholder
@@ -290,28 +292,31 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         />
       );
     }
+    // v0.31：横屏歌词区占 2/3，空间充足，固定显示 6 行（上下各 3 行）形成呼吸感，
+    // 不再受手机横屏 compact 的 3 行限制。
+    const landscapeLineCount = compact ? 5 : 7;
     const common = {
       lines,
       activeIndex: activeLineIndex,
-      maxWidth: lyricsWidth,
+      maxWidth: areaWidth,
       compact: lyricsCompact,
       lyricColor: props.lyricColor,
       lyricScale: props.lyricScale,
       onPressLine: (line: LyricLine) => props.onSeek(line.time),
     };
     if (isMint) {
-      return <MintLyrics {...common} />;
+      return <MintLyrics {...common} lineCount={landscapeLineCount} />;
     }
     if (isGlass) {
-      return <GlassLyrics {...common} />;
+      return <GlassLyrics {...common} radiusCount={Math.floor(landscapeLineCount / 2)} />;
     }
     if (isDisc) {
-      return <KineticLyrics {...common} width={Math.min(lyricsWidth, 560)} />;
+      return <KineticLyrics {...common} lineCount={landscapeLineCount} width={Math.min(areaWidth, 560)} />;
     }
-    return <EditorialLyrics {...common} />;
+    return <EditorialLyrics {...common} lineCount={landscapeLineCount} />;
   };
 
-  const glassPanel = (lyricsWidth: number, minimal = false) => (
+  const glassPanel = (areaWidth: number, minimal = false) => (
     <View style={[styles.glassPanel, minimal ? styles.phoneGlassPanel : null]}>
       <View pointerEvents="none" style={styles.glassPanelSheen} />
       <View pointerEvents="none" style={styles.glassPanelSheenLower} />
@@ -323,11 +328,11 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           <SpectrumBars playing={playing} count={29} height={22} />
         </View>
       ) : null}
-      <View style={styles.flex}>{renderLyrics(lyricsWidth)}</View>
+      <View style={styles.flex}>{renderLyrics(areaWidth)}</View>
       {!minimal ? (
         <View style={styles.glassWave}>
           <NeonWave
-            width={Math.min(lyricsWidth, 300)}
+            width={Math.min(areaWidth, 300)}
             height={30}
             playing={playing}
           />
@@ -379,14 +384,15 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   );
 
   const headerNode = (
-    <View style={styles.lyricsHeader}>
+    <View style={[styles.lyricsHeader, { paddingBottom: compact ? 14 : 20 }]}>
       <Text
         numberOfLines={1}
         style={[
           styles.lyricsHeaderTitle,
           {
             color: palette.title,
-            fontSize: compact ? 19 : wide ? 25 : 22,
+            // v0.31：横屏歌名适度缩小（原 compact19/wide25/normal22 → 16/21/19），受 titleScale 调节
+            fontSize: Math.round((compact ? 16 : wide ? 21 : 19) * titleScale),
           },
         ]}
       >
@@ -398,7 +404,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           styles.lyricsHeaderArtist,
           {
             color: palette.textMuted,
-            fontSize: compact ? 12 : wide ? 14 : 13,
+            fontSize: Math.round((compact ? 11 : wide ? 13 : 12) * titleScale),
           },
         ]}
       >
@@ -498,8 +504,14 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         <Image
           source={{ uri: track.artworkUri }}
           resizeMode="cover"
-          blurRadius={48}
-          style={[StyleSheet.absoluteFill, { opacity: isGlass ? 0.74 : 0.62 }]}
+          blurRadius={Math.min(Math.max(props.ambientBlur ?? 14, 0), 48)}
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              opacity: isGlass ? 0.74 : 0.62,
+              transform: [{ scale: 1.35 }],
+            },
+          ]}
         />
       ) : null}
       {isGlass ? (

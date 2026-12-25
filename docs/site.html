@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>予音 Yuune · 你喜欢音乐，我喜欢你</title>
+<style>
+  :root{
+    --bg:#070d16; --bg2:#0b1422; --card:rgba(255,255,255,.045);
+    --line:rgba(255,255,255,.09); --text:#eef3fb; --muted:#9aa9c0;
+    --cyan:#5eead4; --blue:#60a5fa; --pink:#f472b6; --violet:#a78bfa;
+    --gold:#fbbf24; --green:#34d399;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--text); line-height:1.7; overflow-x:hidden;
+  }
+  #fireflies{position:fixed;inset:0;z-index:0;pointer-events:none}
+  .wrap{position:relative;z-index:1;max-width:1140px;margin:0 auto;padding:0 22px}
+  a{color:var(--blue);text-decoration:none}
+  a:hover{filter:brightness(1.18)}
+
+  /* Nav */
+  nav{position:sticky;top:0;z-index:10;backdrop-filter:blur(18px);background:rgba(7,13,22,.72);border-bottom:1px solid var(--line)}
+  nav .wrap{display:flex;align-items:center;justify-content:space-between;height:66px}
+  .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:17px;letter-spacing:.02em}
+  .brand img{width:34px;height:34px;border-radius:10px}
+  .navlinks{display:flex;gap:26px;font-size:14px;color:var(--muted)}
+  .navlinks a{color:var(--muted)}
+  .navlinks a:hover{color:var(--text)}
+  .navbtn{background:linear-gradient(135deg,#3b82f6,#06b6d4);color:#03131f!important;font-weight:700;padding:8px 18px;border-radius:999px;font-size:13px}
+  @media(max-width:720px){.navlinks{display:none}}
+
+  /* Hero */
+  header{padding:74px 0 40px;text-align:center;position:relative}
+  .halo{position:absolute;left:50%;top:-40px;transform:translateX(-50%);width:680px;height:420px;
+    background:radial-gradient(ellipse at center,rgba(96,165,250,.22),rgba(167,139,250,.12) 45%,transparent 72%);
+    filter:blur(20px);pointer-events:none}
+  .hero-logo{width:96px;height:96px;border-radius:26px;box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.14);display:block;margin:0 auto 22px}
+  .hero-badge{display:inline-block;font-size:12px;color:var(--cyan);border:1px solid rgba(94,234,212,.3);background:rgba(94,234,212,.08);padding:5px 14px;border-radius:999px;margin-bottom:18px}
+  h1{font-size:clamp(38px,7vw,64px);font-weight:800;letter-spacing:.04em;line-height:1.15;
+    background:linear-gradient(120deg,#fff 20%,#a5d8ff 55%,#f0abfc 90%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .slogan{font-size:clamp(17px,2.6vw,22px);color:#cbd8ea;margin:14px 0 8px;font-weight:500}
+  .sub{color:var(--muted);font-size:15px;max-width:640px;margin:0 auto}
+  .cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:30px 0 12px}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:13px 26px;border-radius:999px;font-weight:700;font-size:15px;transition:transform .18s,box-shadow .18s}
+  .btn:hover{transform:translateY(-2px)}
+  .btn-primary{background:linear-gradient(135deg,#3b82f6,#22d3ee);color:#03131f;box-shadow:0 12px 30px rgba(59,130,246,.3)}
+  .btn-ghost{border:1px solid var(--line);color:var(--text);background:rgba(255,255,255,.04)}
+  .chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+  .chip{font-size:12px;color:var(--muted);background:var(--card);border:1px solid var(--line);padding:4px 12px;border-radius:999px}
+
+  /* section */
+  section{padding:64px 0;scroll-margin-top:70px}
+  .eyebrow{font-size:12px;letter-spacing:.22em;color:var(--cyan);text-transform:uppercase;font-weight:700;margin-bottom:10px}
+  h2{font-size:clamp(26px,4vw,36px);font-weight:800;letter-spacing:.01em;margin-bottom:10px}
+  .sechead{text-align:center;margin-bottom:36px}
+  .sechead p{color:var(--muted);max-width:620px;margin:0 auto;font-size:15px}
+
+  /* Stage switcher */
+  .stage-box{display:grid;grid-template-columns:1.05fr .95fr;gap:36px;align-items:center;
+    background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.02));
+    border:1px solid var(--line);border-radius:28px;padding:30px}
+  @media(max-width:860px){.stage-box{grid-template-columns:1fr;text-align:center}}
+  .stage-phone{position:relative;max-width:280px;margin:0 auto}
+  .stage-phone .frame{padding:9px;border-radius:38px;background:linear-gradient(145deg,#2a3446,#0e1624);box-shadow:0 26px 60px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.12)}
+  .stage-phone img{width:100%;display:block;border-radius:30px;transition:opacity .3s}
+  .stage-info h3{font-size:24px;margin:6px 0 10px}
+  .stage-info p{color:var(--muted);font-size:15px;margin-bottom:20px}
+  .stage-tabs{display:flex;gap:10px;flex-wrap:wrap}
+  @media(max-width:860px){.stage-tabs{justify-content:center}}
+  .tab{cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--muted);padding:9px 16px;border-radius:12px;font-size:13px;transition:.2s}
+  .tab.active{color:#04131f;background:linear-gradient(135deg,#7dd3fc,#a78bfa);border-color:transparent;font-weight:700}
+  .stage-points{list-style:none;margin-top:20px;display:grid;gap:8px}
+  .stage-points li{color:#cbd8ea;font-size:14px;padding-left:20px;position:relative}
+  .stage-points li::before{content:"✦";position:absolute;left:0;color:var(--cyan)}
+
+  /* feature cards */
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  @media(max-width:860px){.grid{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:580px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px;transition:transform .2s,border-color .2s}
+  .card:hover{transform:translateY(-4px);border-color:rgba(96,165,250,.35)}
+  .card .ico{font-size:26px;margin-bottom:10px;display:block}
+  .card h3{font-size:17px;margin-bottom:7px}
+  .card p{color:var(--muted);font-size:14px}
+  .card.wide{grid-column:span 2}
+  @media(max-width:580px){.card.wide{grid-column:span 1}}
+
+  /* scenes */
+  .scenes{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+  @media(max-width:860px){.scenes{grid-template-columns:repeat(3,1fr)}}
+  .scene{border-radius:18px;padding:22px 12px;text-align:center;border:1px solid var(--line);cursor:pointer;transition:transform .2s}
+  .scene:hover{transform:translateY(-4px)}
+  .scene .e{font-size:28px;display:block;margin-bottom:8px}
+  .scene b{font-size:15px;display:block}
+  .scene small{color:rgba(255,255,255,.72);font-size:11px}
+  .s-snow{background:linear-gradient(160deg,#1e3a5f,#0b1a2e)}
+  .s-meteor{background:linear-gradient(160deg,#2a1b4a,#0d0a24)}
+  .s-maple{background:linear-gradient(160deg,#5a2618,#24100c)}
+  .s-sakura{background:linear-gradient(160deg,#5a2b45,#241222)}
+  .s-firefly{background:linear-gradient(160deg,#12362f,#081a18)}
+  .s-rain{background:linear-gradient(160deg,#1b2b45,#0a1320)}
+
+  /* gallery */
+  .gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  @media(max-width:720px){.gallery{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:460px){.gallery{grid-template-columns:1fr}}
+  .shot{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:10px;transition:transform .2s}
+  .shot:hover{transform:translateY(-4px)}
+  .shot img{width:100%;display:block;border-radius:13px}
+  .shot .cap{text-align:center;font-size:13px;color:var(--muted);padding:11px 0 3px}
+
+  /* download */
+  .dl{background:linear-gradient(150deg,rgba(59,130,246,.14),rgba(167,139,250,.1) 50%,rgba(244,114,182,.1));
+    border:1px solid rgba(96,165,250,.28);border-radius:26px;padding:38px;text-align:center}
+  .dl-links{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:26px 0 18px}
+  .dl a.btn{font-size:14px}
+  .dl .note{color:var(--muted);font-size:12px;line-height:2}
+  .dl code{background:rgba(0,0,0,.35);padding:2px 6px;border-radius:5px;font-size:11px;word-break:break-all}
+
+  footer{border-top:1px solid var(--line);padding:34px 0 48px;text-align:center;color:var(--muted);font-size:13px}
+  footer img{width:34px;height:34px;border-radius:10px;display:block;margin:0 auto 12px}
+  .reveal{opacity:0;transform:translateY(20px);transition:opacity .6s,transform .6s}
+  .reveal.in{opacity:1;transform:none}
+</style>
+</head>
+<body>
+<canvas id="fireflies"></canvas>
+
+<nav>
+  <div class="wrap">
+    <div class="brand"><img src="../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="予音" /> 予音 Yuune</div>
+    <div class="navlinks">
+      <a href="#stage">舞台</a>
+      <a href="#features">特性</a>
+      <a href="#scenes">主题场景</a>
+      <a href="#gallery">真机画廊</a>
+      <a href="#download" class="navbtn">立即下载</a>
+    </div>
+  </div>
+</nav>
+
+<header>
+  <div class="halo"></div>
+  <div class="wrap">
+    <img class="hero-logo" src="../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="予音 Yuune" />
+    <div class="hero-badge">v0.39.0 · Android 12 ~ 16 · AGPL-3.0</div>
+    <h1>予音 Yuune</h1>
+    <p class="slogan">你喜欢音乐，我喜欢你 ~</p>
+    <p class="sub">高颜值、轻量、响应快、可玩性高的移动端音乐播放器。<br/>本地曲库 + 外接音源，把每一次听歌都变成一场声与光的演出。</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="#download">⬇ 下载 APP</a>
+      <a class="btn btn-ghost" href="#gallery">📷 看真机实拍</a>
+    </div>
+    <div class="chips">
+      <span class="chip">4 套歌词舞台</span>
+      <span class="chip">6 套主题场景</span>
+      <span class="chip">原生睡眠定时</span>
+      <span class="chip">系统媒体通知栏</span>
+      <span class="chip">MusicFree 音源兼容</span>
+      <span class="chip">纯本地 · 无账号</span>
+    </div>
+  </div>
+</header>
+
+<section id="stage">
+  <div class="wrap reveal">
+    <div class="sechead">
+      <div class="eyebrow">声光舞台</div>
+      <h2>同一首歌，不同的心情</h2>
+      <p>四套独立歌词舞台，随封面取色、随天气入戏。点选下方标签，切换真机效果。</p>
+    </div>
+    <div class="stage-box">
+      <div class="stage-phone"><div class="frame"><img id="stageImg" src="screenshots/01-stage-glass.jpg" alt="舞台预览" /></div></div>
+      <div class="stage-info">
+        <div class="eyebrow" id="stageEyebrow">STAGE 01</div>
+        <h3 id="stageTitle">玻璃歌词卡</h3>
+        <p id="stageDesc">磨砂玻璃卡片托起居中高亮的歌词，顶部彩色频谱随节奏跳动，底部声波与进度相映。</p>
+        <div class="stage-tabs">
+          <div class="tab active" data-i="0">舞台 1 · 玻璃</div>
+          <div class="tab" data-i="1">舞台 2 · 粉霞</div>
+          <div class="tab" data-i="2">舞台 3 · 沉浸</div>
+        </div>
+        <ul class="stage-points">
+          <li>歌词颜色 / 字号、歌名字号、背景朦胧、歌词延迟 5 项独立微调并持久化</li>
+          <li>封面取色主题，按钮与高亮跟随当前封面</li>
+          <li>竖屏 / 横屏两套完全独立布局，大屏自适应</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap reveal">
+    <div class="sechead">
+      <div class="eyebrow">核心特性</div>
+      <h2>为「好听」也好看而造</h2>
+      <p>从曲库到播放、从通知栏到睡眠定时，每一处细节都反复打磨。</p>
+    </div>
+    <div class="grid">
+      <div class="card"><span class="ico">🎼</span><h3>本地曲库 &amp; 智能补齐</h3><p>MediaStore 扫描、搜索、专辑 / 歌手聚合；自动清洗标签，并从已启用音源补齐缺失封面、歌手、专辑与歌词。</p></div>
+      <div class="card"><span class="ico">🔊</span><h3>Media3 播放核心</h3><p>ExoPlayer 前台服务 + MediaSession，队列、循环 / 随机、音频焦点、续听进度恢复、播放地址自动刷新。</p></div>
+      <div class="card"><span class="ico">🔌</span><h3>MusicFree 音源插件</h3><p>声明式 JSON 与 .js 音源双支持，隔离 WebView 沙箱仅开放网络桥接；本地 / 网络导入、同歌换源。</p></div>
+      <div class="card wide"><span class="ico">🌙</span><h3>原生睡眠定时 · 后台到点即停</h3><p>由播放服务用 Handler + AlarmManager 计时，息屏持有唤醒锁；最后 30 秒渐弱，到点直接停播、清队列、移除通知并结束后台服务。支持 10 / 15 / 30 / 60 分钟预设与 1–600 分钟自定义。</p></div>
+      <div class="card"><span class="ico">📱</span><h3>系统媒体通知栏</h3><p>MediaStyle 媒体模板适配 vivo / 小米等国产 ROM，左侧专辑封面、播放信息铺满整行，支持锁屏与耳机媒体键。</p></div>
+      <div class="card"><span class="ico">📋</span><h3>崩溃日志可查可传</h3><p>「我的 → 崩溃日志」等宽可滚动查看，一键复制 / 一键清除，问题反馈不再靠截图。</p></div>
+      <div class="card"><span class="ico">📊</span><h3>听歌回顾 · 纯本地</h3><p>播放次数、听歌分钟、收藏、歌单、最近播放，全部保存在本机，无账号、不上传。</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="scenes">
+  <div class="wrap reveal">
+    <div class="sechead">
+      <div class="eyebrow">全局主题场景</div>
+      <h2>四季与天气，都在背景里</h2>
+      <p>远 / 中 / 近景分层矢量场景 + 动态粒子，深浅色各配一套；按设备性能自动降载，也可一键减弱动效。</p>
+    </div>
+    <div class="scenes">
+      <div class="scene s-snow"><span class="e">❄️</span><b>飘雪</b><small>远山落雪</small></div>
+      <div class="scene s-meteor"><span class="e">☄️</span><b>流星雨</b><small>夜空流萤</small></div>
+      <div class="scene s-maple"><span class="e">🍁</span><b>枫叶</b><small>秋林赤枫</small></div>
+      <div class="scene s-sakura"><span class="e">🌸</span><b>樱花</b><small>春风粉樱</small></div>
+      <div class="scene s-firefly"><span class="e">✨</span><b>萤火</b><small>林间微光</small></div>
+      <div class="scene s-rain"><span class="e">🌧️</span><b>雨夜</b><small>檐下雨丝</small></div>
+    </div>
+  </div>
+</section>
+
+<section id="gallery">
+  <div class="wrap reveal">
+    <div class="sechead">
+      <div class="eyebrow">真机画廊</div>
+      <h2>每一屏，都有细节</h2>
+      <p>以下均为真实设备截图，不使用渲染样机。</p>
+    </div>
+    <div class="gallery">
+      <div class="shot"><img src="screenshots/01-stage-glass.jpg" alt="玻璃歌词卡" /><div class="cap">舞台 1 · 玻璃歌词卡</div></div>
+      <div class="shot"><img src="screenshots/02-stage-blush.jpg" alt="粉霞斜切" /><div class="cap">舞台 2 · 粉霞斜切</div></div>
+      <div class="shot"><img src="screenshots/03-stage-cover.jpg" alt="沉浸封面" /><div class="cap">舞台 3 · 沉浸封面</div></div>
+      <div class="shot"><img src="screenshots/06-discover.jpg" alt="发现页" /><div class="cap">发现 · 曲库与最近播放</div></div>
+      <div class="shot"><img src="screenshots/05-me.jpg" alt="我的页" /><div class="cap">我的 · 听歌回顾与歌单</div></div>
+      <div class="shot"><img src="screenshots/04-settings.jpg" alt="设置页" /><div class="cap">设置 · 主题与舞台布局</div></div>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap reveal">
+    <div class="dl">
+      <div class="eyebrow">立即体验</div>
+      <h2>把予音装进口袋</h2>
+      <p class="sub">两版功能与架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，与旧版同一签名，可直接覆盖安装。</p>
+      <div class="dl-links">
+        <a class="btn btn-primary" href="https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U&v=390">下载页</a>
+        <a class="btn btn-ghost" href="https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.39.0-lite.apk?sharecode=ELQVZ65W4U&v=390">精简版 19,250,504 B</a>
+        <a class="btn btn-ghost" href="https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.39.0.apk?sharecode=ELQVZ65W4U&v=390">完整版 38,254,520 B</a>
+      </div>
+      <div class="note">
+        精简版 MD5 <code>f45df093990491ada6874e755ae60c57</code> · 完整版 MD5 <code>f1f1d7a0ab3517ef5631d16367ee38b3</code><br/>
+        包名 <code>com.yuune.app</code> · v0.39.0 · versionCode 32 · 开源协议 AGPL-3.0
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <img src="../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="予音" />
+    <b>予音 Yuune</b> · 你喜欢音乐，我喜欢你 ~<br/>
+    React Native 0.89 · Kotlin · Media3 · AGPL-3.0
+  </div>
+</footer>
+
+<script>
+  // 舞台切换
+  var stages = [
+    {img:'screenshots/01-stage-glass.jpg', eyebrow:'STAGE 01', title:'玻璃歌词卡', desc:'磨砂玻璃卡片托起居中高亮的歌词，顶部彩色频谱随节奏跳动，底部声波与进度相映。'},
+    {img:'screenshots/02-stage-blush.jpg', eyebrow:'STAGE 02', title:'粉霞斜切', desc:'侧面圆盘露出封面一隅，粉霞渐变铺满舞台，歌词渐隐排布，按钮随封面取色。'},
+    {img:'screenshots/03-stage-cover.jpg', eyebrow:'STAGE 03', title:'沉浸封面', desc:'大幅封面铺陈上半屏，深蓝余韵承接歌词，把注意力完全交还给音乐本身。'}
+  ];
+  var stageImg = document.getElementById('stageImg');
+  document.querySelectorAll('.tab').forEach(function(tab){
+    tab.addEventListener('click', function(){
+      document.querySelectorAll('.tab').forEach(function(t){t.classList.remove('active');});
+      tab.classList.add('active');
+      var s = stages[+tab.getAttribute('data-i')];
+      stageImg.style.opacity = '0';
+      setTimeout(function(){
+        stageImg.src = s.img;
+        document.getElementById('stageEyebrow').textContent = s.eyebrow;
+        document.getElementById('stageTitle').textContent = s.title;
+        document.getElementById('stageDesc').textContent = s.desc;
+        stageImg.style.opacity = '1';
+      }, 180);
+    });
+  });
+
+  // 滚动渐入
+  var io = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, {threshold:.08});
+  document.querySelectorAll('.reveal').forEach(function(el){ io.observe(el); });
+
+  // 萤火粒子（呼应「萤火」主题）
+  var c = document.getElementById('fireflies'), ctx = c.getContext('2d'), pts = [];
+  function resize(){ c.width = innerWidth; c.height = innerHeight; }
+  resize(); addEventListener('resize', resize);
+  for(var i=0;i<46;i++) pts.push({x:Math.random()*c.width,y:Math.random()*c.height,r:Math.random()*1.8+.5,
+    vx:(Math.random()-.5)*.25,vy:(Math.random()-.5)*.25,a:Math.random()*.6+.2,ph:Math.random()*6.28});
+  function draw(){
+    ctx.clearRect(0,0,c.width,c.height);
+    pts.forEach(function(p){
+      p.x+=p.vx; p.y+=p.vy; p.ph+=.02;
+      if(p.x<0)p.x=c.width; if(p.x>c.width)p.x=0; if(p.y<0)p.y=c.height; if(p.y>c.height)p.y=0;
+      var alpha = p.a * (.55 + .45*Math.sin(p.ph));
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,6.28);
+      ctx.fillStyle = 'rgba(125,211,252,'+alpha.toFixed(3)+')'; ctx.fill();
+    });
+    requestAnimationFrame(draw);
+  }
+  draw();
+</script>
+</body>
+</html>

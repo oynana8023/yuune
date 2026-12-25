@@ -18,6 +18,7 @@ object PlaybackBus {
         private set
 
     private val listeners = CopyOnWriteArrayList<(State) -> Unit>()
+    private val uiListeners = CopyOnWriteArrayList<(String) -> Unit>()
 
     fun addListener(listener: (State) -> Unit) {
         listeners.add(listener)
@@ -25,6 +26,21 @@ object PlaybackBus {
 
     fun removeListener(listener: (State) -> Unit) {
         listeners.remove(listener)
+    }
+
+    fun addUiListener(listener: (String) -> Unit) {
+        uiListeners.add(listener)
+    }
+
+    fun removeUiListener(listener: (String) -> Unit) {
+        uiListeners.remove(listener)
+    }
+
+    /** 通知栏自定义按钮（喜欢 / 歌词）发给 RN 的 UI 事件。 */
+    fun emitUiEvent(event: String) {
+        for (listener in uiListeners) {
+            listener(event)
+        }
     }
 
     fun publish(state: State) {

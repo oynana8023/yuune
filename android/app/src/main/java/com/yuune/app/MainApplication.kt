@@ -21,6 +21,9 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // 崩溃捕获必须早于 React Native 初始化，
+    // 否则 RN 初始化阶段的崩溃就抓不到了。
+    CrashReporter.install(this)
     loadReactNative(this)
   }
 }

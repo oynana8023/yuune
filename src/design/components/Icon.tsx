@@ -41,7 +41,8 @@ export type IconName =
   | 'trash'
   | 'info'
   | 'lock'
-  | 'stage';
+  | 'stage'
+  | 'refresh';
 
 interface IconProps {
   name: IconName;
@@ -364,6 +365,22 @@ export function Icon({ name, size = 22, color, filled = false }: IconProps) {
             <Rect x={3} y={5} width={18} height={14} rx={3} {...strokeProps} />
             <Line x1={3} y1={10} x2={21} y2={10} {...strokeProps} />
             <Line x1={9.5} y1={10} x2={9.5} y2={19} {...strokeProps} />
+          </>
+        );
+      case 'refresh':
+        return (
+          <>
+            <Path
+              d="M20 11a8 8 0 1 0-2.3 5.7"
+              {...strokeProps}
+              strokeLinecap="round"
+            />
+            <Polyline
+              points="20 4 20 11 13 11"
+              {...strokeProps}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </>
         );
       default:

@@ -11,17 +11,35 @@ import type { PlayerLayout, RepeatMode } from '../types';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
+export type BackdropTheme =
+  | 'snow'
+  | 'meteor'
+  | 'maple'
+  | 'sakura'
+  | 'firefly'
+  | 'rain'
+  | 'none';
+
 export interface AppSettings {
   appearance: {
     themeMode: ThemePreference;
     dynamicColor: boolean;
     reducedMotion: boolean;
     defaultLayout: PlayerLayout;
+    backdropTheme: BackdropTheme;
   };
   playback: {
     defaultRepeat: RepeatMode;
     defaultShuffle: boolean;
     desktopLyrics: boolean;
+  };
+  /** 播放页显示调节（歌词颜色/字号、歌名字号、背景朦胧、歌词延迟）。 */
+  playerDisplay: {
+    lyricColor: string | null;
+    lyricScale: number;
+    titleScale: number;
+    ambientBlur: number;
+    lyricDelayMs: number;
   };
 }
 
@@ -31,17 +49,34 @@ export const DEFAULT_SETTINGS: AppSettings = {
     dynamicColor: true,
     reducedMotion: false,
     defaultLayout: 'cover',
+    backdropTheme: 'snow',
   },
   playback: {
     defaultRepeat: 'all',
     defaultShuffle: false,
     desktopLyrics: false,
   },
+  playerDisplay: {
+    lyricColor: null,
+    lyricScale: 1,
+    titleScale: 1,
+    ambientBlur: 14,
+    lyricDelayMs: 0,
+  },
 };
 
 const THEME_MODES: ThemePreference[] = ['system', 'light', 'dark'];
 const REPEAT_MODES: RepeatMode[] = ['off', 'all', 'one'];
 const LAYOUTS: PlayerLayout[] = ['theater', 'minimal', 'cover', 'disc'];
+const BACKDROP_THEMES: BackdropTheme[] = [
+  'snow',
+  'meteor',
+  'maple',
+  'sakura',
+  'firefly',
+  'rain',
+  'none',
+];
 
 function mergeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') {
@@ -50,9 +85,15 @@ function mergeSettings(raw: unknown): AppSettings {
   const input = raw as {
     appearance?: Partial<AppSettings['appearance']>;
     playback?: Partial<AppSettings['playback']>;
+    playerDisplay?: Partial<AppSettings['playerDisplay']>;
   };
   const appearance = input.appearance ?? {};
   const playback = input.playback ?? {};
+  const display = input.playerDisplay ?? {};
+  const clamp = (v: unknown, min: number, max: number, fallback: number) =>
+    typeof v === 'number' && Number.isFinite(v)
+      ? Math.min(max, Math.max(min, v))
+      : fallback;
   return {
     appearance: {
       themeMode: THEME_MODES.includes(appearance.themeMode as ThemePreference)
@@ -69,6 +110,11 @@ function mergeSettings(raw: unknown): AppSettings {
       defaultLayout: LAYOUTS.includes(appearance.defaultLayout as PlayerLayout)
         ? (appearance.defaultLayout as PlayerLayout)
         : DEFAULT_SETTINGS.appearance.defaultLayout,
+      backdropTheme: BACKDROP_THEMES.includes(
+        appearance.backdropTheme as BackdropTheme,
+      )
+        ? (appearance.backdropTheme as BackdropTheme)
+        : DEFAULT_SETTINGS.appearance.backdropTheme,
     },
     playback: {
       defaultRepeat: REPEAT_MODES.includes(playback.defaultRepeat as RepeatMode)
@@ -82,6 +128,36 @@ function mergeSettings(raw: unknown): AppSettings {
         typeof playback.desktopLyrics === 'boolean'
           ? playback.desktopLyrics
           : DEFAULT_SETTINGS.playback.desktopLyrics,
+    },
+    playerDisplay: {
+      lyricColor:
+        typeof display.lyricColor === 'string'
+          ? display.lyricColor
+          : DEFAULT_SETTINGS.playerDisplay.lyricColor,
+      lyricScale: clamp(
+        display.lyricScale,
+        0.8,
+        1.5,
+        DEFAULT_SETTINGS.playerDisplay.lyricScale,
+      ),
+      titleScale: clamp(
+        display.titleScale,
+        0.8,
+        1.4,
+        DEFAULT_SETTINGS.playerDisplay.titleScale,
+      ),
+      ambientBlur: clamp(
+        display.ambientBlur,
+        0,
+        48,
+        DEFAULT_SETTINGS.playerDisplay.ambientBlur,
+      ),
+      lyricDelayMs: clamp(
+        display.lyricDelayMs,
+        -5000,
+        5000,
+        DEFAULT_SETTINGS.playerDisplay.lyricDelayMs,
+      ),
     },
   };
 }

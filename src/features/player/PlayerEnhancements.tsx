@@ -1,10 +1,18 @@
 import { useEffect, useRef } from 'react';
+import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer, usePlayerProgress } from '../../core/player/PlayerProvider';
 import { useSettings } from '../../core/settings/SettingsProvider';
 import { findActiveLineIndex } from '../../core/lyrics';
 import { seedAccent } from '../../design/color';
 import { useTheme } from '../../design/theme';
-import { getDominantColor, playerSetDesktopLyric } from '../../native/bridge';
+import {
+  getDominantColor,
+  playerSetDesktopLyric,
+  setNotificationLiked,
+  setNotificationTheme,
+  subscribeUiEvent,
+} from '../../native/bridge';
+import { useNavigation } from '../navigation/NavigationProvider';
 import { useCurrentLyrics } from './useCurrentLyrics';
 
 const colorCache = new Map<string, string | null>();
@@ -26,9 +34,13 @@ export function PlayerEnhancements() {
   const { setDynamicAccent, mode, dynamicColorEnabled } = useTheme();
   const { settings } = useSettings();
   const { lines } = useCurrentLyrics();
+  const { favorites, toggleFavorite } = useLibrary();
+  const navigation = useNavigation();
   const lastDesktopRef = useRef<{ text: string; playing: boolean } | null>(
     null,
   );
+  const uiRef = useRef({ currentTrack, favorites, toggleFavorite, navigation });
+  uiRef.current = { currentTrack, favorites, toggleFavorite, navigation };
 
   useEffect(() => {
     if (!dynamicColorEnabled) {
@@ -95,6 +107,31 @@ export function PlayerEnhancements() {
       void playerSetDesktopLyric(activeText, playingNow);
     }
   }, [settings.playback.desktopLyrics, currentTrack, status, lines, position]);
+
+  useEffect(() => {
+    void setNotificationTheme(settings.appearance.backdropTheme);
+  }, [settings.appearance.backdropTheme]);
+
+  useEffect(() => {
+    const liked = Boolean(
+      currentTrack && favorites.some(item => item.id === currentTrack.id),
+    );
+    void setNotificationLiked(liked);
+  }, [currentTrack, favorites]);
+
+  useEffect(() => {
+    const sub = subscribeUiEvent(event => {
+      const ref = uiRef.current;
+      if (event === 'like' && ref.currentTrack) {
+        ref.toggleFavorite(ref.currentTrack);
+      } else if (event === 'lyrics' && ref.currentTrack) {
+        if (ref.navigation.current?.name !== 'player') {
+          ref.navigation.push({ name: 'player' });
+        }
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     return () => {

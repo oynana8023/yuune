@@ -2,11 +2,14 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
+import { useCardTint } from '../../design/backdrop/cardTint';
+import { withAlpha } from '../../design/color';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { CardDecor } from '../../design/components/CardDecor';
 import { EmptyState } from '../../design/components/EmptyState';
 import { Icon, type IconName } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
-import { radius, space } from '../../design/tokens';
+import { contentMaxWidth, radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 
@@ -14,6 +17,7 @@ const CHART_MAX_HEIGHT = 84;
 
 export function RecapScreen() {
   const { colors } = useTheme();
+  const cardTint = useCardTint();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { recap, history } = useLibrary();
@@ -56,11 +60,12 @@ export function RecapScreen() {
                 style={[
                   styles.overviewCard,
                   {
-                    backgroundColor: colors.surface,
+                    backgroundColor: cardTint.wash,
                     borderColor: colors.border,
                   },
                 ]}
               >
+                <CardDecor borderRadius={radius[26]} blobSize={120} wash={0.55} />
                 <View style={styles.overviewTop}>
                   <Text style={[styles.overviewValue, { color: colors.text }]}>
                     {item.value}
@@ -68,10 +73,10 @@ export function RecapScreen() {
                   <View
                     style={[
                       styles.overviewIcon,
-                      { backgroundColor: colors.accentSoft },
+                      { backgroundColor: withAlpha(cardTint.ink, 0.16) },
                     ]}
                   >
-                    <Icon name={item.icon} size={18} color={colors.accent} />
+                    <Icon name={item.icon} size={18} color={cardTint.ink} />
                   </View>
                 </View>
                 <Text
@@ -89,9 +94,10 @@ export function RecapScreen() {
           <View
             style={[
               styles.chartCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              { backgroundColor: cardTint.wash, borderColor: colors.border },
             ]}
           >
+            <CardDecor borderRadius={radius[24]} blobSize={150} wash={0.55} />
             <View style={styles.chartRow}>
               {recap.daily.map((day, index) => {
                 const height =
@@ -120,7 +126,7 @@ export function RecapScreen() {
                           {
                             height,
                             backgroundColor:
-                              day.count > 0 ? colors.accent : colors.border,
+                              day.count > 0 ? cardTint.ink : colors.border,
                           },
                         ]}
                       />
@@ -142,9 +148,10 @@ export function RecapScreen() {
           <View
             style={[
               styles.listCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              { backgroundColor: cardTint.wash, borderColor: colors.border },
             ]}
           >
+            <CardDecor borderRadius={radius[24]} blobSize={160} wash={0.55} />
             {recap.topTracks.map((item, index) => (
               <View
                 key={item.key}
@@ -159,14 +166,14 @@ export function RecapScreen() {
                     styles.rankBadge,
                     {
                       backgroundColor:
-                        index === 0 ? colors.accent : colors.accentSoft,
+                        index === 0 ? cardTint.ink : withAlpha(cardTint.ink, 0.16),
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.rankIndex,
-                      { color: index === 0 ? colors.onAccent : colors.accent },
+                      { color: index === 0 ? colors.onAccent : cardTint.ink },
                     ]}
                   >
                     {index + 1}
@@ -199,9 +206,10 @@ export function RecapScreen() {
           <View
             style={[
               styles.listCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              { backgroundColor: cardTint.wash, borderColor: colors.border },
             ]}
           >
+            <CardDecor borderRadius={radius[24]} blobSize={160} wash={0.55} />
             {recap.topArtists.map((item, index) => (
               <View
                 key={item.key}
@@ -216,14 +224,14 @@ export function RecapScreen() {
                     styles.rankBadge,
                     {
                       backgroundColor:
-                        index === 0 ? colors.accent : colors.accentSoft,
+                        index === 0 ? cardTint.ink : withAlpha(cardTint.ink, 0.16),
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.rankIndex,
-                      { color: index === 0 ? colors.onAccent : colors.accent },
+                      { color: index === 0 ? colors.onAccent : cardTint.ink },
                     ]}
                   >
                     {index + 1}
@@ -260,6 +268,10 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: space[20],
     paddingBottom: space[32],
+    // Android 16 大屏（平板 / 折叠屏展开）下限制内容宽度并居中，避免卡片横向拉满变形
+    width: '100%',
+    maxWidth: contentMaxWidth,
+    alignSelf: 'center',
   },
   overviewRow: {
     flexDirection: 'row',

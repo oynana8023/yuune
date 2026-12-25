@@ -19,7 +19,7 @@ import { EmptyState } from '../../design/components/EmptyState';
 import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
 import { TrackRow } from '../../design/components/TrackRow';
-import { radius, space } from '../../design/tokens';
+import { contentMaxWidth, radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { useTrackMenu } from '../track/TrackMenuProvider';
@@ -459,6 +459,10 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: space[20],
     paddingBottom: space[32],
+    // Android 16 大屏（平板 / 折叠屏展开）下限制内容宽度并居中，避免卡片横向拉满变形
+    width: '100%',
+    maxWidth: contentMaxWidth,
+    alignSelf: 'center',
   },
   enrichPill: {
     flexDirection: 'row',

@@ -11,6 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import type { TextInputProps } from 'react-native';
 import { radius, space } from '../tokens';
 import { useTheme } from '../theme';
 import { PrimaryButton } from './PrimaryButton';
@@ -23,8 +24,10 @@ interface PromptModalProps {
   initialValue?: string;
   confirmLabel?: string;
   multiline?: boolean;
+  keyboardType?: TextInputProps['keyboardType'];
+  /** 返回 false 时保持弹层打开（用于校验不通过）。 */
   onCancel: () => void;
-  onConfirm: (value: string) => void;
+  onConfirm: (value: string) => void | boolean;
 }
 
 export function PromptModal({
@@ -35,6 +38,7 @@ export function PromptModal({
   initialValue = '',
   confirmLabel = '确定',
   multiline = false,
+  keyboardType,
   onCancel,
   onConfirm,
 }: PromptModalProps) {
@@ -54,7 +58,10 @@ export function PromptModal({
     if (!trimmed) {
       return;
     }
-    onConfirm(trimmed);
+    const result = onConfirm(trimmed);
+    if (result === false) {
+      return;
+    }
     onCancel();
   };
 
@@ -108,6 +115,7 @@ export function PromptModal({
               placeholder={placeholder}
               placeholderTextColor={colors.textMuted}
               autoFocus
+              keyboardType={keyboardType}
               multiline={multiline}
               textAlignVertical={multiline ? 'top' : 'center'}
               style={[

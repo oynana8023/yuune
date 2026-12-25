@@ -2,6 +2,9 @@ package com.yuune.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -120,16 +123,29 @@ class YuuneNativeModule(
         }
     }
 
+    private val uiListener: (String) -> Unit = { event ->
+        mainHandler.post {
+            if (reactContext.hasActiveReactInstance()) {
+                reactContext.emitDeviceEvent("YuuneUiEvent", event)
+            }
+        }
+    }
+
     init {
         PlaybackBus.addListener(busListener)
+        PlaybackBus.addUiListener(uiListener)
         reactContext.addActivityEventListener(activityEventListener)
         reactContext.addLifecycleEventListener(lifecycleListener)
+        PlaybackService.setThemeAccent(
+            prefs.getString("yuune_backdrop_theme", "snow") ?: "snow",
+        )
     }
 
     override fun getName(): String = NAME
 
     override fun invalidate() {
         PlaybackBus.removeListener(busListener)
+        PlaybackBus.removeUiListener(uiListener)
         PermissionBridge.cancelPending()
         pendingFilePromise?.resolve(null)
         pendingFilePromise = null
@@ -570,8 +586,25 @@ class YuuneNativeModule(
                     startPositionMs.toLong().coerceAtLeast(0L),
                 )
             }
-            reactContext.startForegroundService(intent)
-            promise.resolve(true)
+            // 【Android 12+ / API 31+】从后台启动前台服务会抛
+            // ForegroundServiceStartNotAllowedException。
+            // 这类异常若冒泡到 RN 桥线程会让整个 App 崩掉，
+            // 所以这里显式捕获并转成可读错误交给 JS 侧提示。
+            // 注意：该类在 API 31 才引入，直接引用会让低版本设备在类加载时崩，
+            // 因此只能按类名匹配，不能写类型判断。
+            try {
+                reactContext.startForegroundService(intent)
+                promise.resolve(true)
+            } catch (e: Exception) {
+                val message = if (e.javaClass.simpleName ==
+                    "ForegroundServiceStartNotAllowedException"
+                ) {
+                    "后台启动播放受限，请回到应用内再试"
+                } else {
+                    e.message ?: "启动播放失败"
+                }
+                promise.reject("E_PLAY", message, e)
+            }
         } catch (e: Exception) {
             promise.reject("E_PLAY", e.message ?: "启动播放失败", e)
         }
@@ -709,6 +742,159 @@ class YuuneNativeModule(
     @ReactMethod
     fun clearQueue(promise: Promise) {
         withService { it.clearQueue() }
+        promise.resolve(true)
+    }
+
+    /** 通知栏播放按钮颜色跟随背景主题。 */
+    @ReactMethod
+    fun setNotificationTheme(theme: String, promise: Promise) {
+        prefs.edit().putString("yuune_backdrop_theme", theme).apply()
+        PlaybackService.setThemeAccent(theme)
+        promise.resolve(true)
+    }
+
+    /**
+     * 设置睡眠定时（分钟），0 表示取消。
+     *
+     * 【为什么放到原生层】定时跑在 JS 的 setInterval 里时，App 进后台 JS 会被系统挂起，
+     * 到点不执行，用户回到前台才补跑 —— 表现就是"后台听 10 分钟不关，一进 App 立刻关"。
+     * 现在由 PlaybackService 用 Handler + AlarmManager 计时，到点直接停播并结束后台服务。
+     */
+    @ReactMethod
+    fun setSleepTimer(minutes: Int, promise: Promise) {
+        try {
+            val deadline = if (minutes > 0) {
+                System.currentTimeMillis() + minutes * 60_000L
+            } else {
+                0L
+            }
+            prefs.edit().apply {
+                if (deadline > 0L) {
+                    putLong("yuune_sleep_deadline_ms", deadline)
+                } else {
+                    remove("yuune_sleep_deadline_ms")
+                }
+            }.apply()
+            val service = PlaybackService.instance
+            if (service != null) {
+                mainHandler.post { service.applySleepTimer(minutes) }
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("E_SLEEP_TIMER", e.message ?: "设置睡眠定时失败", e)
+        }
+    }
+
+    /** 通知栏「喜欢」按钮图标与当前曲目收藏状态保持一致。 */
+    @ReactMethod
+    fun setNotificationLiked(liked: Boolean, promise: Promise) {
+        PlaybackService.setLiked(liked)
+        promise.resolve(true)
+    }
+
+    // ---------- 设备性能等级 ----------
+
+    /**
+     * 查询设备的渲染性能等级，供 JS 侧按能力分级降级粒子与特效。
+     *
+     * 【为什么需要】
+     * 本应用的背景是一整套矢量场景（300+ 个 SVG 节点）加多层粒子动画。
+     * 在低内存设备上同时铺满这些图层，容易触发 ANR 甚至被系统 OOM Killer 杀掉，
+     * 表现为「打开就闪退」。与其一刀切地砍掉特效（牺牲体验），
+     * 不如让低端机自动降到低负载档位。
+     *
+     * 判定依据（全部为系统官方公开 API，不含任何猜测）：
+     * - ActivityManager.isLowRamDevice()：系统直接给出的低内存设备标记
+     * - ActivityManager.getMemoryClass()：应用可用内存等级（MB）
+     *   正常设备通常 >= 192MB，紧张设备在 96MB 上下
+     * - ActivityManager.getLargeMemoryClass()：是否为 largeMemory 设备
+     *
+     * 注意：smallMemoryClass 并不是 ActivityManager 的公开 API，
+     * 它只存在于 ComponentCallbacks2 回调里，不能直接读取。
+     */
+    @ReactMethod
+    fun getDevicePerformanceTier(promise: Promise) {
+        try {
+            val manager =
+                reactContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (manager == null) {
+                promise.resolve("high")
+                return
+            }
+            val lowRam = manager.isLowRamDevice
+            val memoryClass = manager.memoryClass
+            val largeMemoryClass = manager.largeMemoryClass
+            val tier = when {
+                lowRam -> "low"
+                // largeHeap 应用被单独放宽了内存额度，能扛住全量特效
+                largeMemoryClass >= 256 && memoryClass >= 256 -> "high"
+                memoryClass >= 192 -> "medium"
+                else -> "low"
+            }
+            promise.resolve(tier)
+        } catch (e: Exception) {
+            // 查询失败时按中等档位处理，既不误伤体验，也不让特效失控
+            promise.resolve("medium")
+        }
+    }
+
+    // ---------- 崩溃诊断 ----------
+
+    /** 读取最近一次崩溃日志（含原生崩溃与 JS 未捕获异常）。 */
+    @ReactMethod
+    fun readCrashLog(promise: Promise) {
+        promise.resolve(CrashReporter.readLastCrash())
+    }
+
+    /** 读取当前安装包的版本号与 versionCode，供设置页显示、核对是否装到新包。 */
+    @ReactMethod
+    fun getAppVersion(promise: Promise) {
+        try {
+            val pm = reactContext.packageManager
+            val info = pm.getPackageInfo(reactContext.packageName, 0)
+            val result = Arguments.createMap().apply {
+                putString("versionName", info.versionName ?: "")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    putInt("versionCode", info.longVersionCode.toInt())
+                } else {
+                    @Suppress("DEPRECATION")
+                    putInt("versionCode", info.versionCode)
+                }
+            }
+            promise.resolve(result)
+        } catch (e: Exception) {
+            promise.reject("E_APP_VERSION", e.message ?: "读取版本失败", e)
+        }
+    }
+
+    /** 把长文本（崩溃日志等）写入系统剪贴板，供用户一键复制发给开发者。 */
+    @ReactMethod
+    fun copyToClipboard(text: String, promise: Promise) {
+        try {
+            val manager =
+                reactContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            if (manager == null) {
+                promise.resolve(false)
+                return
+            }
+            manager.setPrimaryClip(ClipData.newPlainText("yuune", text))
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("E_CLIPBOARD", e.message ?: "复制失败", e)
+        }
+    }
+
+    /** 清除崩溃日志。 */
+    @ReactMethod
+    fun clearCrashLog(promise: Promise) {
+        CrashReporter.clearLastCrash()
+        promise.resolve(true)
+    }
+
+    /** 由 JS 全局错误处理器写入 JS 侧异常。 */
+    @ReactMethod
+    fun recordJsError(message: String, stack: String, promise: Promise) {
+        CrashReporter.recordJsError(message, stack)
         promise.resolve(true)
     }
 }

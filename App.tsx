@@ -2,6 +2,7 @@ import React from 'react';
 import { StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LibraryProvider } from './src/core/library/LibraryProvider';
+import { PerformanceTierProvider } from './src/core/performance/PerformanceTier';
 import { PlayerProvider } from './src/core/player/PlayerProvider';
 import { PluginProvider } from './src/core/plugins/PluginProvider';
 import { SettingsProvider } from './src/core/settings/SettingsProvider';
@@ -16,15 +17,17 @@ function AppShell() {
       <StatusBar
         barStyle={mode === 'dark' ? 'light-content' : 'dark-content'}
       />
-      <PluginProvider>
-        <LibraryProvider>
-          <PlayerProvider>
-            <NavigationProvider>
-              <RootNavigator />
-            </NavigationProvider>
-          </PlayerProvider>
-        </LibraryProvider>
-      </PluginProvider>
+      <PerformanceTierProvider>
+        <PluginProvider>
+          <LibraryProvider>
+            <PlayerProvider>
+              <NavigationProvider>
+                <RootNavigator />
+              </NavigationProvider>
+            </PlayerProvider>
+          </LibraryProvider>
+        </PluginProvider>
+      </PerformanceTierProvider>
     </>
   );
 }

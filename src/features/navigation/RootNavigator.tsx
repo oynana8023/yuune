@@ -15,12 +15,14 @@ import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BrandLogo } from '../../design/components/BrandLogo';
 import { Icon, type IconName } from '../../design/components/Icon';
 import { Toast } from '../../design/components/Toast';
+import { LiquidDock } from './LiquidDock';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { CollectionScreen } from '../library/CollectionScreen';
 import { LibraryScreen } from '../library/LibraryScreen';
 import { MeScreen } from '../me/MeScreen';
 import { MusicScreen } from '../music/MusicScreen';
+import { LyricPickerScreen } from '../player/LyricPickerScreen';
 import { MiniPlayer } from '../player/MiniPlayer';
 import { PlayerEnhancements } from '../player/PlayerEnhancements';
 import { PlayerScreen } from '../player/PlayerScreen';
@@ -48,6 +50,17 @@ export function RootNavigator() {
   const { ready: libraryReady } = useLibrary();
   const { ready: pluginsReady } = usePlugins();
   const { notice, dismissNotice } = usePlayer();
+  const { exitHint, clearExitHint } = navigation;
+
+  // 播放器通知优先，其次显示主页连按返回的退出提示
+  const toastMessage = notice ?? exitHint;
+  const dismissToast = () => {
+    if (notice) {
+      dismissNotice();
+    } else if (exitHint) {
+      clearExitHint();
+    }
+  };
 
   const bootstrapped = settingsLoaded && libraryReady && pluginsReady;
 
@@ -96,6 +109,9 @@ export function RootNavigator() {
     }
     if (route.name === 'player') {
       return <PlayerScreen />;
+    }
+    if (route.name === 'lyricPicker') {
+      return <LyricPickerScreen />;
     }
     if (route.name === 'settings') {
       return <SettingsScreen />;
@@ -222,8 +238,8 @@ export function RootNavigator() {
             </View>
           </View>
           <Toast
-            message={notice}
-            onDismiss={dismissNotice}
+            message={toastMessage}
+            onDismiss={dismissToast}
             bottomOffset={current ? 32 : 108}
           />
         </TrackMenuProvider>
@@ -244,73 +260,12 @@ export function RootNavigator() {
         ) : (
           <View style={styles.root}>
             <View style={styles.root}>{renderTab()}</View>
-            <View style={styles.miniWrap}>
-              <MiniPlayer />
-            </View>
-            <View
-              style={[
-                styles.tabBarWrap,
-                {
-                  paddingBottom: insets.bottom > 0 ? insets.bottom : space[12],
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.tabBar,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                    shadowColor: colors.shadow,
-                    shadowOpacity: mode === 'dark' ? 0.5 : 0.14,
-                  },
-                ]}
-              >
-                {TABS.map(item => {
-                  const active = tab === item.key;
-                  return (
-                    <Pressable
-                      key={item.key}
-                      accessibilityRole="button"
-                      accessibilityLabel={item.label}
-                      accessibilityState={{ selected: active }}
-                      onPress={() => navigation.setTab(item.key)}
-                      style={({ pressed }) => [
-                        styles.tabItem,
-                        {
-                          backgroundColor: active
-                            ? colors.accentSoft
-                            : 'transparent',
-                          transform: [{ scale: pressed ? 0.95 : 1 }],
-                        },
-                      ]}
-                    >
-                      <Icon
-                        name={item.icon}
-                        size={20}
-                        color={active ? colors.accent : colors.textMuted}
-                      />
-                      <Text
-                        style={[
-                          styles.tabLabel,
-                          {
-                            color: active ? colors.accent : colors.textMuted,
-                            fontWeight: active ? '700' : '500',
-                          },
-                        ]}
-                      >
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+            <LiquidDock />
           </View>
         )}
         <Toast
-          message={notice}
-          onDismiss={dismissNotice}
+          message={toastMessage}
+          onDismiss={dismissToast}
           bottomOffset={current ? (current.name === 'player' ? 48 : 32) : 140}
         />
       </TrackMenuProvider>

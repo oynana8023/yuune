@@ -285,7 +285,27 @@ export function SearchScreen() {
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <AmbientBackdrop intensity={0.8} />
       <View style={[styles.header, { paddingTop: insets.top + space[16] }]}>
-        <Text style={[styles.heading, { color: colors.text }]}>搜索</Text>
+        <View style={styles.headingRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="返回"
+            hitSlop={8}
+            onPress={navigation.backFromSearch}
+            style={({ pressed }) => [
+              styles.searchBack,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                shadowColor: colors.shadow,
+                shadowOpacity: mode === 'dark' ? 0.35 : 0.1,
+                transform: [{ scale: pressed ? 0.92 : 1 }],
+              },
+            ]}
+          >
+            <Icon name="back" size={19} color={colors.text} />
+          </Pressable>
+          <Text style={[styles.heading, { color: colors.text }]}>搜索</Text>
+        </View>
         <View
           style={[
             styles.searchBox,
@@ -448,11 +468,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[20],
     paddingBottom: space[8],
   },
+  headingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[12],
+    marginBottom: space[14],
+  },
+  searchBack: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
   heading: {
     fontSize: 28,
     fontWeight: '800',
     letterSpacing: 1,
-    marginBottom: space[14],
   },
   searchBox: {
     flexDirection: 'row',

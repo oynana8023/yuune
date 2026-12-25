@@ -81,9 +81,28 @@ interface YuuneNativeModule {
   removeAt(index: number): Promise<boolean>;
   seekToIndex(index: number): Promise<boolean>;
   clearQueue(): Promise<boolean>;
+  setNotificationTheme(theme: string): Promise<boolean>;
+  setNotificationLiked(liked: boolean): Promise<boolean>;
+  setSleepTimer(minutes: number): Promise<boolean>;
+  readCrashLog(): Promise<string>;
+  clearCrashLog(): Promise<boolean>;
+  copyToClipboard(text: string): Promise<boolean>;
+  getAppVersion(): Promise<{ versionName: string; versionCode: number }>;
+  recordJsError(message: string, stack: string): Promise<boolean>;
+  getDevicePerformanceTier(): Promise<DevicePerformanceTier>;
 }
 
+/**
+ * 设备性能档位。
+ *
+ * - high：高性能机，全量特效
+ * - medium：普通机，适度减量
+ * - low：低端机（低内存 / 内存等级紧张），大幅减量，避免 ANR 与 OOM 闪退
+ */
+export type DevicePerformanceTier = 'low' | 'medium' | 'high';
+
 export const PLAYBACK_EVENT = 'YuunePlaybackState';
+export const UI_EVENT = 'YuuneUiEvent';
 
 const native: YuuneNativeModule | undefined = (
   NativeModules as { YuuneNative?: YuuneNativeModule }
@@ -376,6 +395,21 @@ export async function playerSetShuffle(enabled: boolean): Promise<void> {
   }
 }
 
+/**
+ * 设置睡眠定时（分钟），0 表示取消。
+ * 计时在原生播放服务里跑，App 进后台也能到点停播。
+ */
+export async function playerSetSleepTimer(minutes: number): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.setSleepTimer(Math.max(0, Math.round(minutes)));
+  } catch {
+    // 忽略定时设置异常
+  }
+}
+
 export async function playerSetVolume(volume: number): Promise<void> {
   if (!native) {
     return;
@@ -505,4 +539,124 @@ export function subscribePlaybackState(
     PLAYBACK_EVENT,
     (payload: NativePlaybackEvent) => listener(payload),
   );
+}
+
+export async function setNotificationTheme(theme: string): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.setNotificationTheme(theme);
+  } catch {
+    // 忽略通知栏主题同步失败
+  }
+}
+
+export async function setNotificationLiked(liked: boolean): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.setNotificationLiked(liked);
+  } catch {
+    // 忽略通知栏收藏同步失败
+  }
+}
+
+export function subscribeUiEvent(
+  listener: (event: string) => void,
+): { remove: () => void } {
+  return DeviceEventEmitter.addListener(UI_EVENT, (event: string) =>
+    listener(event),
+  );
+}
+
+/**
+ * 读取最近一次崩溃日志。
+ * 闪退只留下结果、不留原因，这里把崩溃现场（原生栈 / JS 栈 + 设备信息）取回来，
+ * 用户复制出来就能定位到具体是哪个文件哪一行出的问题。
+ */
+export async function readCrashLog(): Promise<string> {
+  if (!native) {
+    return '';
+  }
+  try {
+    return await native.readCrashLog();
+  } catch {
+    return '';
+  }
+}
+
+/** 读取安装包版本号（versionName + versionCode），供设置页核对当前装的是哪个包。 */
+export async function getAppVersion(): Promise<{
+  versionName: string;
+  versionCode: number;
+}> {
+  if (!native) {
+    return { versionName: '', versionCode: 0 };
+  }
+  try {
+    return await native.getAppVersion();
+  } catch {
+    return { versionName: '', versionCode: 0 };
+  }
+}
+
+/** 把文本写入系统剪贴板。 */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return await native.copyToClipboard(text);
+  } catch {
+    return false;
+  }
+}
+
+export async function clearCrashLog(): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.clearCrashLog();
+  } catch {
+    // 忽略清理失败
+  }
+}
+
+/** 把 JS 侧未捕获异常写入原生崩溃日志。 */
+export async function recordJsError(
+  message: string,
+  stack: string,
+): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.recordJsError(message, stack);
+  } catch {
+    // 忽略写入失败
+  }
+}
+
+/**
+ * 查询设备性能档位，用于按设备能力分级渲染特效。
+ *
+ * 原生不可用（Web / 测试环境）时返回 medium，
+ * 既不误伤体验，也不会让特效完全失控。
+ */
+export async function getDevicePerformanceTier(): Promise<DevicePerformanceTier> {
+  if (!native) {
+    return 'medium';
+  }
+  try {
+    const tier = await native.getDevicePerformanceTier();
+    if (tier === 'low' || tier === 'high' || tier === 'medium') {
+      return tier;
+    }
+    return 'medium';
+  } catch {
+    return 'medium';
+  }
 }

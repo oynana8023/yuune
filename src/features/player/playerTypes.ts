@@ -24,6 +24,10 @@ export interface PlayerLayoutProps {
   lyricsSearching: boolean;
   lyricColor: string | null;
   lyricScale: number;
+  /** 歌名大小缩放（v0.31，0.8~1.4），作用于横竖屏歌名字号 */
+  titleScale: number;
+  /** 封面背景模糊半径（v0.31.2，0~48），用户可在播放页手动调节；0 表示不模糊 */
+  ambientBlur: number;
   lyricDelayMs: number;
   sleepTimer: SleepTimerState | null;
   sleepRemainingMs: number;
@@ -35,14 +39,8 @@ export interface PlayerLayoutProps {
   onNext: () => void;
   onPrevious: () => void;
   onSeek: (ms: number) => void;
-  onCycleRepeat: () => void;
-  onToggleShuffle: () => void;
   onToggleFavorite: () => void;
   onCycleLayout: () => void;
-  onOpenLyrics: () => void;
-  onOpenQueue: () => void;
-  onOpenSleep: () => void;
-  onOpenSource: () => void;
   onOpenMore: () => void;
   onSearchLyrics: () => void;
 }

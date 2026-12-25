@@ -27,6 +27,7 @@ import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
 import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
+import { PromptModal } from '../../design/components/PromptModal';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
@@ -36,14 +37,14 @@ import { PlayerPortrait } from './PlayerPortrait';
 import type { PlayerLayoutProps } from './playerTypes';
 import { useCurrentLyrics } from './useCurrentLyrics';
 
-const SLEEP_OPTIONS = [15, 30, 60];
+const SLEEP_OPTIONS = [10, 15, 30, 60];
 
 export function PlayerScreen() {
   const { colors, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const navigation = useNavigation();
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const { isFavorite, toggleFavorite } = useLibrary();
   const { openTrackMenu } = useTrackMenu();
   const {
@@ -72,8 +73,14 @@ export function PlayerScreen() {
     lines,
     loading: lyricsLoading,
     searching: lyricsSearching,
+    binding: lyricBinding,
     searchLyrics,
   } = useCurrentLyrics();
+
+  const handleOpenLyricPicker = useCallback(() => {
+    setMoreVisible(false);
+    navigation.push({ name: 'lyricPicker' });
+  }, [navigation]);
 
   const [layout, setLayout] = useState<PlayerLayout>(
     settings.appearance.defaultLayout,
@@ -81,10 +88,39 @@ export function PlayerScreen() {
   const [stageVisible, setStageVisible] = useState(false);
   const [queueVisible, setQueueVisible] = useState(false);
   const [sleepVisible, setSleepVisible] = useState(false);
+  const [customSleepVisible, setCustomSleepVisible] = useState(false);
+  const [customSleepError, setCustomSleepError] = useState<string | null>(null);
   const [moreVisible, setMoreVisible] = useState(false);
-  const [lyricColor, setLyricColor] = useState<string | null>(null);
-  const [lyricScale, setLyricScale] = useState(1);
-  const [lyricDelayMs, setLyricDelayMs] = useState(0);
+  // 显示调节统一收进 SettingsProvider 持久化：退出播放页不再丢失，
+  // 也与「恢复默认」共用一份数据源，散落的 useState 全部收敛。
+  const {
+    lyricColor,
+    lyricScale,
+    titleScale,
+    ambientBlur,
+    lyricDelayMs,
+  } = settings.playerDisplay;
+  const patchDisplay = (
+    patch: Partial<typeof settings.playerDisplay>,
+  ) => {
+    updateSettings(prev => ({
+      ...prev,
+      playerDisplay: { ...prev.playerDisplay, ...patch },
+    }));
+  };
+  const resetDisplay = () => {
+    updateSettings(prev => ({
+      ...prev,
+      playerDisplay: {
+        lyricColor: null,
+        lyricScale: 1,
+        titleScale: 1,
+        ambientBlur: 14,
+        lyricDelayMs: 0,
+      },
+    }));
+    showNotice('已恢复默认显示设置');
+  };
 
   const entrance = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
@@ -226,6 +262,8 @@ export function PlayerScreen() {
     lyricsSearching,
     lyricColor,
     lyricScale,
+    titleScale,
+    ambientBlur,
     lyricDelayMs,
     sleepTimer,
     sleepRemainingMs,
@@ -237,14 +275,8 @@ export function PlayerScreen() {
     onNext: handleNext,
     onPrevious: handlePrevious,
     onSeek: handleSeek,
-    onCycleRepeat: cycleRepeat,
-    onToggleShuffle: toggleShuffle,
     onToggleFavorite: () => toggleFavorite(currentTrack),
     onCycleLayout: () => setLayout(prev => nextLayout(prev)),
-    onOpenLyrics: () => setStageVisible(true),
-    onOpenQueue: () => setQueueVisible(true),
-    onOpenSleep: () => setSleepVisible(true),
-    onOpenSource: () => openTrackMenu(currentTrack, { submenu: 'source' }),
     onOpenMore: () => setMoreVisible(true),
     onSearchLyrics: handleSearchLyrics,
   };
@@ -259,9 +291,28 @@ export function PlayerScreen() {
   ];
 
   const adjustLyricScale = (delta: number) => {
-    setLyricScale(prev =>
-      Math.min(1.5, Math.max(0.8, Math.round((prev + delta) * 10) / 10)),
-    );
+    patchDisplay({
+      lyricScale: Math.min(
+        1.5,
+        Math.max(0.8, Math.round((lyricScale + delta) * 10) / 10),
+      ),
+    });
+  };
+
+  const adjustTitleScale = (delta: number) => {
+    patchDisplay({
+      titleScale: Math.min(
+        1.4,
+        Math.max(0.8, Math.round((titleScale + delta) * 10) / 10),
+      ),
+    });
+  };
+
+  // 背景模糊半径调节（0~48，步长 4）
+  const adjustAmbientBlur = (delta: number) => {
+    patchDisplay({
+      ambientBlur: Math.min(48, Math.max(0, ambientBlur + delta)),
+    });
   };
 
   const delayLabel =
@@ -342,10 +393,10 @@ export function PlayerScreen() {
     if (lines.length === 0) {
       return;
     }
-    const currentIndex = Math.max(0, activeLineIndex);
+    const baseIndex = Math.max(0, activeLineIndex);
     const targetIndex = Math.min(
       lines.length - 1,
-      Math.max(0, currentIndex + delta),
+      Math.max(0, baseIndex + delta),
     );
     setMoreVisible(false);
     handleSeek(lines[targetIndex].time);
@@ -463,32 +514,69 @@ export function PlayerScreen() {
       >
         {sleepTimer ? (
           <Text style={[styles.sleepStatus, { color: colors.textMuted }]}>
-            距离暂停还有 {formatTime(sleepRemainingMs)}
+            距离关闭还有 {formatTime(sleepRemainingMs)}
           </Text>
         ) : null}
-        {SLEEP_OPTIONS.map(minutes => (
-          <Pressable
-            key={minutes}
-            accessibilityRole="button"
-            accessibilityLabel={`${minutes} 分钟睡眠定时`}
-            onPress={() => {
-              startSleepTimer(minutes);
-              setSleepVisible(false);
-            }}
-            style={({ pressed }) => [
-              styles.sleepRow,
-              {
-                borderTopColor: colors.border,
-                opacity: pressed ? 0.6 : 1,
-              },
-            ]}
-          >
-            <Icon name="timer" size={18} color={colors.accent} />
-            <Text style={[styles.sleepLabel, { color: colors.text }]}>
-              {minutes} 分钟后暂停
-            </Text>
-          </Pressable>
-        ))}
+        {SLEEP_OPTIONS.map(minutes => {
+          const active = Boolean(
+            sleepTimer && sleepTimer.minutes === minutes,
+          );
+          return (
+            <Pressable
+              key={minutes}
+              accessibilityRole="button"
+              accessibilityLabel={`${minutes} 分钟睡眠定时`}
+              accessibilityState={{ selected: active }}
+              onPress={() => {
+                startSleepTimer(minutes);
+                setSleepVisible(false);
+              }}
+              style={({ pressed }) => [
+                styles.sleepRow,
+                {
+                  borderTopColor: colors.border,
+                  backgroundColor: active ? colors.accentSoft : 'transparent',
+                  opacity: pressed ? 0.6 : 1,
+                },
+              ]}
+            >
+              <Icon name="timer" size={18} color={colors.accent} />
+              <Text
+                style={[
+                  styles.sleepLabel,
+                  { color: active ? colors.accent : colors.text },
+                ]}
+              >
+                {minutes} 分钟后停止播放
+              </Text>
+              {active ? (
+                <Icon name="check" size={18} color={colors.accent} />
+              ) : null}
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="自定义睡眠定时分钟数"
+          onPress={() => {
+            setSleepVisible(false);
+            setCustomSleepError(null);
+            // 等底部弹层收起再打开输入框，避免两个 Modal 叠在同一帧
+            setTimeout(() => setCustomSleepVisible(true), 260);
+          }}
+          style={({ pressed }) => [
+            styles.sleepRow,
+            {
+              borderTopColor: colors.border,
+              opacity: pressed ? 0.6 : 1,
+            },
+          ]}
+        >
+          <Icon name="timer" size={18} color={colors.accent} />
+          <Text style={[styles.sleepLabel, { color: colors.text }]}>
+            自定义分钟数…
+          </Text>
+        </Pressable>
         {sleepTimer ? (
           <Pressable
             accessibilityRole="button"
@@ -513,11 +601,71 @@ export function PlayerScreen() {
         ) : null}
       </BottomSheet>
 
+      <PromptModal
+        visible={customSleepVisible}
+        title="自定义睡眠定时"
+        placeholder="输入分钟数，例如 25"
+        hint={customSleepError ?? '可输入 1–600 分钟'}
+        confirmLabel="开始"
+        keyboardType="number-pad"
+        onCancel={() => setCustomSleepVisible(false)}
+        onConfirm={value => {
+          const minutes = parseInt(value.replace(/[^0-9]/g, ''), 10);
+          if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 600) {
+            setCustomSleepError('请输入 1–600 之间的整数');
+            return false;
+          }
+          setCustomSleepError(null);
+          startSleepTimer(minutes);
+          return true;
+        }}
+      />
+
       <BottomSheet
         visible={moreVisible}
         title="功能"
         onClose={() => setMoreVisible(false)}
       >
+        <View style={styles.moreSection}>
+          <Text style={[styles.moreSectionTitle, { color: colors.textMuted }]}>
+            歌曲
+          </Text>
+          <View style={styles.songGrid}>
+            {songActions.map(action => (
+              <Pressable
+                key={action.key}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                onPress={action.onPress}
+                style={({ pressed }) => [
+                  styles.songAction,
+                  {
+                    backgroundColor: colors.surfaceAlt,
+                    borderColor: action.active ? colors.accent : colors.border,
+                    opacity: pressed ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Icon
+                  name={action.icon}
+                  size={18}
+                  color={action.active ? colors.accent : colors.text}
+                  filled={action.icon === 'heart' && action.active}
+                />
+                <Text
+                  style={[
+                    styles.songActionLabel,
+                    {
+                      color: action.active ? colors.accent : colors.text,
+                    },
+                  ]}
+                >
+                  {action.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
         <View style={styles.moreSection}>
           <Text style={[styles.moreSectionTitle, { color: colors.textMuted }]}>
             歌词
@@ -542,6 +690,27 @@ export function PlayerScreen() {
             </Text>
           </Pressable>
 
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="更换歌词版本"
+            onPress={handleOpenLyricPicker}
+            style={({ pressed }) => [
+              styles.moreSearchRow,
+              {
+                backgroundColor: colors.surfaceAlt,
+                borderColor: colors.border,
+                opacity: pressed ? 0.65 : 1,
+              },
+            ]}
+          >
+            <Icon name="lyrics" size={17} color={colors.accent} />
+            <Text style={[styles.moreSearchText, { color: colors.text }]}>
+              {lyricBinding
+                ? `歌词版本：${lyricBinding.title} · ${lyricBinding.artist}（点此更换）`
+                : '更换歌词版本（关联指定版本）'}
+            </Text>
+          </Pressable>
+
           <View style={styles.moreRow}>
             <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
               颜色
@@ -554,7 +723,7 @@ export function PlayerScreen() {
                     key={item.label}
                     accessibilityRole="button"
                     accessibilityLabel={`歌词颜色 ${item.label}`}
-                    onPress={() => setLyricColor(item.value)}
+                    onPress={() => patchDisplay({ lyricColor: item.value })}
                     style={[
                       styles.swatchOuter,
                       {
@@ -622,7 +791,7 @@ export function PlayerScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="歌词提前半秒"
                 onPress={() =>
-                  setLyricDelayMs(prev => Math.max(-5000, prev - 500))
+                  patchDisplay({ lyricDelayMs: Math.max(-5000, lyricDelayMs - 500) })
                 }
                 style={[
                   styles.stepButton,
@@ -640,7 +809,7 @@ export function PlayerScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="歌词延后半秒"
                 onPress={() =>
-                  setLyricDelayMs(prev => Math.min(5000, prev + 500))
+                  patchDisplay({ lyricDelayMs: Math.min(5000, lyricDelayMs + 500) })
                 }
                 style={[
                   styles.stepButton,
@@ -656,7 +825,7 @@ export function PlayerScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="重置歌词延迟"
-                onPress={() => setLyricDelayMs(0)}
+                onPress={() => patchDisplay({ lyricDelayMs: 0 })}
                 style={styles.delayReset}
               >
                 <Text style={[styles.delayResetText, { color: colors.accent }]}>
@@ -716,44 +885,99 @@ export function PlayerScreen() {
 
         <View style={[styles.moreSection, { borderTopColor: colors.border }]}>
           <Text style={[styles.moreSectionTitle, { color: colors.textMuted }]}>
-            歌曲
+            显示
           </Text>
-          <View style={styles.songGrid}>
-            {songActions.map(action => (
+          {/* 歌名大小可调 */}
+          <View style={styles.moreRow}>
+            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
+              歌名
+            </Text>
+            <View style={styles.stepper}>
               <Pressable
-                key={action.key}
                 accessibilityRole="button"
-                accessibilityLabel={action.label}
-                onPress={action.onPress}
-                style={({ pressed }) => [
-                  styles.songAction,
-                  {
-                    backgroundColor: colors.surfaceAlt,
-                    borderColor: action.active ? colors.accent : colors.border,
-                    opacity: pressed ? 0.65 : 1,
-                  },
+                accessibilityLabel="减小歌名字号"
+                onPress={() => adjustTitleScale(-0.1)}
+                style={[
+                  styles.stepButton,
+                  { backgroundColor: colors.surfaceAlt },
                 ]}
               >
-                <Icon
-                  name={action.icon}
-                  size={18}
-                  color={action.active ? colors.accent : colors.text}
-                  filled={action.icon === 'heart' && action.active}
-                />
-                <Text
-                  style={[
-                    styles.songActionLabel,
-                    {
-                      color: action.active ? colors.accent : colors.text,
-                    },
-                  ]}
-                >
-                  {action.label}
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  A-
                 </Text>
               </Pressable>
-            ))}
+              <Text style={[styles.stepValue, { color: colors.text }]}>
+                {Math.round(titleScale * 100)}%
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="增大歌名字号"
+                onPress={() => adjustTitleScale(0.1)}
+                style={[
+                  styles.stepButton,
+                  { backgroundColor: colors.surfaceAlt },
+                ]}
+              >
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  A+
+                </Text>
+              </Pressable>
+            </View>
           </View>
+
+          {/* 封面背景模糊半径可调 */}
+          <View style={styles.moreRow}>
+            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
+              背景朦胧
+            </Text>
+            <View style={styles.stepper}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="减弱背景朦胧"
+                onPress={() => adjustAmbientBlur(-4)}
+                style={[
+                  styles.stepButton,
+                  { backgroundColor: colors.surfaceAlt },
+                ]}
+              >
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  −
+                </Text>
+              </Pressable>
+              <Text style={[styles.stepValue, { color: colors.text }]}>
+                {ambientBlur === 0 ? '清晰' : `${ambientBlur}`}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="增强背景朦胧"
+                onPress={() => adjustAmbientBlur(4)}
+                style={[
+                  styles.stepButton,
+                  { backgroundColor: colors.surfaceAlt },
+                ]}
+              >
+                <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                  ＋
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="恢复默认显示设置"
+            onPress={resetDisplay}
+            style={({ pressed }) => [
+              styles.resetDisplayRow,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Icon name="refresh" size={15} color={colors.accent} />
+            <Text style={[styles.resetDisplayText, { color: colors.accent }]}>
+              恢复默认显示设置
+            </Text>
+          </Pressable>
         </View>
+
       </BottomSheet>
     </View>
   );
@@ -814,6 +1038,18 @@ const styles = StyleSheet.create({
   sleepLabel: {
     fontSize: 15,
     fontWeight: '500',
+  },
+  resetDisplayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space[6],
+    paddingVertical: space[10],
+    marginTop: space[4],
+  },
+  resetDisplayText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   moreSection: {
     paddingVertical: space[4],

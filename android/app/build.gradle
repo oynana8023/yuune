@@ -82,8 +82,8 @@ android {
         applicationId "com.yuune.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 7
-        versionName "0.30.0"
+        versionCode 32
+        versionName project.hasProperty('liteBuild') ? "0.39.0-lite" : "0.39.0"
     }
     signingConfigs {
         debug {
@@ -103,6 +103,13 @@ android {
             signingConfig signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+    packagingOptions {
+        jniLibs {
+            // 精简版压缩原生库以减小下载体积；同时保留 arm64-v8a + x86_64 双架构，
+            // 避免在 x86_64 设备 / 模拟器上因缺少对应 ABI 的 so 导致播放时崩溃。
+            useLegacyPackaging = project.hasProperty('liteBuild')
         }
     }
 }

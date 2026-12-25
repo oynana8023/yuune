@@ -4,21 +4,28 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import { withAlpha } from '../../design/color';
+import { useCardTint } from '../../design/backdrop/cardTint';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { CardDecor } from '../../design/components/CardDecor';
 import { Icon, type IconName } from '../../design/components/Icon';
 import { PromptModal } from '../../design/components/PromptModal';
-import { radius, space } from '../../design/tokens';
+import { contentMaxWidth, radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
+import { clearCrashLog, readCrashLog } from '../../native/bridge';
 import { useNavigation } from '../navigation/NavigationProvider';
+import { CrashLogModal } from './CrashLogModal';
 
 export function MeScreen() {
   const { colors, mode } = useTheme();
+  const cardTint = useCardTint();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { favorites, playlists, recentTracks, recap, createPlaylist } =
     useLibrary();
   const { plugins } = usePlugins();
   const [createVisible, setCreateVisible] = useState(false);
+  const [crashVisible, setCrashVisible] = useState(false);
+  const [crashLog, setCrashLog] = useState('');
 
   const enabledCount = plugins.filter(item => item.enabled).length;
   const shadowStyle =
@@ -41,13 +48,18 @@ export function MeScreen() {
         {
           borderTopWidth: first ? 0 : StyleSheet.hairlineWidth,
           borderTopColor: colors.border,
-          backgroundColor: pressed ? colors.accentSoft : 'transparent',
+          backgroundColor: pressed ? withAlpha(cardTint.ink, 0.1) : 'transparent',
           opacity: pressed ? 0.8 : 1,
         },
       ]}
     >
-      <View style={[styles.entryIcon, { backgroundColor: colors.accentSoft }]}>
-        <Icon name={icon} size={18} color={colors.accent} />
+      <View
+        style={[
+          styles.entryIcon,
+          { backgroundColor: cardTint.inkSoft },
+        ]}
+      >
+        <Icon name={icon} size={18} color={cardTint.ink} />
       </View>
       <Text style={[styles.entryLabel, { color: colors.text }]}>{label}</Text>
       {hint ? (
@@ -78,7 +90,7 @@ export function MeScreen() {
           style={({ pressed }) => [
             styles.statsCard,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: cardTint.wash,
               borderColor: colors.border,
               shadowColor: colors.shadow,
               ...shadowStyle,
@@ -86,15 +98,11 @@ export function MeScreen() {
             },
           ]}
         >
-          <View pointerEvents="none" style={styles.statsDecor}>
-            <View
-              style={[styles.statsBlob, { backgroundColor: colors.accentSoft }]}
-            />
-          </View>
+          <CardDecor borderRadius={radius[28]} blobSize={200} />
           <View style={styles.statsHead}>
             <View style={styles.statsHeadLabel}>
-              <Icon name="chart" size={14} color={colors.accent} />
-              <Text style={[styles.statsHeadText, { color: colors.accent }]}>
+              <Icon name="chart" size={14} color={cardTint.ink} />
+              <Text style={[styles.statsHeadText, { color: cardTint.ink }]}>
                 听歌回顾
               </Text>
             </View>
@@ -124,7 +132,7 @@ export function MeScreen() {
               style={[styles.statDivider, { backgroundColor: colors.border }]}
             />
             <View style={styles.statItem}>
-              <Text style={[styles.statValue, { color: colors.accent }]}>
+              <Text style={[styles.statValue, { color: cardTint.ink }]}>
                 {favorites.length}
               </Text>
               <Text style={[styles.statLabel, { color: colors.textMuted }]}>
@@ -138,13 +146,14 @@ export function MeScreen() {
           style={[
             styles.card,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: cardTint.wash,
               borderColor: colors.border,
               shadowColor: colors.shadow,
               ...shadowStyle,
             },
           ]}
         >
+          <CardDecor borderRadius={radius[24]} blobSize={160} wash={0.7} />
           {renderEntry(
             '我的收藏',
             `${favorites.length} 首`,
@@ -168,6 +177,13 @@ export function MeScreen() {
           {renderEntry('设置', '', 'settings', () =>
             navigation.push({ name: 'settings' }),
           )}
+          {renderEntry('崩溃日志', '', 'info', () => {
+            void (async () => {
+              const log = await readCrashLog();
+              setCrashLog(log);
+              setCrashVisible(true);
+            })();
+          })}
         </View>
 
         <View style={styles.sectionHeader}>
@@ -182,13 +198,13 @@ export function MeScreen() {
             style={({ pressed }) => [
               styles.createPill,
               {
-                backgroundColor: colors.accentSoft,
+                backgroundColor: cardTint.inkSoft,
                 opacity: pressed ? 0.75 : 1,
               },
             ]}
           >
-            <Icon name="plus" size={13} color={colors.accent} />
-            <Text style={[styles.createText, { color: colors.accent }]}>
+            <Icon name="plus" size={13} color={cardTint.ink} />
+            <Text style={[styles.createText, { color: cardTint.ink }]}>
               新建
             </Text>
           </Pressable>
@@ -199,11 +215,12 @@ export function MeScreen() {
             style={[
               styles.emptyCard,
               {
-                backgroundColor: colors.surface,
+                backgroundColor: cardTint.wash,
                 borderColor: colors.border,
               },
             ]}
           >
+            <CardDecor borderRadius={radius[22]} blobSize={140} wash={0.6} />
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>
               还没有歌单。新建一个，再从曲目菜单里把喜欢的歌加进来。
             </Text>
@@ -223,7 +240,7 @@ export function MeScreen() {
               style={({ pressed }) => [
                 styles.playlistRow,
                 {
-                  backgroundColor: colors.surface,
+                  backgroundColor: cardTint.wash,
                   borderColor: colors.border,
                   shadowColor: colors.shadow,
                   ...shadowStyle,
@@ -231,20 +248,21 @@ export function MeScreen() {
                 },
               ]}
             >
+              <CardDecor borderRadius={radius[22]} blobSize={120} wash={0.5} secondary={false} />
               <View
                 style={[
                   styles.playlistCover,
-                  { backgroundColor: colors.accentSoft },
+                  { backgroundColor: cardTint.inkSoft },
                 ]}
               >
                 <View
                   pointerEvents="none"
                   style={[
                     styles.playlistBlob,
-                    { backgroundColor: withAlpha(colors.accent, 0.24) },
+                    { backgroundColor: withAlpha(cardTint.ink, 0.2) },
                   ]}
                 />
-                <Text style={[styles.playlistLetter, { color: colors.accent }]}>
+                <Text style={[styles.playlistLetter, { color: cardTint.ink }]}>
                   {playlist.name.slice(0, 1)}
                 </Text>
               </View>
@@ -274,6 +292,16 @@ export function MeScreen() {
         )}
       </ScrollView>
 
+      <CrashLogModal
+        visible={crashVisible}
+        log={crashLog}
+        onClose={() => setCrashVisible(false)}
+        onClear={() => {
+          void clearCrashLog();
+          setCrashLog('');
+        }}
+      />
+
       <PromptModal
         visible={createVisible}
         title="新建歌单"
@@ -301,6 +329,10 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: space[20],
     paddingBottom: space[32],
+    // Android 16 大屏（平板 / 折叠屏展开）下限制内容宽度并居中，避免卡片横向拉满变形
+    width: '100%',
+    maxWidth: contentMaxWidth,
+    alignSelf: 'center',
   },
   heading: {
     fontSize: 28,

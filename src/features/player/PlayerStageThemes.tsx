@@ -67,6 +67,81 @@ export function VerticalGradient({
   );
 }
 
+/**
+ * 封面氛围背景：整屏铺满「当前封面主色 + 模糊封面图」的朦胧背景。
+ * v0.31.2：修复"只看到渐变、看不到封面图"——大幅降低模糊半径、放大封面、
+ * 提高封面不透明度、降低渐变遮挡，让封面影像清晰透出，同时保证文字可读。
+ * - tone='light'：浅色舞台（深字），主色调亮，保证文字可读；
+ * - tone='dark'：深色舞台（浅字），主色调暗，保证文字可读。
+ */
+export function CoverAmbientBackground({
+  artworkUri,
+  tone,
+  fallbackFrom,
+  fallbackTo,
+  blur = 18,
+}: {
+  artworkUri?: string;
+  tone: 'light' | 'dark';
+  fallbackFrom: string;
+  fallbackTo: string;
+  blur?: number;
+}) {
+  const [coverColor, setCoverColor] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setCoverColor(null);
+    if (!artworkUri) return () => { active = false; };
+    getDominantColor(artworkUri)
+      .then(color => {
+        if (active && color && /^#[0-9a-fA-F]{6}$/.test(color)) setCoverColor(color);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [artworkUri]);
+
+  // v0.31.2：模糊半径由用户在播放页设置面板调节（0~48）；0 表示不模糊，封面清晰
+  const safeBlur = Math.min(Math.max(blur, 0), 48);
+
+  let from = fallbackFrom;
+  let to = fallbackTo;
+  if (coverColor) {
+    // 调色更克制：让封面本身的色彩和影像透出来，而不是被高光渐变盖住
+    from = tone === 'light'
+      ? mixHex(coverColor, '#FFFFFF', 0.62)
+      : mixHex(coverColor, '#0A0718', 0.24);
+    to = tone === 'light'
+      ? mixHex(coverColor, '#FFFFFF', 0.78)
+      : mixHex(coverColor, '#05030D', 0.4);
+  }
+
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {artworkUri ? (
+        <Image
+          source={{ uri: artworkUri }}
+          resizeMode="cover"
+          blurRadius={safeBlur}
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              // 放大补偿高斯模糊的边缘收缩，避免四周露出底色；提高不透明度让封面可见
+              transform: [{ scale: 1.35 }],
+              opacity: tone === 'light' ? 0.95 : 0.9,
+            },
+          ]}
+        />
+      ) : null}
+      {/* 半透明渐变：轻薄盖一层，保证文字可读的同时封面影像清晰透出 */}
+      <VerticalGradient
+        from={from}
+        to={to}
+        style={{ opacity: artworkUri ? (tone === 'light' ? 0.36 : 0.3) : 1 }}
+      />
+    </View>
+  );
+}
+
 /** 从全透明过渡到主题色的纵向渐变，用于封面柔化衔接。 */
 export function AlphaFade({
   color,
@@ -546,6 +621,7 @@ export function MintLyrics({
   compact,
   lyricColor = null,
   lyricScale = 1,
+  lineCount,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -554,10 +630,11 @@ export function MintLyrics({
   compact: boolean;
   lyricColor?: string | null;
   lyricScale?: number;
+  lineCount?: number;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const radiusCount = compact ? 1 : 4;
+  const radiusCount = lineCount != null ? Math.floor(lineCount / 2) : compact ? 1 : 4;
   const start = Math.max(0, safe - radiusCount);
   const end = Math.min(lines.length - 1, safe + radiusCount);
   const items: { line: LyricLine; index: number }[] = [];
@@ -615,6 +692,7 @@ export function EditorialLyrics({
   compact,
   lyricColor = null,
   lyricScale = 1,
+  lineCount,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -623,10 +701,11 @@ export function EditorialLyrics({
   compact: boolean;
   lyricColor?: string | null;
   lyricScale?: number;
+  lineCount?: number;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const count = compact ? 3 : 6;
+  const count = lineCount != null ? lineCount : compact ? 3 : 6;
   const start = Math.min(safe, Math.max(0, lines.length - count));
   const end = Math.min(lines.length - 1, start + count - 1);
   const items: { line: LyricLine; index: number }[] = [];
@@ -759,6 +838,7 @@ export function KineticLyrics({
   width,
   lyricColor = null,
   lyricScale = 1,
+  lineCount,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -768,10 +848,11 @@ export function KineticLyrics({
   width: number;
   lyricColor?: string | null;
   lyricScale?: number;
+  lineCount?: number;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const count = compact ? 3 : 8;
+  const count = lineCount != null ? lineCount : compact ? 3 : 8;
   const start = Math.min(safe, Math.max(0, lines.length - count));
   const end = Math.min(lines.length - 1, start + count - 1);
   const items: { line: LyricLine; index: number }[] = [];
@@ -1150,10 +1231,18 @@ function MintTheme(props: PlayerLayoutProps) {
   const { width, height } = useWindowDimensions();
   const compact = height < 660;
   const { track, lines, activeLineIndex, lyricsLoading } = props;
+  const titleScale = props.titleScale ?? 1;
 
   return (
     <View style={styles.flex}>
-      <VerticalGradient from="#FFFFFF" to="#E7F7F3" />
+      {/* v0.31.1：清透舞台用封面主色整屏朦胧背景 */}
+      <CoverAmbientBackground
+        artworkUri={track.artworkUri}
+        tone="light"
+        fallbackFrom="#FFFFFF"
+        fallbackTo="#E7F7F3"
+        blur={props.ambientBlur ?? 14}
+      />
       <GlowOrb
         color="#CDEFE9"
         size={width * 0.95}
@@ -1176,7 +1265,7 @@ function MintTheme(props: PlayerLayoutProps) {
                 borderRadius={14}
               />
               <View style={styles.trackInfo}>
-                <Text numberOfLines={1} style={styles.mintTitle}>
+                <Text numberOfLines={1} style={[styles.mintTitle, { fontSize: Math.round(21 * titleScale) }]}>
                   {track.title}
                 </Text>
                 <Text
@@ -1247,6 +1336,7 @@ function EditorialTheme(props: PlayerLayoutProps) {
   const { width, height } = useWindowDimensions();
   const { track, lines, activeLineIndex, lyricsLoading } = props;
   const playing = props.status === 'playing' || props.status === 'buffering';
+  const titleScale = props.titleScale ?? 1;
 
   // 直接读取当前封面主色，保证背景始终由封面颜色推导
   const [coverColor, setCoverColor] = useState<string | null>(null);
@@ -1359,7 +1449,7 @@ function EditorialTheme(props: PlayerLayoutProps) {
             </Animated.View>
             <AlphaFade color={panelBase} style={styles.editorialHeroFade} />
             <View style={styles.editorialMetaRow}>
-              <Text numberOfLines={1} style={styles.editorialTitle}>
+              <Text numberOfLines={1} style={[styles.editorialTitle, { fontSize: Math.round(19 * titleScale) }]}>
                 {track.title}
               </Text>
               <Text numberOfLines={1} style={styles.editorialArtist}>
@@ -1434,17 +1524,19 @@ function GlassTheme(props: PlayerLayoutProps) {
   const playing = props.status === 'playing' || props.status === 'buffering';
   const compact = height < 680;
   const coverSize = 56;
+  const titleScale = props.titleScale ?? 1;
 
   return (
     <View style={[styles.flex, styles.glassRoot]}>
-      {track.artworkUri ? (
-        <Image
-          source={{ uri: track.artworkUri }}
-          resizeMode="cover"
-          blurRadius={42}
-          style={[StyleSheet.absoluteFill, { opacity: 0.78 }]}
-        />
-      ) : (
+      {/* v0.31.1：玻璃舞台用封面主色整屏朦胧背景 */}
+      <CoverAmbientBackground
+        artworkUri={track.artworkUri}
+        tone="dark"
+        fallbackFrom="#1B1240"
+        fallbackTo="#070614"
+        blur={props.ambientBlur ?? 16}
+      />
+      {!track.artworkUri ? (
         <View style={styles.glassFallbackArt}>
           <Cover
             uri={undefined}
@@ -1453,8 +1545,7 @@ function GlassTheme(props: PlayerLayoutProps) {
             borderRadius={0}
           />
         </View>
-      )}
-      <VerticalGradient from="#1B1240" to="#070614" style={{ opacity: 0.66 }} />
+      ) : null}
       <GlowOrb
         color="#FF7A9C"
         size={width * 0.8}
@@ -1541,7 +1632,7 @@ function GlassTheme(props: PlayerLayoutProps) {
                 />
               </View>
               <View style={[styles.trackInfo, { marginLeft: 12 }]}>
-                <Text numberOfLines={1} style={styles.glassTitle}>
+                <Text numberOfLines={1} style={[styles.glassTitle, { fontSize: Math.round(18 * titleScale) }]}>
                   {track.title}
                 </Text>
                 <Text numberOfLines={1} style={styles.glassArtist}>
@@ -1640,21 +1731,17 @@ function DiscTheme(props: PlayerLayoutProps) {
   const playing = props.status === 'playing' || props.status === 'buffering';
   const compact = height < 680;
   const discSize = Math.min(width * 0.84, 350);
+  const titleScale = props.titleScale ?? 1;
 
   return (
     <View style={styles.flex}>
-      {track.artworkUri ? (
-        <Image
-          source={{ uri: track.artworkUri }}
-          resizeMode="cover"
-          blurRadius={56}
-          style={[styles.fillImage, styles.absoluteFill, { opacity: 0.62 }]}
-        />
-      ) : null}
-      <VerticalGradient
-        from="#FFF9F8"
-        to="#F7E4E9"
-        style={{ opacity: track.artworkUri ? 0.74 : 1 }}
+      {/* v0.31.1：圆盘舞台用封面主色整屏朦胧背景 */}
+      <CoverAmbientBackground
+        artworkUri={track.artworkUri}
+        tone="light"
+        fallbackFrom="#FFF9F8"
+        fallbackTo="#F7E4E9"
+        blur={props.ambientBlur ?? 14}
       />
       <AlphaFade color="#F2D3DC" style={styles.discBottomFade} />
       <GlowOrb
@@ -1703,7 +1790,7 @@ function DiscTheme(props: PlayerLayoutProps) {
         ) : null}
         <View style={styles.discHeader}>
           <View style={styles.trackInfo}>
-            <Text numberOfLines={1} style={styles.discTitle}>
+            <Text numberOfLines={1} style={[styles.discTitle, { fontSize: Math.round(25 * titleScale) }]}>
               {track.title}
             </Text>
             <Text numberOfLines={1} style={styles.discArtist}>

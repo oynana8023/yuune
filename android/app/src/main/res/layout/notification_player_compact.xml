@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  紧凑版参考卡片：给 MIUI / EMUI / ColorOS 等会二次压缩通知宽度的国产 ROM 使用。
+  两行五按钮的固定元素约 200dp，歌名区仍可拿到足够宽度；view id 与完整版一致。
+  播放按钮拆成「主题底色 + 图标」两层 ImageView，运行时只用 setImageViewResource 切换。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notif_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/notification_bg"
+    android:orientation="vertical"
+    android:paddingStart="10dp"
+    android:paddingTop="9dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:layout_width="44dp"
+            android:layout_height="44dp">
+
+            <ImageView
+                android:id="@+id/notif_cover"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/notification_cover_bg"
+                android:clipToOutline="true"
+                android:contentDescription="封面"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_brand_badge" />
+
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_gravity="bottom|end"
+                android:contentDescription="予音"
+                android:src="@drawable/ic_brand_badge" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="9dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/notif_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="正在播放"
+                android:textColor="#26211E"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/notif_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="予音"
+                android:textColor="#7A726C"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/notif_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            android:text="♪ 播放中" />
+
+        <ImageView
+            android:id="@+id/notif_collapse"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="2dp"
+            android:contentDescription="收起"
+            android:padding="2dp"
+            android:src="@drawable/ic_notif_collapse" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/notif_like"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="喜欢"
+            android:padding="9dp"
+            android:src="@drawable/ic_notif_heart" />
+
+        <!-- 占位弹簧。必须用 FrameLayout（带 @RemoteView 注解），
+             不能用 <View>：Android 16 起 RemoteViews 会校验 @RemoteView，
+             android.view.View 无该注解，inflate 会抛 InflateException 并导致
+             BadForegroundServiceNotificationException 直接杀进程。 -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/notif_prev"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="上一首"
+            android:padding="9dp"
+            android:src="@drawable/ic_notif_prev" />
+
+        <!-- 占位弹簧。必须用 FrameLayout（带 @RemoteView 注解），
+             不能用 <View>：Android 16 起 RemoteViews 会校验 @RemoteView，
+             android.view.View 无该注解，inflate 会抛 InflateException 并导致
+             BadForegroundServiceNotificationException 直接杀进程。 -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <FrameLayout
+            android:id="@+id/notif_play"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="播放或暂停">
+
+            <ImageView
+                android:id="@+id/notif_play_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:src="@drawable/notification_play_bg" />
+
+            <ImageView
+                android:id="@+id/notif_play_icon"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:padding="9dp"
+                android:src="@drawable/ic_notif_play" />
+        </FrameLayout>
+
+        <!-- 占位弹簧。必须用 FrameLayout（带 @RemoteView 注解），
+             不能用 <View>：Android 16 起 RemoteViews 会校验 @RemoteView，
+             android.view.View 无该注解，inflate 会抛 InflateException 并导致
+             BadForegroundServiceNotificationException 直接杀进程。 -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/notif_next"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="下一首"
+            android:padding="9dp"
+            android:src="@drawable/ic_notif_next" />
+
+        <!-- 占位弹簧。必须用 FrameLayout（带 @RemoteView 注解），
+             不能用 <View>：Android 16 起 RemoteViews 会校验 @RemoteView，
+             android.view.View 无该注解，inflate 会抛 InflateException 并导致
+             BadForegroundServiceNotificationException 直接杀进程。 -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/notif_lyrics"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="歌词"
+            android:padding="9dp"
+            android:src="@drawable/ic_notif_lyrics" />
+    </LinearLayout>
+</LinearLayout>

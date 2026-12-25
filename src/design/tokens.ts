@@ -100,6 +100,21 @@ export const duration = {
 
 export const hitSize = 44;
 
+/**
+ * 主内容区最大宽度（dp）。
+ *
+ * 【Android 16 / HD 大屏适配】
+ * Android 16 起，targetSdk 36+ 的应用在大屏设备（平板、折叠屏展开态、
+ * ChromeOS、桌面模式窗口）上会忽略屏幕尺寸与方向限制，窗口可以任意拉伸。
+ * 如果内容区只用 paddingHorizontal 而没有最大宽度约束，
+ * 卡片会在 800~1200dp 的宽度上横向拉满，圆形封面被压成椭圆、
+ * 文字行变得极长，可读性直接崩掉。
+ *
+ * 这里给主内容区一个上限并居中，在大屏上保持与手机一致的版式观感。
+ * 640 与导航栏 LiquidDock / RootNavigator 里已有的 maxWidth 保持一致。
+ */
+export const contentMaxWidth = 640;
+
 export const typography = {
   caption: { fontSize: fontSize.caption, color: 'muted' },
   body: { fontSize: fontSize.body },
