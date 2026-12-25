@@ -1,89 +1,26 @@
-<div align="center">
-
-<img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="予音 Yuune" />
-
-# 予音 Yuune
-
-### 你喜欢音乐，我喜欢你 ~
-
-**高颜值 · 轻量 · 响应快 · 可玩性高的移动端音乐播放器**
-本地曲库 + 外接音源，把每一次听歌都变成一场声与光的演出。
-
-<p>
-  <a href="#下载"><img src="https://img.shields.io/badge/版本-v0.39.0-38bdf8?style=for-the-badge&logo=android&logoColor=white" alt="版本" /></a>
-  <a href="#下载"><img src="https://img.shields.io/badge/Android-12%20~%2016-7dd3fc?style=for-the-badge" alt="Android" /></a>
-  <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-f472b6?style=for-the-badge" alt="主题场景" /></a>
-  <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/协议-AGPL--3.0-34d399?style=for-the-badge" alt="协议" /></a>
+<p align="center">
+  <img src="docs/assets/hero-banner.png" alt="予音 Yuune · 你喜欢音乐，我喜欢你" width="100%" />
 </p>
 
-<table>
-  <tr>
-    <td align="center"><a href="#下载"><img src="https://img.shields.io/badge/⬇_下载_APP-v0.39.0-2563eb?style=for-the-badge" alt="下载 APP" /></a></td>
-    <td align="center"><a href="#音源插件"><img src="https://img.shields.io/badge/🔌_音源插件-MusicFree%20兼容-0d9488?style=for-the-badge" alt="音源插件" /></a></td>
-    <td align="center"><a href="./DEVELOPMENT.md"><img src="https://img.shields.io/badge/📖_开发文档-DEVELOPMENT-475569?style=for-the-badge" alt="开发文档" /></a></td>
-  </tr>
-</table>
+<p align="center">
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.39.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
+  <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
+  <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/协议-AGPL--3.0-10b981?style=for-the-badge" alt="协议" /></a>
+</p>
 
-</div>
+<p align="center">
+  <a href="#下载">⬇ 下载 APP</a> · <a href="#音源插件">🔌 音源插件</a> · <a href="#特性">✨ 全部特性</a> · <a href="./DEVELOPMENT.md">📖 开发文档</a>
+</p>
 
-<br />
+---
 
-<div align="center">
-  <img src="https://img.shields.io/badge/———%20真机预览%20———-0f172a?style=flat-square" alt="真机预览" />
-</div>
+## 一眼心动
 
-<br />
-
-## 一眼心动 · 真机实拍
-
-三套沉浸式歌词舞台，随封面取色、随天气入戏。玻璃卡片、频谱波形、胶片封面、氛围光束——同一首歌，不同的心情。
-
-<table>
-  <tr>
-    <td width="33%" align="center">
-      <img src="docs/screenshots/01-stage-glass.jpg" width="230" alt="舞台 · 玻璃歌词卡" /><br />
-      <b>玻璃歌词卡</b><br />
-      <sub>彩色频谱 · 居中高亮 · 氛围流光</sub>
-    </td>
-    <td width="33%" align="center">
-      <img src="docs/screenshots/02-stage-blush.jpg" width="230" alt="舞台 · 粉霞斜切" /><br />
-      <b>粉霞斜切</b><br />
-      <sub>侧面圆盘 · 渐隐歌词 · 封面取色</sub>
-    </td>
-    <td width="33%" align="center">
-      <img src="docs/screenshots/03-stage-cover.jpg" width="230" alt="舞台 · 沉浸封面" /><br />
-      <b>沉浸封面</b><br />
-      <sub>大图铺陈 · 深蓝余韵 · 纯净字幕</sub>
-    </td>
-  </tr>
-</table>
-
-<br />
-
-从发现到收听，从设置到回顾，每一屏都经过重新打磨。
-
-<table>
-  <tr>
-    <td width="33%" align="center">
-      <img src="docs/screenshots/06-discover.jpg" width="230" alt="发现页" /><br />
-      <b>发现</b><br />
-      <sub>正在播放 · 本地曲库 · 最近播放</sub>
-    </td>
-    <td width="33%" align="center">
-      <img src="docs/screenshots/05-me.jpg" width="230" alt="我的页" /><br />
-      <b>我的</b><br />
-      <sub>听歌回顾 · 收藏 · 插件 · 歌单</sub>
-    </td>
-    <td width="33%" align="center">
-      <img src="docs/screenshots/04-settings.jpg" width="230" alt="设置页" /><br />
-      <b>设置</b><br />
-      <sub>场景 · 主题 · 舞台布局 · 动效</sub>
-    </td>
-  </tr>
-</table>
-
-<br />
+<p align="center">
+  <img src="docs/assets/gallery.png" alt="予音 Yuune 真机实拍 · 四套歌词舞台与全部界面" width="100%" />
+</p>
 
 ---
 
@@ -98,13 +35,9 @@
 
 ### 六套全局主题场景 · 四季与天气都在背景里
 
-<div align="center">
-
-| 飘雪 ❄️ | 流星雨 ☄️ | 枫叶 🍁 | 樱花 🌸 | 萤火 ✨ | 雨夜 🌧️ |
+| ❄️ 飘雪 | ☄️ 流星雨 | 🍁 枫叶 | 🌸 樱花 | ✨ 萤火 | 🌧️ 雨夜 |
 |:---:|:---:|:---:|:---:|:---:|:---:|
 | 远山落雪 | 夜空流萤 | 秋林赤枫 | 春风粉樱 | 林间微光 | 檐下雨丝 |
-
-</div>
 
 全局页面背景含**远景 / 中景 / 近景分层矢量场景 + 动态粒子**，深浅色各配一套配色，按设备性能分级自动降载（低端机关粒子、去重节点），并支持「减弱动效」与「关闭背景」。底栏配色与卡片装饰跟随主题联动。
 
@@ -144,6 +77,8 @@
 
 **下载：** [下载页](https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U&v=390) · [精简版 19,250,504 B](https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.39.0-lite.apk?sharecode=ELQVZ65W4U&v=390)（MD5 `f45df093990491ada6874e755ae60c57`） · [完整版 38,254,520 B](https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.39.0.apk?sharecode=ELQVZ65W4U&v=390)（MD5 `f1f1d7a0ab3517ef5631d16367ee38b3`）。可直接覆盖安装。
 
+仓库内也附带安装包：[精简版 APK](./releases/yuune-v0.39.0-lite.apk) · [完整版 APK](./releases/yuune-v0.39.0.apk)。
+
 | 版本 | 包名 / versionCode | 适合 |
 |------|--------------------|------|
 | `v0.39.0-lite` 精简版 19.25 MB | `com.yuune.app` · 32 | 手机推荐，安装更快、更省空间 |
@@ -179,7 +114,9 @@ src/
   features/    业务 UI（发现 / 搜索 / 我的 / 播放页 / 设置 / 插件 / 回顾）
   native/      原生桥接（权限、扫描、播放控制、取色、本地存储、崩溃日志）
 android/       原生工程（Media3 播放服务、通知栏、媒体库扫描、取色、品牌图标）
-docs/          官网展示素材、真机截图
+docs/          真机截图、展示素材、音源文档
+plugins/       配套免费音源插件
+releases/      v0.39.0 安装包
 .github/       GitHub Actions 工作流（CI / Android Build）
 ```
 
@@ -192,15 +129,11 @@ docs/          官网展示素材、真机截图
 ## 文档
 
 - [开发文档 DEVELOPMENT.md](./DEVELOPMENT.md)
-- [官网预览页 docs/site.html](./docs/site.html)
 - [开源协议 LICENSE](./LICENSE)
 
 ---
 
-<div align="center">
-
-<img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="40" alt="予音" />
-
-**予音 Yuune** · 你喜欢音乐，我喜欢你 ~
-
-</div>
+<p align="center">
+  <img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="36" alt="予音" />
+  <br /><b>予音 Yuune</b> · 你喜欢音乐，我喜欢你 ~
+</p>
