@@ -1,21 +1,23 @@
 name: Android Build
 
 on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       build_type:
         description: Build type
         type: choice
-        default: release
+        default: both
         options:
+          - both
           - release
           - debug
-  push:
-    tags:
-      - 'v*'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-build-${{ github.ref }}
@@ -47,18 +49,44 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x android/gradlew
 
-      - name: Build release APK
-        if: github.event_name != 'workflow_dispatch' || inputs.build_type == 'release'
-        run: cd android && ./gradlew assembleRelease --no-daemon
+      - name: Resolve version
+        id: ver
+        run: echo "version=$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+' android/app/build.gradle | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Build full APK
+        if: github.event_name != 'workflow_dispatch' || inputs.build_type == 'both' || inputs.build_type == 'release'
+        run: |
+          cd android
+          ./gradlew assembleRelease --no-daemon
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk "../dist/yuune-v${{ steps.ver.outputs.version }}.apk"
+
+      - name: Build lite APK
+        if: github.event_name != 'workflow_dispatch' || inputs.build_type == 'both' || inputs.build_type == 'release'
+        run: |
+          cd android
+          ./gradlew assembleRelease -PliteBuild --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "../dist/yuune-v${{ steps.ver.outputs.version }}-lite.apk"
 
       - name: Build debug APK
         if: github.event_name == 'workflow_dispatch' && inputs.build_type == 'debug'
-        run: cd android && ./gradlew assembleDebug --no-daemon
+        run: |
+          cd android
+          ./gradlew assembleDebug --no-daemon
+          mkdir -p ../dist
+          cp app/build/outputs/apk/debug/app-debug.apk "../dist/yuune-v${{ steps.ver.outputs.version }}-debug.apk"
 
-      - name: Upload APK
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: yuune-apk-${{ github.run_number }}
-          path: android/app/build/outputs/apk/**/*.apk
+          name: yuune-v${{ steps.ver.outputs.version }}-apk-${{ github.run_number }}
+          path: dist/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true
