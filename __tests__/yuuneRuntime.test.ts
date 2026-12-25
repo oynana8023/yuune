@@ -13,6 +13,7 @@ import type { InstalledPlugin, PluginManifest } from '../src/core/plugins/plugin
 jest.mock('../src/native/bridge', () => ({
   yuuneLoad: jest.fn(),
   yuuneInvoke: jest.fn(),
+  appendAppLog: jest.fn(() => Promise.resolve(true)),
 }));
 
 import { yuuneLoad, yuuneInvoke } from '../src/native/bridge';
@@ -65,7 +66,7 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(mockLoad).toHaveBeenCalledWith(
       'yuune.bilibili',
       plugin.yuuneSource,
-      expect.stringContaining('0.40.0'),
+      expect.stringContaining('0.40.1'),
     );
   });
 
@@ -91,6 +92,24 @@ describe('YSP v1 予音原生音源协议', () => {
     });
     expect(JSON.parse(track!.pluginRaw!)).toMatchObject({ bvid: 'BV1xx', _cid: '12345' });
     expect(yuuneItemFromTrack(track!)).toMatchObject({ bvid: 'BV1xx', _cid: '12345' });
+  });
+
+  it('缺失 pluginRaw 时能从 id 中的 #cid 还原 bvid / cid', () => {
+    const track = mapYuuneTrack(manifest, {
+      id: 'BV1J3411J722#39344734671',
+      bvid: 'BV1J3411J722',
+      cid: '39344734671',
+      title: '年年有熊:带我到山顶',
+      artist: '东宝木星',
+      duration: 171000,
+    });
+    const stripped = { ...track!, pluginRaw: undefined, raw: {} };
+    const item = yuuneItemFromTrack(stripped);
+    expect(item).toMatchObject({
+      id: 'BV1J3411J722',
+      bvid: 'BV1J3411J722',
+      cid: '39344734671',
+    });
   });
 
   it('搜索、解析与歌词均走 YSP 通道', async () => {

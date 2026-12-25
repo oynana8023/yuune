@@ -1,5 +1,13 @@
 import { yuuneInvoke, yuuneLoad } from '../../native/bridge';
 import type { Track } from '../types';
+import {
+  describeItem,
+  describeTrack,
+  logError,
+  logInfo,
+  logWarn,
+  summarizeUrl,
+} from '../diagnostics/logger';
 import { parseDurationValue } from './pluginRuntime';
 import { normalizeMusicFreeHeaders } from './musicFreeRuntime';
 import type {
@@ -10,7 +18,7 @@ import type {
 
 /** 予音原生音源协议 YSP v1 · 环境信息 */
 const YSP_ENV = JSON.stringify({
-  appVersion: '0.40.0',
+  appVersion: '0.40.1',
   os: 'android',
   lang: 'zh-CN',
   language: 'zh-CN',
@@ -131,15 +139,26 @@ export async function loadYuuneSource(source: string): Promise<{
     trimmed,
   );
   const pluginId = probe ? probe[1] : `yuune-${trimmed.length}`;
-  const raw = await yuuneLoad(pluginId, trimmed, YSP_ENV);
+  let raw: string;
+  try {
+    raw = await yuuneLoad(pluginId, trimmed, YSP_ENV);
+  } catch (error) {
+    logError('YSP/load', `加载音源失败 pluginId=${pluginId} bytes=${trimmed.length}`, error);
+    throw error;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
+    logError('YSP/load', `音源元信息不是合法 JSON pluginId=${pluginId} raw=${raw.slice(0, 120)}`);
     throw new Error('予音音源元信息格式不正确');
   }
   const manifest = normalizeManifest(parsed);
   loadedPluginIds.add(manifest.id);
+  logInfo(
+    'YSP/load',
+    `已加载 ${manifest.id}@${manifest.version} capabilities=${manifest.capabilities.join(',')}`,
+  );
   return { manifest };
 }
 
@@ -151,10 +170,17 @@ async function ensureLoaded(plugin: InstalledPlugin): Promise<void> {
   if (!source) {
     throw new Error('予音音源数据不完整，请重新安装');
   }
-  const raw = await yuuneLoad(plugin.manifest.id, source, YSP_ENV);
+  let raw: string;
+  try {
+    raw = await yuuneLoad(plugin.manifest.id, source, YSP_ENV);
+  } catch (error) {
+    logError('YSP/load', `重新加载 ${plugin.manifest.id} 失败`, error);
+    throw error;
+  }
   try {
     normalizeManifest(JSON.parse(raw));
-  } catch {
+  } catch (error) {
+    logError('YSP/load', `重新加载 ${plugin.manifest.id} 返回元信息异常 raw=${raw.slice(0, 120)}`, error);
     throw new Error('予音音源重新加载失败，请重新安装');
   }
   loadedPluginIds.add(plugin.manifest.id);
@@ -165,12 +191,44 @@ async function invokeYuune(
   method: string,
   args: unknown[],
 ): Promise<unknown> {
-  await ensureLoaded(plugin);
-  const raw = await yuuneInvoke(
-    plugin.manifest.id,
-    method,
-    JSON.stringify(args),
-  );
+  const startedAt = Date.now();
+  let raw: string;
+  try {
+    await ensureLoaded(plugin);
+    try {
+      raw = await yuuneInvoke(
+        plugin.manifest.id,
+        method,
+        JSON.stringify(args),
+      );
+    } catch (firstError) {
+      const firstMessage =
+        firstError instanceof Error ? firstError.message : String(firstError);
+      // 沙箱被重建/热重载后旧定义可能丢失，遇到"未加载/找不到"类错误自动重新加载一次
+      if (/尚未加载|未注册|未加载|not loaded/i.test(firstMessage)) {
+        logWarn(
+          'YSP/invoke',
+          `${plugin.manifest.id}.${method} 提示未加载，重新加载音源后重试`,
+        );
+        loadedPluginIds.delete(plugin.manifest.id);
+        await ensureLoaded(plugin);
+        raw = await yuuneInvoke(
+          plugin.manifest.id,
+          method,
+          JSON.stringify(args),
+        );
+      } else {
+        throw firstError;
+      }
+    }
+  } catch (error) {
+    logError(
+      'YSP/invoke',
+      `调用 ${plugin.manifest.id}.${method} 失败 (${Date.now() - startedAt}ms)`,
+      error,
+    );
+    throw error;
+  }
   if (!raw) {
     return null;
   }
@@ -237,9 +295,24 @@ export function yuuneItemFromTrack(track: Track): Record<string, unknown> {
   }
   const item: Record<string, unknown> = { ...(track.raw ?? {}) };
   if (!item.id) {
-    item.id = track.pluginId
+    const rawId = track.pluginId
       ? track.id.replace(`plugin:${track.pluginId}:`, '')
       : track.id;
+    const hashAt = rawId.indexOf('#');
+    if (hashAt > 0) {
+      item.id = rawId.slice(0, hashAt);
+      if (!item.cid) {
+        item.cid = rawId.slice(hashAt + 1);
+      }
+      if (!item.bvid && /^BV/i.test(rawId)) {
+        item.bvid = rawId.slice(0, hashAt);
+      }
+    } else {
+      item.id = rawId;
+      if (!item.bvid && /^BV/i.test(rawId)) {
+        item.bvid = rawId;
+      }
+    }
   }
   item.title = track.title;
   item.artist = track.artist;
@@ -257,7 +330,14 @@ export async function searchYuunePlugin(
   plugin: InstalledPlugin,
   keyword: string,
 ): Promise<Track[]> {
-  const result = await invokeYuune(plugin, 'search', [keyword, 1, 'music']);
+  const startedAt = Date.now();
+  let result: unknown;
+  try {
+    result = await invokeYuune(plugin, 'search', [keyword, 1, 'music']);
+  } catch (error) {
+    logError('YSP/search', `搜索失败 keyword=${keyword}`, error);
+    throw error;
+  }
   const list = Array.isArray(result)
     ? result
     : isRecord(result)
@@ -271,6 +351,14 @@ export async function searchYuunePlugin(
       seen.add(track.id);
       tracks.push(track);
     }
+  }
+  if (tracks.length === 0) {
+    logWarn('YSP/search', `搜索无结果 keyword=${keyword} raw=${String(JSON.stringify(result)).slice(0, 160)}`);
+  } else {
+    logInfo(
+      'YSP/search',
+      `搜索 keyword=${keyword} -> ${tracks.length} 首 (${Date.now() - startedAt}ms)`,
+    );
   }
   return tracks;
 }
@@ -290,11 +378,18 @@ export async function resolveYuuneTrack(
   track: Track,
 ): Promise<Track> {
   if (!plugin.manifest.capabilities.includes('resolve')) {
+    logError('YSP/resolve', `音源 ${plugin.manifest.id} 未声明 resolve 能力 | ${describeTrack(track)}`);
     throw new Error('该音源不支持解析播放地址');
   }
+  const startedAt = Date.now();
   const item = yuuneItemFromTrack(track);
+  logInfo(
+    'YSP/resolve',
+    `开始解析 ${plugin.manifest.id} | ${describeTrack(track)} | item(${describeItem(item)})`,
+  );
   let url = '';
   let headers: Record<string, string> | undefined;
+  const failures: string[] = [];
   for (const quality of YSP_QUALITIES) {
     try {
       const result = await invokeYuune(plugin, 'resolve', [item, quality]);
@@ -303,6 +398,7 @@ export async function resolveYuuneTrack(
           url = result.trim();
           break;
         }
+        failures.push(`${quality}: 返回字符串但非 http 地址(${result.slice(0, 40)})`);
       } else if (isRecord(result)) {
         const candidate = pickFirstText(
           result.url,
@@ -315,18 +411,35 @@ export async function resolveYuuneTrack(
           headers = normalizeMusicFreeHeaders(result.headers);
           break;
         }
+        failures.push(`${quality}: 返回结果缺少 url (${JSON.stringify(result).slice(0, 120)})`);
+      } else if (result == null) {
+        failures.push(`${quality}: 返回空(null)`);
+      } else {
+        failures.push(`${quality}: 返回类型异常(${typeof result})`);
       }
-    } catch {
-      // 部分音源不支持当前音质档位，继续尝试下一档
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      failures.push(`${quality}: ${message}`);
     }
   }
   if (!url) {
+    logError(
+      'YSP/resolve',
+      `解析失败耗时=${Date.now() - startedAt}ms | ${describeTrack(track)} | item(${describeItem(item)}) | 尝试=${failures.join(' ; ').slice(0, 500)}`,
+    );
     throw new Error('未解析到可播放地址');
   }
+  const resolvedHeaders = headers ?? track.headers;
+  logInfo(
+    'YSP/resolve',
+    `解析成功耗时=${Date.now() - startedAt}ms url=${summarizeUrl(url)} headers=${
+      resolvedHeaders ? Object.keys(resolvedHeaders).join(',') : 'none'
+    } | ${describeTrack(track)}`,
+  );
   return {
     ...track,
     uri: url,
-    headers: headers ?? track.headers,
+    headers: resolvedHeaders,
   };
 }
 

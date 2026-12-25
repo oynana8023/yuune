@@ -37,6 +37,8 @@ export interface NativePlaybackEvent {
   duration: number;
   playing: boolean;
   buffering: boolean;
+  /** 播放失败时的可读原因（错误码 / HTTP 状态 / 超时等），由原生层透传。 */
+  error?: string | null;
 }
 
 interface YuuneNativeModule {
@@ -96,6 +98,7 @@ interface YuuneNativeModule {
   setSleepTimer(minutes: number): Promise<boolean>;
   readCrashLog(): Promise<string>;
   clearCrashLog(): Promise<boolean>;
+  appendAppLog(level: string, tag: string, message: string): Promise<boolean>;
   copyToClipboard(text: string): Promise<boolean>;
   getAppVersion(): Promise<{ versionName: string; versionCode: number }>;
   recordJsError(message: string, stack: string): Promise<boolean>;
@@ -356,8 +359,9 @@ export async function playerPlayQueue(
   }
   try {
     await native.playQueue(items, startIndex, playWhenReady, startPosition);
-  } catch {
+  } catch (error) {
     emitFallback({ status: 'error' });
+    throw error instanceof Error ? error : new Error('启动原生播放队列失败');
   }
 }
 
@@ -619,8 +623,24 @@ export function subscribeUiEvent(
   );
 }
 
+/** 写入一条运行日志（播放 / 解析 / 网络诊断），原生落盘到滚动日志文件。 */
+export async function appendAppLog(
+  level: string,
+  tag: string,
+  message: string,
+): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return await native.appendAppLog(level, tag, message);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * 读取最近一次崩溃日志。
+ * 读取最近一次崩溃日志与运行日志（播放失败 / 音源解析 / 网络请求）。
  * 闪退只留下结果、不留原因，这里把崩溃现场（原生栈 / JS 栈 + 设备信息）取回来，
  * 用户复制出来就能定位到具体是哪个文件哪一行出的问题。
  */

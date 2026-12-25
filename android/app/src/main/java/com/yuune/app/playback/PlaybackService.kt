@@ -32,11 +32,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.yuune.app.AppLog
 import com.yuune.app.MainActivity
 import com.yuune.app.R
 import java.io.File
@@ -216,6 +218,9 @@ class PlaybackService : MediaSessionService() {
     private var foregroundActive = false
     private var channelReady = false
 
+    /** 最近一次播放失败的可读原因（只在主线程读写），随播放状态一起回传给 JS 与日志。 */
+    private var lastErrorDetail: String? = null
+
     /** 睡眠定时：截止时间戳（epoch ms），0 表示未开启。只在主线程读写。 */
     private var sleepDeadlineMs = 0L
     private val sleepHandler = Handler(Looper.getMainLooper())
@@ -263,11 +268,29 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            when (playbackState) {
+                Player.STATE_READY -> {
+                    val item = player?.currentMediaItem
+                    AppLog.i(
+                        "Playback",
+                        "state=READY index=${item?.mediaId ?: "-"} title=${item?.mediaMetadata?.title ?: "-"}",
+                    )
+                    lastErrorDetail = null
+                }
+                Player.STATE_ENDED -> {
+                    AppLog.i("Playback", "state=ENDED")
+                }
+            }
             publishState()
             syncNotification()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            lastErrorDetail = null
+            AppLog.i(
+                "Playback",
+                "transition index=${player?.currentMediaItemIndex ?: -1} title=${mediaItem?.mediaMetadata?.title ?: "-"} reason=$reason",
+            )
             publishState()
             syncNotification()
         }
@@ -281,6 +304,18 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val detail = describePlayerError(error)
+            lastErrorDetail = detail
+            val item = player?.currentMediaItem
+            AppLog.e(
+                "Playback",
+                "onPlayerError detail=[$detail] " +
+                    "title=${item?.mediaMetadata?.title ?: "-"} " +
+                    "artist=${item?.mediaMetadata?.artist ?: "-"} " +
+                    "mediaId=${item?.mediaId ?: "-"} " +
+                    "uri=${sanitizeUrl(item?.localConfiguration?.uri?.toString())}",
+                error,
+            )
             publishState()
             syncNotification()
         }
@@ -658,12 +693,30 @@ class PlaybackService : MediaSessionService() {
         val sources = ArrayList<MediaSource>(urls.size)
         val requestedStart = intent.getIntExtra(EXTRA_INDEX, 0).coerceAtLeast(0)
         var mappedStart = -1
+        AppLog.i(
+            "Playback",
+            "playQueue items=${urls.size} start=$requestedStart " +
+                "playWhenReady=${intent.getBooleanExtra(EXTRA_PLAY_WHEN_READY, true)}",
+        )
         for (index in urls.indices) {
             val url = urls[index]
             if (url.isBlank()) {
+                AppLog.w(
+                    "Playback",
+                    "skip blank url index=$index title=${titles.getOrNull(index) ?: "-"}",
+                )
                 continue
             }
             val headers = headerBundles.getOrNull(index)
+            if (index == requestedStart) {
+                AppLog.i(
+                    "Playback",
+                    "startItem index=$index title=${titles.getOrNull(index) ?: "-"} " +
+                        "artist=${artists.getOrNull(index) ?: "-"} " +
+                        "uri=${sanitizeUrl(url)} " +
+                        "headers=${headerKeys(headers)}",
+                )
+            }
             val item = buildMediaItem(
                 id = ids.getOrNull(index) ?: index.toString(),
                 url = url,
@@ -693,9 +746,18 @@ class PlaybackService : MediaSessionService() {
         }
         val playWhenReady = intent.getBooleanExtra(EXTRA_PLAY_WHEN_READY, true)
         val startPosition = intent.getLongExtra(EXTRA_START_POSITION, 0L).coerceAtLeast(0L)
-        exo.setMediaSources(sources, startIndex, startPosition)
-        exo.prepare()
-        exo.playWhenReady = playWhenReady
+        lastErrorDetail = null
+        try {
+            exo.setMediaSources(sources, startIndex, startPosition)
+            exo.prepare()
+            exo.playWhenReady = playWhenReady
+        } catch (e: Exception) {
+            lastErrorDetail = "播放器初始化失败: ${e.message ?: e.javaClass.simpleName}"
+            AppLog.e("Playback", "setMediaSources failed start=$startIndex", e)
+            publishState()
+            updateNotification(true)
+            return
+        }
         publishState()
         // 强制进前台：本服务是被 startForegroundService() 拉起的，
         // 无论 playWhenReady 是否为 true，都必须在 5 秒内完成 startForeground，
@@ -1370,6 +1432,76 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /** 把 ExoPlayer 异常翻译成一眼能看懂的失败原因（错误码 / HTTP 状态 / 超时 / DNS 等）。 */
+    private fun describePlayerError(error: PlaybackException): String {
+        val parts = ArrayList<String>()
+        val name = try {
+            error.errorCodeName
+        } catch (_: Throwable) {
+            ""
+        }
+        parts.add(name.ifBlank { "ERROR_${error.errorCode}" })
+        var cause: Throwable? = error.cause
+        var depth = 0
+        while (cause != null && depth < 5) {
+            when (cause) {
+                is HttpDataSource.InvalidResponseCodeException -> {
+                    parts.add("HTTP ${cause.responseCode}")
+                    val contentType = cause.headerFields.entries
+                        .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                        ?.value?.firstOrNull()
+                    if (!contentType.isNullOrBlank()) {
+                        parts.add("contentType=$contentType")
+                    }
+                }
+                is java.net.UnknownHostException -> {
+                    parts.add("DNS 解析失败(${cause.message ?: ""})")
+                }
+                is java.net.SocketTimeoutException -> parts.add("连接/读取超时")
+                is java.net.ConnectException -> parts.add("无法连接服务器(${cause.message ?: ""})")
+                is javax.net.ssl.SSLException -> parts.add("TLS 握手失败(${cause.message ?: ""})")
+                is java.io.IOException -> {
+                    val msg = (cause.message ?: "").trim().take(100)
+                    if (msg.isNotEmpty()) parts.add("${cause.javaClass.simpleName}: $msg")
+                }
+                else -> {
+                    val msg = (cause.message ?: "").trim().take(100)
+                    if (msg.isNotEmpty()) parts.add("${cause.javaClass.simpleName}: $msg")
+                }
+            }
+            cause = cause.cause
+            depth++
+        }
+        return parts.joinToString(" · ").take(260)
+    }
+
+    /** URL 只保留协议/主机/路径，避免把签名等长参数写进日志。 */
+    private fun sanitizeUrl(raw: String?): String {
+        if (raw.isNullOrBlank()) return "-"
+        return try {
+            val uri = Uri.parse(raw)
+            val host = uri.host ?: ""
+            val path = uri.path ?: ""
+            val queryLen = uri.encodedQuery?.length ?: 0
+            if (host.isEmpty()) {
+                raw.take(160)
+            } else {
+                "${uri.scheme ?: "http"}://$host$path" + if (queryLen > 0) "?<${queryLen}chars>" else ""
+            }
+        } catch (_: Throwable) {
+            raw.take(160)
+        }
+    }
+
+    private fun headerKeys(headers: Bundle?): String {
+        if (headers == null || headers.isEmpty) return "none"
+        return try {
+            headers.keySet().sorted().joinToString(",")
+        } catch (_: Throwable) {
+            "?"
+        }
+    }
+
     /** 在主线程读取 ExoPlayer 的实时播放快照（位置 / 时长 / 状态）。 */
     fun snapshotState(): PlaybackBus.State? {
         // 兜底：ExoPlayer 只能在主线程访问。任何线程误调都退回最近一次快照，
@@ -1388,6 +1520,11 @@ class PlaybackService : MediaSessionService() {
         }
         val rawDuration = exo.duration
         val duration = if (rawDuration == C.TIME_UNSET || rawDuration < 0) 0L else rawDuration
+        val errorText = if (exo.playerError != null) {
+            lastErrorDetail ?: describePlayerError(exo.playerError!!)
+        } else {
+            null
+        }
         return PlaybackBus.State(
             status = status,
             index = exo.currentMediaItemIndex.coerceAtLeast(0),
@@ -1395,6 +1532,7 @@ class PlaybackService : MediaSessionService() {
             duration = duration,
             playing = exo.isPlaying,
             buffering = exo.playbackState == Player.STATE_BUFFERING,
+            error = errorText,
         )
     }
 

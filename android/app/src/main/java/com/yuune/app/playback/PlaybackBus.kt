@@ -11,6 +11,8 @@ object PlaybackBus {
         val duration: Long = 0L,
         val playing: Boolean = false,
         val buffering: Boolean = false,
+        /** 播放出错时的可读原因（错误码 / HTTP 状态 / 异常摘要），供界面提示与日志定位。 */
+        val error: String? = null,
     )
 
     @Volatile

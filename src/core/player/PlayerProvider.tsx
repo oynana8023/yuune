@@ -32,6 +32,12 @@ import {
 import { useLibrary } from '../library/LibraryProvider';
 import { usePlugins } from '../plugins/PluginProvider';
 import { useSettings } from '../settings/SettingsProvider';
+import {
+  describeTrack,
+  logError,
+  logInfo,
+  logWarn,
+} from '../diagnostics/logger';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import type { PlaybackStatus, RepeatMode, Track } from '../types';
 import {
@@ -302,8 +308,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           resolvedByIndex[index] = resolved;
         } catch (error) {
           if (index === safeStart) {
+            logError('Play/prepare', `起始曲目解析失败 | ${describeTrack(track)}`, error);
             throw error;
           }
+          logWarn('Play/prepare', `队列曲目解析失败已跳过 | ${describeTrack(track)} | ${error instanceof Error ? error.message : String(error)}`);
         }
       };
       // 当前曲目优先解析，其余曲目按有界并发补齐，避免大歌单一次性打爆插件
@@ -341,6 +349,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // 令牌自增：只有最后一次 playTracks 调用有权落地播放状态
       const requestId = playRequestRef.current + 1;
       playRequestRef.current = requestId;
+      const startTrackForLog = tracks[Math.min(Math.max(startIndex, 0), tracks.length - 1)];
+      logInfo(
+        'Play/request',
+        `#${requestId} 播放请求 index=${startIndex}/${tracks.length} | ${describeTrack(startTrackForLog)}`,
+      );
       try {
         const prepared = await prepareQueue(tracks, startIndex);
         // 解析是异步的，期间用户可能又点了别的歌；过期请求直接丢弃
@@ -367,6 +380,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           true,
           startPosition,
         );
+        logInfo(
+          'Play/request',
+          `#${requestId} 已提交原生播放队列 start=${prepared.startIndex}/${prepared.tracks.length} position=${startPosition} | ${describeTrack(startTrack)}`,
+        );
         await playerSetRepeatMode(repeatRef.current);
         await playerSetShuffle(shuffleRef.current);
         await playerSetVolume(1);
@@ -377,10 +394,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         // 过期请求被新请求取代，其错误无意义，不要覆盖新播放状态
         if (playRequestRef.current !== requestId) {
+          logWarn(
+            'Play/request',
+            `#${requestId} 过期请求失败已忽略 | ${describeTrack(startTrackForLog)} | ${error instanceof Error ? error.message : String(error)}`,
+          );
           return;
         }
         const message =
-          error instanceof Error ? error.message : '播放失败，请稍后重试';
+          error instanceof Error && error.message
+            ? error.message
+            : '播放失败，请稍后重试';
+        logError(
+          'Play/request',
+          `#${requestId} 播放请求失败 | ${describeTrack(startTrackForLog)}`,
+          error,
+        );
         applyStatus('error');
         showNotice(message);
       }
@@ -641,6 +669,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const subscription = subscribePlaybackState(event => {
       if (event.status === 'error' && statusRef.current !== 'error') {
         const failedTrack = queueRef.current[indexRef.current];
+        const nativeReason = (event.error || '').trim();
+        logError(
+          'Play/native-error',
+          `原生播放器报错 reason=${nativeReason || '未知'} index=${event.index} | ${describeTrack(failedTrack)}`,
+        );
+        const failureNotice = nativeReason
+          ? `播放失败：${nativeReason.slice(0, 40)}`
+          : '播放失败，请检查网络或音源';
         const lastRetry = errorRetryRef.current;
         const inCooldown =
           lastRetry &&
@@ -669,11 +705,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
                 resolved: true,
               });
               if (refreshed.uri && stillCurrent()) {
+                logInfo(
+                  'Play/recover',
+                  `原曲重解析成功，替换播放 | ${describeTrack(refreshed)}`,
+                );
                 await replaceCurrentTrack(refreshed);
                 return;
               }
-            } catch {
-              // 重解析失败，继续找候选源
+              logWarn(
+                'Play/recover',
+                `原曲重解析未得到可用地址 | ${describeTrack(failedTrack)}`,
+              );
+            } catch (error) {
+              logWarn(
+                'Play/recover',
+                `原曲重解析失败 | ${describeTrack(failedTrack)} | ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+              );
             }
             if (!stillCurrent()) {
               return;
@@ -681,6 +730,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             // 第二步：找同歌的其他音源候选，逐个解析，第一个能播的替换上去
             try {
               const candidates = await findSourceCandidates(failedTrack);
+              logInfo(
+                'Play/recover',
+                `候选音源 ${candidates.length} 个 | ${describeTrack(failedTrack)}`,
+              );
               for (const candidate of candidates) {
                 if (!stillCurrent()) {
                   return;
@@ -689,22 +742,49 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
                   const resolved = await resolveTrack(candidate);
                   if (resolved.uri && stillCurrent()) {
                     await replaceCurrentTrack(resolved);
+                    logInfo(
+                      'Play/recover',
+                      `已切换候选音源 | ${describeTrack(resolved)}`,
+                    );
                     showNotice('已自动切换到其他音源');
                     return;
                   }
-                } catch {
-                  // 该候选不可用，试下一个
+                } catch (error) {
+                  logWarn(
+                    'Play/recover',
+                    `候选音源解析失败 | ${describeTrack(candidate)} | ${
+                      error instanceof Error ? error.message : String(error)
+                    }`,
+                  );
                 }
               }
-            } catch {
-              // 候选搜索失败，落到统一提示
+              logError(
+                'Play/recover',
+                `所有候选音源均失败，最终原因=${nativeReason || '未知'} | ${describeTrack(failedTrack)}`,
+              );
+            } catch (error) {
+              logError(
+                'Play/recover',
+                `候选音源搜索失败 | ${describeTrack(failedTrack)}`,
+                error,
+              );
             }
             if (stillCurrent()) {
-              showNotice('播放失败，请检查网络或音源');
+              showNotice(failureNotice);
             }
           })();
         } else {
-          showNotice('播放失败，请检查网络或音源');
+          if (failedTrack && inCooldown) {
+            logWarn(
+              'Play/recover',
+              `重试冷却中，直接提示失败 | ${describeTrack(failedTrack)}`,
+            );
+          }
+          logError(
+            'Play/failed',
+            `播放失败 reason=${nativeReason || '未知'} | ${describeTrack(failedTrack)}`,
+          );
+          showNotice(failureNotice);
         }
       }
       if (event.status) {
@@ -765,6 +845,41 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }, 500);
     return () => clearInterval(timer);
   }, [status, applyPosition, applyStatus, persistSession]);
+
+  // 卡顿看门狗：长时间停在 loading/buffering 时，把原生实时状态写进运行日志。
+  // 之前"进度 0:00、按钮显示暂停、但没有声音也不报错"的情况完全无迹可查，
+  // 这里 12 秒没进入播放就记一条 Play/stall（含 status/position/buffering/error）。
+  useEffect(() => {
+    if (!isNativeAvailable) {
+      return;
+    }
+    if (status !== 'loading' && status !== 'buffering') {
+      return;
+    }
+    const trackSnapshot = queueRef.current[indexRef.current];
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const state = await playerGetState();
+          logError(
+            'Play/stall',
+            `播放卡在 ${status} 超过 12s：nativeStatus=${state.status} position=${Math.round(
+              state.position,
+            )} duration=${Math.round(state.duration)} buffering=${state.buffering} error=${
+              state.error ?? '无'
+            } | ${describeTrack(trackSnapshot)}`,
+          );
+        } catch (error) {
+          logError(
+            'Play/stall',
+            `播放卡在 ${status} 超过 12s，读取原生状态失败 | ${describeTrack(trackSnapshot)}`,
+            error,
+          );
+        }
+      })();
+    }, 12000);
+    return () => clearTimeout(timer);
+  }, [status]);
 
   const flushListenTick = useCallback(() => {
     const event = listenEventRef.current;

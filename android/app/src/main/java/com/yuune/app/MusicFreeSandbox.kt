@@ -1,12 +1,16 @@
 package com.yuune.app
 
 import android.graphics.Color
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -58,6 +62,7 @@ class MusicFreeSandbox(
         val id: String,
         val script: String,
         val promise: Promise,
+        val label: String = "",
     )
 
     private inner class HostBridge {
@@ -81,6 +86,11 @@ class MusicFreeSandbox(
                                 JSONObject.quote(id) + "," +
                                 JSONObject.quote(result) + ")"
                             evaluate(view, script)
+                        } else {
+                            AppLog.w(
+                                "Sandbox[$runtime]",
+                                "http 回调被丢弃：沙箱 WebView 不存在 id=$id",
+                            )
                         }
                     }
                 }
@@ -89,11 +99,14 @@ class MusicFreeSandbox(
                         val result = try {
                             handleHttpRequest(inner)
                         } catch (e: Exception) {
+                            AppLog.e("Sandbox[$runtime]", "http 处理异常", e)
                             httpError(e.message ?: "网络请求失败")
                         }
+                        logHttpOutcome(inner, result)
                         deliver(result)
                     }
                 } catch (e: Exception) {
+                    AppLog.e("Sandbox[$runtime]", "http 任务提交失败 id=$id", e)
                     // 线程池已关闭或拒绝任务时也必须回调，避免 JS Promise 永久挂起
                     deliver(httpError(e.message ?: "请求队列已关闭"))
                 }
@@ -122,6 +135,21 @@ class MusicFreeSandbox(
         fun onResult(id: String, ok: Boolean, payload: String) {
             mainHandler.post {
                 finishCall(id, ok, payload)
+            }
+        }
+
+        /** 沙箱内 JS 主动写入运行日志（网络失败、脚本异常、插件抛错等）。 */
+        @JavascriptInterface
+        fun log(level: String, tag: String, message: String) {
+            try {
+                val text = (message ?: "").take(1500)
+                val fullTag = "Js[$runtime/${tag.take(20)}]"
+                when ((level ?: "").lowercase()) {
+                    "e", "error" -> AppLog.e(fullTag, text)
+                    "w", "warn" -> AppLog.w(fullTag, text)
+                    else -> AppLog.i(fullTag, text)
+                }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -180,24 +208,36 @@ class MusicFreeSandbox(
         promise: Promise,
     ) {
         mainHandler.post {
+            try {
+                ensureWebView()
+            } catch (e: Exception) {
+                AppLog.e("Sandbox[$runtime]", "ensureWebView failed", e)
+                promise.reject(
+                    "E_MF_SANDBOX",
+                    e.message ?: "无法初始化插件沙箱（runtime=$runtime）",
+                    e,
+                )
+                return@post
+            }
+            val pluginId = payload.optString("pluginId", "")
+            val method = payload.optString("method", "")
+            val action = if (kind == "load") "加载音源" else "调用方法 $method"
             val id = "mf${++callCounter}"
             payload.put("id", id)
             val prefix = if (isYuuneRuntime) "__yuune" else "__mf"
             val fn = if (kind == "load") "${prefix}Load" else "${prefix}Invoke"
             val script = "window.$fn(${JSONObject.quote(payload.toString())})"
-            val call = PendingCall(id, script, promise)
+            val call = PendingCall(id, script, promise, "$action($pluginId)")
             pending[id] = call
             mainHandler.postDelayed({
-                finishCall(id, false, "插件执行超时")
+                if (pending.containsKey(id)) {
+                    AppLog.e("Sandbox[$runtime]", "${call.label} 超时 ${timeoutMs}ms")
+                    finishCall(id, false, "${action}超时（${timeoutMs / 1000} 秒），音源无响应")
+                }
             }, timeoutMs)
-            try {
-                ensureWebView()
-            } catch (e: Exception) {
-                finishCall(id, false, e.message ?: "无法初始化 MusicFree 插件沙箱")
-                return@post
-            }
             val view = webView
             if (view == null) {
+                AppLog.e("Sandbox[$runtime]", "${call.label} 失败：沙箱 WebView 不可用")
                 finishCall(id, false, "插件沙箱不可用")
                 return@post
             }
@@ -212,6 +252,9 @@ class MusicFreeSandbox(
     private fun finishCall(id: String, ok: Boolean, payload: String) {
         val call = pending.remove(id) ?: return
         queue.removeAll { it.id == id }
+        if (!ok) {
+            AppLog.e("Sandbox[$runtime]", "${call.label} 失败: ${payload.take(400)}")
+        }
         try {
             if (ok) {
                 call.promise.resolve(payload)
@@ -222,9 +265,49 @@ class MusicFreeSandbox(
         }
     }
 
+    /** 判断现有 WebView 是否仍然可用（Activity 销毁/重建后旧 WebView 已脱离窗口）。 */
+    private fun isViewUsable(view: WebView?): Boolean {
+        if (view == null) return false
+        return try {
+            view.isAttachedToWindow
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    /** 销毁当前 WebView，并把挂起的调用明确失败掉，避免 JS Promise 永久挂起。 */
+    private fun teardownView(reason: String) {
+        runtimeReady = false
+        val view = webView
+        webView = null
+        try {
+            view?.let {
+                (it.parent as? ViewGroup)?.removeView(it)
+                it.removeJavascriptInterface("YuuneHost")
+                it.destroy()
+            }
+        } catch (_: Throwable) {
+        }
+        val calls = pending.values.toList()
+        pending.clear()
+        queue.clear()
+        for (call in calls) {
+            AppLog.e("Sandbox[$runtime]", "${call.label} 中止: $reason")
+            try {
+                call.promise.reject("E_MF_CALL", reason)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun ensureWebView() {
-        if (webView != null) {
-            return
+        val existing = webView
+        if (existing != null) {
+            if (isViewUsable(existing)) {
+                return
+            }
+            AppLog.w("Sandbox[$runtime]", "沙箱 WebView 已脱离窗口，重建（$runtime）")
+            teardownView("插件沙箱已失效，正在重建，请重试")
         }
         val activity = context.currentActivity
             ?: throw IllegalStateException("当前没有可用的界面，无法启动插件沙箱")
@@ -245,6 +328,24 @@ class MusicFreeSandbox(
         view.isFocusable = false
         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         view.addJavascriptInterface(HostBridge(), "YuuneHost")
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                if (consoleMessage == null) return true
+                val message = consoleMessage.message() ?: return true
+                val level = consoleMessage.messageLevel()
+                val important = level == ConsoleMessage.MessageLevel.ERROR ||
+                    message.contains("Uncaught", ignoreCase = true) ||
+                    message.contains("yuune", ignoreCase = true) ||
+                    message.contains("YSP", ignoreCase = false)
+                if (important) {
+                    AppLog.w(
+                        "Sandbox[$runtime]",
+                        "console[${level.name}] ${consoleMessage.sourceId()}:${consoleMessage.lineNumber()} ${message.take(600)}",
+                    )
+                }
+                return true
+            }
+        }
         view.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
@@ -252,6 +353,22 @@ class MusicFreeSandbox(
                     runtimeReady = true
                     flushQueue()
                 }
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?,
+            ): Boolean {
+                AppLog.e(
+                    "Sandbox[$runtime]",
+                    "WebView 渲染进程退出 didCrash=${detail?.didCrash()} runtime=$runtime",
+                )
+                mainHandler.post {
+                    if (webView === view) {
+                        teardownView("音源沙箱进程崩溃，请重试")
+                    }
+                }
+                return true
             }
 
             override fun shouldOverrideUrlLoading(
@@ -294,7 +411,11 @@ class MusicFreeSandbox(
             mainHandler.post { evaluate(view, script) }
             return
         }
-        view.evaluateJavascript(script, null)
+        try {
+            view.evaluateJavascript(script, null)
+        } catch (e: Exception) {
+            AppLog.e("Sandbox[$runtime]", "evaluateJavascript 失败", e)
+        }
     }
 
     private fun buildRuntimeHtml(): String {
@@ -308,7 +429,14 @@ class MusicFreeSandbox(
         }
         val runtimeJs = readAsset(runtimePath)
             .replace("</script", "<\\/script")
-        val html = """<!doctype html><html><head><meta charset="utf-8">""" +
+        // 注入统一错误钩子：WebView 内未捕获的脚本错误与 Promise 拒绝都写进运行日志，
+        // 这样音源/运行时抛错不会再"悄无声息地失败"。
+        val errorHook = """<script>(function(){""" +
+            """window.__yuuneHostLog=function(l,t,m){try{window.YuuneHost&&window.YuuneHost.log&&window.YuuneHost.log(String(l),String(t),String(m).slice(0,1200));}catch(e){}};""" +
+            """window.onerror=function(m,s,ln,c,e){window.__yuuneHostLog('E','WebView',m+' @'+(s||'')+':'+(ln||0)+(e&&e.stack?' '+String(e.stack).slice(0,500):''));};""" +
+            """window.addEventListener('unhandledrejection',function(ev){var r=ev&&ev.reason;window.__yuuneHostLog('E','WebView','unhandledrejection: '+(r&&(r.stack||r.message)||r));});""" +
+            """})();</script>"""
+        val html = """<!doctype html><html><head><meta charset="utf-8">$errorHook""" +
             """<style>html,body{margin:0;padding:0;background:transparent}</style></head>""" +
             """<body><script>$cryptoJs</script><script>$runtimeJs</script></body></html>"""
         cachedHtml = html
@@ -322,6 +450,32 @@ class MusicFreeSandbox(
     }
 
     // ---------- 同步 HTTP 代理（仅由沙箱 JS 调用） ----------
+
+    /** 记录失败的 HTTP 请求（网络异常 / 4xx / 5xx），成功请求不写日志避免刷屏。 */
+    private fun logHttpOutcome(requestJson: String, result: String) {
+        try {
+            val req = JSONObject(requestJson)
+            val rawUrl = req.optString("url", "")
+            val uri = try {
+                Uri.parse(rawUrl)
+            } catch (_: Throwable) {
+                null
+            }
+            val hostPath = if (uri?.host != null) "${uri.scheme}://${uri.host}${uri.path ?: ""}" else rawUrl.take(120)
+            val res = JSONObject(result)
+            val status = res.optInt("status", 0)
+            val error = res.optString("error", "")
+            if (status == 0 || status >= 400) {
+                AppLog.w(
+                    "Http[$runtime]",
+                    "${req.optString("method", "GET")} $hostPath -> status=$status" +
+                        if (error.isNotEmpty()) " error=${error.take(200)}" else "",
+                )
+            }
+        } catch (_: Throwable) {
+            // 日志失败不影响请求
+        }
+    }
 
     private fun handleHttpRequest(payload: String): String {
         return try {

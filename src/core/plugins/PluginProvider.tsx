@@ -25,6 +25,12 @@ import {
   searchMusicFreePlugin,
 } from './musicFreeRuntime';
 import { fetchPluginSource } from './pluginSource';
+import {
+  describeTrack,
+  logError,
+  logInfo,
+  summarizeUrl,
+} from '../diagnostics/logger';
 import { BUILTIN_YUUNE_SOURCES } from './builtinSources';
 import {
   fetchYuuneLyrics,
@@ -95,8 +101,9 @@ async function syncBuiltinPlugins(
       next = existing
         ? next.map(item => (item === existing ? installed : item))
         : [installed, ...next];
-    } catch {
+    } catch (error) {
       // 沙箱暂时不可用（如测试环境）时不阻塞 App 启动，下次启动会重试
+      logError('Plugin/builtin', `内置音源 ${builtin.id}@${builtin.version} 同步失败`, error);
     }
   }
   return next;
@@ -327,53 +334,55 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     ) {
       return track;
     }
+    const startedAt = Date.now();
     const installed = pluginsRef.current.find(
       item => item.manifest.id === track.pluginId,
     );
     if (!installed) {
+      logError('Plugin/resolve', `找不到音源插件 | ${describeTrack(track)}`);
       throw new Error('找不到对应的音源插件');
     }
     if (!installed.enabled) {
+      logError('Plugin/resolve', `音源插件已停用 plugin=${installed.manifest.id} | ${describeTrack(track)}`);
       throw new Error('音源插件已停用');
     }
+    const engine = installed.engine ?? 'declarative';
     const originalUri = track.originalUri ?? track.uri;
     const baseTrack: Track = track.resolved
       ? { ...track, uri: originalUri }
       : track;
-    if (installed.engine === 'yuune') {
-      const resolved = await resolveYuuneTrack(installed, baseTrack);
+    try {
+      let resolved: Track;
+      if (engine === 'yuune') {
+        resolved = await resolveYuuneTrack(installed, baseTrack);
+      } else if (engine === 'musicfree') {
+        resolved = await resolveMusicFreeTrack(installed, baseTrack);
+      } else {
+        resolved = await resolveWithPlugin(installed.manifest, baseTrack);
+      }
       if (!resolved.uri) {
         throw new Error('未解析到可播放地址');
       }
+      logInfo(
+        'Plugin/resolve',
+        `完成 engine=${engine} plugin=${installed.manifest.id} 耗时=${Date.now() - startedAt}ms uri=${summarizeUrl(resolved.uri)} headers=${
+          resolved.headers ? Object.keys(resolved.headers).join(',') : 'none'
+        } | ${describeTrack(track)}`,
+      );
       return {
         ...resolved,
         resolved: true,
         resolvedAt: Date.now(),
         originalUri,
       };
+    } catch (error) {
+      logError(
+        'Plugin/resolve',
+        `失败 engine=${engine} plugin=${installed.manifest.id} 耗时=${Date.now() - startedAt}ms | ${describeTrack(track)}`,
+        error,
+      );
+      throw error;
     }
-    if (installed.engine === 'musicfree') {
-      const resolved = await resolveMusicFreeTrack(installed, baseTrack);
-      if (!resolved.uri) {
-        throw new Error('未解析到可播放地址');
-      }
-      return {
-        ...resolved,
-        resolved: true,
-        resolvedAt: Date.now(),
-        originalUri,
-      };
-    }
-    const resolved = await resolveWithPlugin(installed.manifest, baseTrack);
-    if (!resolved.uri) {
-      throw new Error('未解析到可播放地址');
-    }
-    return {
-      ...resolved,
-      resolved: true,
-      resolvedAt: Date.now(),
-      originalUri,
-    };
   }, []);
 
   const findBestMatch = useCallback(

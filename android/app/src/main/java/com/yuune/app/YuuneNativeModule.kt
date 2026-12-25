@@ -172,6 +172,9 @@ class YuuneNativeModule(
             putDouble("duration", state.duration.toDouble())
             putBoolean("playing", state.playing)
             putBoolean("buffering", state.buffering)
+            if (!state.error.isNullOrBlank()) {
+                putString("error", state.error)
+            }
         }
         reactContext.emitDeviceEvent("YuunePlaybackState", payload)
     }
@@ -607,6 +610,19 @@ class YuuneNativeModule(
                 artworks.add(optionalStringOf(map, "artwork") ?: "")
                 headerBundles.add(headersBundleOf(map))
             }
+            val startTitle = titles.getOrNull(startIndex.coerceIn(0, (titles.size - 1).coerceAtLeast(0))) ?: "-"
+            val startUrl = urls.getOrNull(startIndex.coerceIn(0, (urls.size - 1).coerceAtLeast(0))) ?: ""
+            val host = try {
+                Uri.parse(startUrl).host ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+            AppLog.i(
+                "Bridge",
+                "playQueue items=${items.size()} start=$startIndex title=$startTitle " +
+                    "urlLength=${startUrl.length} host=${host.ifBlank { "-" }} " +
+                    "headerKeys=${headerBundles.getOrNull(startIndex)?.keySet()?.sorted()?.joinToString(",") ?: "none"}",
+            )
             val intent = Intent(reactContext, PlaybackService::class.java).apply {
                 action = PlaybackService.ACTION_PLAY_QUEUE
                 putStringArrayListExtra(PlaybackService.EXTRA_URLS, urls)
@@ -640,9 +656,11 @@ class YuuneNativeModule(
                 } else {
                     e.message ?: "启动播放失败"
                 }
+                AppLog.e("Bridge", "startForegroundService failed: $message", e)
                 promise.reject("E_PLAY", message, e)
             }
         } catch (e: Exception) {
+            AppLog.e("Bridge", "playQueue failed", e)
             promise.reject("E_PLAY", e.message ?: "启动播放失败", e)
         }
     }
@@ -712,6 +730,9 @@ class YuuneNativeModule(
                 putDouble("duration", state.duration.toDouble())
                 putBoolean("playing", state.playing)
                 putBoolean("buffering", state.buffering)
+                if (!state.error.isNullOrBlank()) {
+                    putString("error", state.error)
+                }
             }
             promise.resolve(payload)
         }
@@ -875,12 +896,39 @@ class YuuneNativeModule(
         }
     }
 
-    // ---------- 崩溃诊断 ----------
+    // ---------- 崩溃与运行诊断日志 ----------
 
-    /** 读取最近一次崩溃日志（含原生崩溃与 JS 未捕获异常）。 */
+    /**
+     * 读取诊断日志：运行日志（播放失败 / 音源解析 / 网络请求）+ 崩溃日志。
+     * 两者分节展示，方便用户一键复制后直接定位"为什么失败"。
+     */
     @ReactMethod
     fun readCrashLog(promise: Promise) {
-        promise.resolve(CrashReporter.readLastCrash())
+        val runtime = AppLog.read().trim()
+        val crash = CrashReporter.readLastCrash().trim()
+        val combined = buildString {
+            if (runtime.isNotEmpty()) {
+                appendLine("===== 运行日志（播放 / 音源 / 网络）=====")
+                appendLine(runtime)
+            }
+            if (crash.isNotEmpty()) {
+                if (isNotEmpty()) appendLine()
+                appendLine("===== 崩溃日志 =====")
+                appendLine(crash)
+            }
+        }.trim()
+        promise.resolve(combined)
+    }
+
+    /** 由 JS 侧写入一条运行日志（播放请求、解析阶段、失败原因等）。 */
+    @ReactMethod
+    fun appendAppLog(level: String, tag: String, message: String, promise: Promise) {
+        when (level.uppercase()) {
+            "E", "ERROR" -> AppLog.e(tag, message)
+            "W", "WARN" -> AppLog.w(tag, message)
+            else -> AppLog.i(tag, message)
+        }
+        promise.resolve(true)
     }
 
     /** 读取当前安装包的版本号与 versionCode，供设置页显示、核对是否装到新包。 */
@@ -921,10 +969,11 @@ class YuuneNativeModule(
         }
     }
 
-    /** 清除崩溃日志。 */
+    /** 清除运行日志与崩溃日志。 */
     @ReactMethod
     fun clearCrashLog(promise: Promise) {
         CrashReporter.clearLastCrash()
+        AppLog.clear()
         promise.resolve(true)
     }
 

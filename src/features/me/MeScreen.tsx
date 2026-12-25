@@ -177,7 +177,7 @@ export function MeScreen() {
           {renderEntry('设置', '', 'settings', () =>
             navigation.push({ name: 'settings' }),
           )}
-          {renderEntry('崩溃日志', '', 'info', () => {
+          {renderEntry('运行日志', '', 'info', () => {
             void (async () => {
               const log = await readCrashLog();
               setCrashLog(log);

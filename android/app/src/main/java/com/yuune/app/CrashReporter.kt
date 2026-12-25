@@ -34,6 +34,7 @@ object CrashReporter {
     private var installed = false
 
     fun install(app: Application) {
+        AppLog.install(app)
         if (installed) return
         installed = true
         appContext = app.applicationContext

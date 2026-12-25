@@ -21,7 +21,7 @@ interface CrashLogModalProps {
 }
 
 /**
- * 崩溃日志查看器。
+ * 运行日志查看器（播放失败 / 音源解析 / 网络请求 / 崩溃）。
  *
  * 之前用 Alert.alert 展示，日志一长就超出屏幕、既不能滚动也不能选中，
  * 用户只能截图发给开发者。这里改成可滚动文本 + 一键复制 + 一键清除。
@@ -104,12 +104,12 @@ export function CrashLogModal({
           <View style={styles.head}>
             <View style={styles.headText}>
               <Text style={[styles.title, { color: colors.text }]}>
-                崩溃日志
+                运行日志
               </Text>
               <Text style={[styles.sub, { color: colors.textMuted }]}>
                 {empty
-                  ? '暂无记录'
-                  : `${trimmed.length.toLocaleString()} 字符 · 最近一次崩溃现场`}
+                  ? '暂无播放或崩溃记录'
+                  : `${trimmed.length.toLocaleString()} 字符 · 播放失败 / 音源解析 / 网络 / 崩溃`}
               </Text>
             </View>
             <Pressable
@@ -152,7 +152,7 @@ export function CrashLogModal({
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="一键复制崩溃日志"
+              accessibilityLabel="一键复制运行日志"
               disabled={empty}
               onPress={() => void handleCopy()}
               style={({ pressed }) => [
@@ -174,7 +174,7 @@ export function CrashLogModal({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="一键清除崩溃日志"
+              accessibilityLabel="一键清除运行日志"
               disabled={empty}
               onPress={handleClear}
               style={({ pressed }) => [

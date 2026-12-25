@@ -28,6 +28,24 @@
     return String(error.message || error);
   }
 
+  /** 把运行时内的关键错误写回宿主运行日志（「我的 → 运行日志」可查看）。 */
+  function hostLog(level, tag, message) {
+    try {
+      if (window.YuuneHost && typeof window.YuuneHost.log === 'function') {
+        window.YuuneHost.log(String(level), String(tag), String(message).slice(0, 1200));
+      }
+    } catch (e) {
+      // 日志失败不影响主流程
+    }
+  }
+
+  function summarizeUrl(url) {
+    var text = String(url || '');
+    var query = text.indexOf('?');
+    if (query < 0) return text;
+    return text.slice(0, query) + '?<' + (text.length - query - 1) + 'chars>';
+  }
+
   function hostResult(id, ok, payload) {
     try {
       window.YuuneHost.onResult(id, !!ok, payload == null ? '' : String(payload));
@@ -61,25 +79,71 @@
     if (opts.body != null) req.body = String(opts.body);
     if (opts.binary) req.binary = true;
     var id = 'yhttp' + (++httpSeq);
+    // JS 侧兜底超时：即使原生回调丢失，Promise 也不会永久挂起导致播放卡在 loading
+    var deadline = req.timeout * 2 + 8000;
     return new Promise(function (resolve) {
-      httpPending[id] = resolve;
+      var settled = false;
+      var timer = null;
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        delete httpPending[id];
+        resolve(value);
+      }
+      httpPending[id] = finish;
+      timer = setTimeout(function () {
+        if (httpPending[id]) {
+          hostLog('W', 'YSP/http', '超时 ' + req.method + ' ' + summarizeUrl(req.url) + ' (' + deadline + 'ms)');
+          finish({
+            status: 0,
+            headers: {},
+            text: '',
+            error: '网络请求超时（' + deadline + 'ms）',
+          });
+        }
+      }, deadline);
       try {
-        window.YuuneHost.requestAsync(
+        var host = window.YuuneHost;
+        if (!host || typeof host.requestAsync !== 'function') {
+          var raw = host && typeof host.request === 'function'
+            ? host.request(JSON.stringify(req))
+            : '';
+          finish(parseJsonOr(raw, {
+            status: 0,
+            headers: {},
+            text: '',
+            error: '宿主不支持异步网络请求',
+          }));
+          return;
+        }
+        host.requestAsync(
           JSON.stringify({ id: id, payload: JSON.stringify(req), timeout: req.timeout }),
         );
       } catch (e) {
-        delete httpPending[id];
-        resolve({ status: 0, headers: {}, text: '', error: errText(e) });
+        hostLog('E', 'YSP/http', errText(e));
+        finish({ status: 0, headers: {}, text: '', error: errText(e) });
       }
     }).then(function (res) {
       var status = Number(res && res.status) || 0;
       var body = res && res.body != null ? String(res.body) : '';
+      var error = res && res.error ? String(res.error) : undefined;
+      if (status === 0 || status >= 400) {
+        hostLog(
+          'W',
+          'YSP/http',
+          (error ? error : 'HTTP ' + status) + ' ' + req.method + ' ' + summarizeUrl(req.url),
+        );
+      }
       return {
         status: status,
         ok: status >= 200 && status < 300,
         headers: (res && res.headers) || {},
         text: body,
-        error: res && res.error ? String(res.error) : undefined,
+        error: error,
         json: function () {
           return JSON.parse(body);
         },
@@ -217,6 +281,7 @@
         capabilities: def.capabilities,
       }));
     } catch (error) {
+      hostLog('E', 'YSP/load', errText(error));
       hostResult(payload.id, false, errText(error));
     }
   };
@@ -241,6 +306,7 @@
         hostResult(payload.id, true, JSON.stringify(result == null ? '' : result));
       })
       .catch(function (error) {
+        hostLog('E', 'YSP/' + payload.method, errText(error));
         hostResult(payload.id, false, errText(error));
       });
   };
