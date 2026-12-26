@@ -1,6 +1,6 @@
 import type { Track } from '../types';
 
-export type PluginCapability = 'search' | 'resolve' | 'lyrics';
+export type PluginCapability = 'search' | 'resolve' | 'lyrics' | 'collection';
 
 export interface PluginHttpSpec {
   url: string;
@@ -118,6 +118,7 @@ export const CAPABILITY_LABELS: Record<PluginCapability, string> = {
   search: '搜索',
   resolve: '解析播放',
   lyrics: '歌词',
+  collection: '合集浏览',
 };
 
 const CAPABILITIES: PluginCapability[] = ['search', 'resolve', 'lyrics'];

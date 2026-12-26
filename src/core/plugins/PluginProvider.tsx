@@ -33,6 +33,7 @@ import {
 } from '../diagnostics/logger';
 import { BUILTIN_YUUNE_SOURCES } from './builtinSources';
 import {
+  fetchYuuneCollection,
   fetchYuuneLyrics,
   loadYuuneSource,
   looksLikeYuuneSource,
@@ -118,6 +119,8 @@ interface PluginContextValue {
   removePlugin: (id: string) => void;
   setPluginEnabled: (id: string, enabled: boolean) => void;
   searchPlugins: (keyword: string, page?: number) => Promise<PluginSearchGroup[]>;
+  /** 合集二级页：拉取合集内的全部曲目（目前由 YSP 音源提供） */
+  fetchCollection: (track: Track) => Promise<Track[]>;
   resolveTrack: (track: Track) => Promise<Track>;
   fetchLyrics: (track: Track) => Promise<string>;
   searchLyrics: (track: Track) => Promise<string>;
@@ -329,6 +332,19 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
+
+  const fetchCollection = useCallback(async (track: Track) => {
+    const plugin = pluginsRef.current.find(
+      item => item.manifest.id === track.pluginId && item.enabled,
+    );
+    if (!plugin) {
+      throw new Error('找不到该合集对应的音源');
+    }
+    if (plugin.engine === 'yuune') {
+      return fetchYuuneCollection(plugin, track);
+    }
+    throw new Error('当前音源不支持合集浏览');
+  }, []);
 
   const resolveTrack = useCallback(async (track: Track): Promise<Track> => {
     if (track.source !== 'plugin') {
@@ -582,6 +598,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       removePlugin,
       setPluginEnabled,
       searchPlugins,
+      fetchCollection,
       resolveTrack,
       fetchLyrics,
       searchLyrics,
@@ -599,6 +616,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       removePlugin,
       setPluginEnabled,
       searchPlugins,
+      fetchCollection,
       resolveTrack,
       fetchLyrics,
       searchLyrics,

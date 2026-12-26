@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
+import { isCollectionTrack } from '../../core/plugins/yuuneRuntime';
 import type { UnifiedSearchResult } from '../../core/search/searchAll';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../../core/storage';
 import type { Track } from '../../core/types';
@@ -504,14 +505,25 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
       );
     }
     const active = currentTrack?.id === item.track.id;
+    const isCollection = isCollectionTrack(item.track);
     return (
       <TrackRow
         track={item.track}
         showCover
+        badge={isCollection ? '合集' : undefined}
         active={active}
         playing={playing}
         onPress={() => {
           recordHistory(query);
+          // 合集/长视频不直接播第一首：进入合集二级页挑选曲目
+          if (isCollection) {
+            navigation.push({
+              name: 'sourceCollection',
+              track: item.track,
+              fromPlayer: inStack,
+            });
+            return;
+          }
           void playTrack(item.track, item.context);
           // 从播放页点歌手名进来时，点歌后直接回到正在播放
           if (inStack) {

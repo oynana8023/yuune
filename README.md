@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.42.2-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.43.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -63,7 +63,7 @@
 
 | 层级 | 说明 |
 |---|---|
-| **内置第一方音源（YSP v1）** | 随 App 自动安装与升级，直接调用 `yuune.http` / `yuune.storage` / `yuune.crypto` 原生能力。当前内置「B站免费音源」v4.4.0：作品 IP 定向召回主题曲/片尾曲/插曲/OST、多P合集展开、三源歌词融合、dash 直链 + Referer/UA 透传、WBI 签名搜索 + 自适应限速 |
+| **内置第一方音源（YSP v1）** | 随 App 自动安装与升级，直接调用 `yuune.http` / `yuune.storage` / `yuune.crypto` 原生能力。当前内置「B站免费音源」v4.5.0：作品 IP 定向召回主题曲/片尾曲/插曲/OST、合集二级页按需加载分P、三源歌词融合、dash 直链 + Referer/UA 透传、WBI 签名搜索 + 自适应限速 |
 | **声明式 JSON 清单** | 用 `{{keyword}}` / `{{id}}` 占位符对接 HTTP 接口，适合轻量自定义音源 |
 | **MusicFree 兼容层** | 可选能力，用于导入社区第三方 `.js` 插件；隔离 WebView 沙箱运行，仅开放 HTTP 请求 |
 
@@ -84,25 +84,23 @@
 > 两版功能、架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**最新版本：** [GitHub Releases · v0.42.2](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.43.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.42.2.apk`：完整版（约 38 MB）
-- `yuune-v0.42.2-lite.apk`：精简版（约 19 MB，推荐手机安装）
+- `yuune-v0.43.0.apk`：完整版（约 38 MB）
+- `yuune-v0.43.0-lite.apk`：精简版（约 19 MB，推荐手机安装）
 
 仓库只保留最新版本，历史版本已清理；旧版因为播放窗口下标/风控问题不再提供下载。
 
 <details>
-<summary><b>v0.42.2 更新了什么</b></summary>
+<summary><b>v0.43.0 更新了什么</b></summary>
 
-- 三栏布局在手机横屏也真正三列常驻（封面播控 / 歌词 / 详情与待播），不再退化成抽屉；宽屏仍按 38.2 / 38.2 / 23.6 分配
-- 沉浸布局改为全屏歌词：进入与切歌时短暂显示返回键、歌名和播控，播放 3.5 秒后自动淡出，只留歌词铺满屏幕
-- 沉浸布局点击画面可重新唤出控件，点歌词行跳转并唤出；暂停时控件保持显示
-- 抽屉只由「抽屉」布局启用，右上角「接下来 N 首」不再出现在三栏布局里
-- 横屏播放页四套布局：双栏 / 抽屉 / 三栏 / 沉浸，设置 → 外观 → 横屏播放布局切换
-- 歌名与歌手可叠在封面底部（设置可改为封面下方；圆盘舞台自动放在封面下方）；点击歌手名直接搜索该歌手，返回回到播放页，点歌直接回到正在播放
-- 抽屉 / 三栏展示专辑、来源、时长与「接下来播放」，点歌即播；列表循环时待播自动补位；可查看完整播放队列
-- 横屏刘海、侧边导航栏、底部手势条安全区适配，搜索页与弹层同样避让
-- 四个舞台（封面 / 清透 / 玻璃 / 圆盘）共用同一套横屏骨架，只换材质与配色
+- 搜索结果里的合集 / 长视频（10 分钟以上）不再展开成一长串分P，只占一行并带「合集」徽标，不挤占其他结果
+- 点击合集进入**合集二级页**：展示封面、UP 主、曲目数与总时长，列出该合集内的全部歌曲，支持「播放全部」与点选播放
+- 点合集里任意一首，以整个合集作为播放队列（下一首、循环都按合集顺序走），合集页底部常驻迷你播放条
+- 从播放页点歌手进入搜索、再进入合集时，选歌后直接回到正在播放
+- 合集条目的「更多」菜单改为「查看合集曲目」，不再出现只播第一首的「下一首播放」
+- 合集分P沿用音源串行调度与缓存，读取失败可一键重试
+- 保留：横屏四套布局（双栏 / 抽屉 / 三栏 / 沉浸）、歌名叠封面与歌手搜索、横屏安全区适配等
 
 </details>
 

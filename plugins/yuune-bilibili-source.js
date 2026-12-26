@@ -3,10 +3,11 @@
  * ==================================================================
  * 第一方音源，运行于予音自有音源运行时，不依赖 MusicFree 或任何第三方插件规范。
  *
- * 契约：yuune.defineSource({ id, name, version, search, resolve, lyrics })
+ * 契约：yuune.defineSource({ id, name, version, search, resolve, lyrics, collection })
  * 能力：
  *  - 搜索：智能三模式（具体歌名 / 作品IP 定向召回 / 榜单场景合集），
- *    正向音乐体裁过滤 + 体裁加权排序 + 多P合集展开 + 歌名去重。
+ *    正向音乐体裁过滤 + 体裁加权排序 + 歌名去重；合集只返回一行，不展开占位。
+ *  - 合集：collection(bvid) 返回该视频的全部分P曲目，供 App 二级合集页展示。
  *  - 播放：dash 纯音频直链 + Referer / User-Agent 透传，30min 地址缓存。
  *  - 歌词：网易云 → 酷狗 → LRCLIB 三源融合 + 标题相似度校验 + LRU 缓存。
  *  - 网络：直接调用 yuune.http 原生桥接；WBI 签名搜索 + 全链路串行调度 + 自适应限速，降低 412 风险。
@@ -168,7 +169,7 @@ function LRU(limit, ttl) {
   };
 }
 var cidCache = LRU(CID_CACHE_MAX);
-var pageCache = LRU(CID_CACHE_MAX);   // bvid → 分P列表（合集展开用），命中零请求
+var pageCache = LRU(CID_CACHE_MAX);   // bvid → 分P列表（合集页用），命中零请求
 var lyricCache = LRU(LYRIC_CACHE_MAX);
 var mediaCache = LRU(MEDIA_CACHE_MAX, MEDIA_TTL); // 播放地址缓存，命中零请求
 var searchSessions = LRU(30, SEARCH_SESSION_TTL); // 关键词 -> 已整理结果池（分页切片用）
@@ -233,10 +234,9 @@ function saveMediaCache() {
   } catch (e) { /* 忽略 */ }
 }
 
-// 合集展开：时长超过该阈值（秒）的搜索结果才去请求 pagelist 判断是否为多P合集
-var COLLECTION_EXPAND_MIN_SEC = 15 * 60;   // 15 分钟
-var COLLECTION_EXPAND_MAX = 30;            // 单个合集最多展开的分P数（防止刷屏）
-var COLLECTION_EXPAND_TOP = 2;             // 每次搜索最多展开几个合集（控制请求数与速度）
+// 合集：搜索只标记不展开，点击后由 collection(bvid) 拉取全部分P（App 二级合集页）
+var COLLECTION_HINT_SEC = 10 * 60;         // 时长超过 10 分钟视为疑似合集
+var COLLECTION_MAX = 300;                  // 合集页最多展示的分P数
 
 // v3.5 实体(IP/作品)定向召回：
 // 搜「熊出没」这类作品名时，B站默认排序几乎全是动画正片/鬼畜/配音，音乐占比极低。
@@ -244,8 +244,7 @@ var COLLECTION_EXPAND_TOP = 2;             // 每次搜索最多展开几个合�
 // 把主题曲/片头曲/片尾曲/插曲/OST/原声带捞回来，再统一按强体裁过滤与加权排序。
 var ENTITY_SINGLE_HITS_MIN = 8;            // 原始结果可用单曲少于此数 → 触发定向多路召回
 var ENTITY_SUFFIXES = ['主题曲', '片尾曲', '插曲', 'OST']; // 定向召回体裁词（串行排队，不并发）
-var ENTITY_EXPAND_TOP = 2;                 // 实体模式允许展开更多高分音乐合集（召回更多单曲）
-var ENTITY_RETURN_MAX = 120;               // 实体模式结果上限，避免合集展开刷屏
+var ENTITY_RETURN_MAX = 120;               // 实体模式结果上限，避免召回结果过多
 
 // v4.2 搜索分页 + 会话缓存：
 // App 首屏只展示 45 条，下滑再取下一页。同一关键词的原始结果/召回结果池缓存 5 分钟，
@@ -829,56 +828,37 @@ function formatItem(r, query, mode) {
     playCount: play,
     pubDate: r.pubdate || 0,
     _cid: r.cid || '',
-    _isCollection: mode !== 'single' && dur > 900,
+    _isCollection: dur >= COLLECTION_HINT_SEC,   // 合集/长视频：点击进入合集二级页
     _score: scoreItem(rawTitle, tags, songName, play, query, mode),
   };
 }
 
-// 把多P合集展开成多首单曲：每个分P用 part 做歌名、真实时长、cid 做标识。
-// 返回展开后的数组；若不是多P合集则返回空数组。
-async function expandCollection(base, bvid, mode, query) {
-  var pages = await getPages(bvid);
-  if (pages.length <= 1) return []; // 单P长视频：保持原样，不展开
-  var limit = Math.min(pages.length, COLLECTION_EXPAND_MAX);
+// 合集二级页：取该视频全部分P，每个分P整理成一首可播放曲目（歌名取分P标题）。
+// 不做时长过滤：合集里的短曲/间奏也要能看到；真正无标题的分P退化为 P1/P2。
+async function collection(bvid) {
+  var id = String(bvid || '').trim();
+  if (!id) return [];
+  var pages = await getPages(id, GAP_SEARCH_MS);
   var out = [];
-  // 实体模式：合集父标题或分P名必须与查询词相关，防止无关全集/原声带被展开灌入
-  var parentRelated = !query || String(base.rawTitle || '').indexOf(query) >= 0;
-  for (var i = 0; i < limit; i++) {
+  for (var i = 0; i < pages.length && out.length < COLLECTION_MAX; i++) {
     var pg = pages[i];
     var partName = decodeHtml(pg.part || ('P' + (i + 1)));
-    // 实体模式下跳过分P里的配音/花絮/解说等非音乐内容
-    if (mode === 'entity' && RE.entityHardNon.test(partName)) continue;
-    if (mode === 'entity' && query && !parentRelated && partName.indexOf(query) < 0) continue;
-    // 去掉常见的前导序号和书名号，如 "01.《慌啥子嘛》" → "慌啥子嘛"
     var cleaned = partName
       .replace(/^\s*\d+\s*[.、．)）:：-]?\s*/, '')
       .replace(RE.decorate, ' ')
-      .replace(/《([^》]{1,40})》/g, '$1')   // 书名号取内容
-      .replace(/^\s*[.、．)）:：-]\s*/, '')  // 去残留分隔符
+      .replace(/《([^》]{1,40})》/g, '$1')
+      .replace(/^\s*[.、．)）:：-]\s*/, '')
       .replace(/\s+/g, ' ')
       .trim();
-    var songName = cleaned || partName;
     var realDur = parseInt(pg.duration, 10) || 0;
-    if (realDur < 30) continue; // 过短的非歌曲片段跳过
     out.push({
-      id: String(bvid) + '#' + pg.cid,        // 唯一 id：bvid + 分P cid
-      bvid: bvid,
-      aid: base.aid || '',
-      cid: pg.cid,                             // 直接带 cid，getCid 会优先使用
-      title: songName,
-      artist: base.artist,
-      album: base.album,
-      artwork: base.artwork,
-      duration: realDur * 1000,               // 真实分P时长（关键修复点）
+      id: id + '#' + pg.cid,
+      bvid: id,
+      cid: pg.cid,
+      title: cleaned || partName || ('P' + (i + 1)),
+      duration: realDur * 1000,
       rawTitle: partName,
-      description: base.description,
-      tags: base.tags,
-      playCount: base.playCount,
-      pubDate: base.pubDate,
-      _cid: pg.cid,
-      _isCollection: true,
       _part: i + 1,
-      _score: base._score + 1,                 // 展开项略优先，排在合集标题前
     });
   }
   return out;
@@ -960,45 +940,16 @@ async function fetchSearchPool(query, rawPage, type, allowEntity) {
     candidates = candidates.slice(0, ENTITY_RETURN_MAX);
   }
 
-  // 第二遍：只对评分最高的前 N 个"疑似多P合集"展开（顺序请求，受调度器节流约束）
-  var expandTop = entityMode ? ENTITY_EXPAND_TOP : COLLECTION_EXPAND_TOP;
-  var expandTargets = [];
-  for (var e0 = 0; e0 < candidates.length && expandTargets.length < expandTop; e0++) {
-    var cand0 = candidates[e0];
-    if (cand0.duration / 1000 >= COLLECTION_EXPAND_MIN_SEC && cand0.bvid) {
-      expandTargets.push(e0);
-    }
-  }
-  var expandMap = {};
-  for (var et = 0; et < expandTargets.length; et++) {
-    var targetIndex = expandTargets[et];
-    var target = candidates[targetIndex];
-    try {
-      var expandedList = await expandCollection(target, target.bvid, activeMode, q);
-      if (expandedList && expandedList.length) expandMap[targetIndex] = expandedList;
-    } catch (e) {
-      // 展开失败（风控/网络）回退为原条目；若已受限则停止后续展开
-      if (isRiskFailure(e)) break;
-    }
-  }
+  // 不再把多P合集展开进搜索结果：合集保持一行，点击后进入二级合集页按需加载分P，
+  // 这样一级页面不会被几十上百首分P刷屏，也不会为了展开而额外请求 pagelist。
   var out = [];
   var seenId = {};
   for (var j = 0; j < candidates.length; j++) {
     var c = candidates[j];
-    var expanded = expandMap[j];
-    if (expanded && expanded.length) {
-      for (var k = 0; k < expanded.length; k++) {
-        if (seenId[expanded[k].id]) continue;
-        seenId[expanded[k].id] = 1;
-        out.push(expanded[k]);
-      }
-      continue; // 展开成功则不再加入合集总条目本身
-    }
     if (seenId[c.id]) continue;
     seenId[c.id] = 1;
     out.push(c);
   }
-  out.sort(function (a, b) { return b._score - a._score; });
   // 实体模式按歌名去重（同一首主题曲常出现在多个合集/多个UP的搬运里），保留评分最高的一条
   if (entityMode) {
     var seenTitle = {};
@@ -1017,7 +968,7 @@ async function fetchSearchPool(query, rawPage, type, allowEntity) {
 // 对外搜索入口：分页返回（每页 45 条）。
 // 关键改动（v4.3）：
 //  - 首屏只发 1 次 page_size=50 的搜索请求，不再为了凑满 45 条循环抓多页；
-//  - 后续页优先消费上一页的溢出结果（多路召回/合集展开产出），不足才懒加载下一页 B站结果；
+//  - 后续页优先消费上一页的溢出结果（多路召回产出），不足才懒加载下一页 B站结果；
 //  - 结果池/分页缓存 5 分钟，翻页与重复搜索直接命中零请求。
 async function search(query, page, type) {
   var q = String(query || '').trim();
@@ -1107,7 +1058,7 @@ async function search(query, page, type) {
   return out;
 }
 
-// ==================== 分P列表（合集展开用）====================
+// ==================== 分P列表（合集二级页用）====================
 // 返回 bvid 的分P数组（element: {cid, page, part, duration}），带缓存。
 async function getPages(bvid, gap) {
   if (!bvid) return [];
@@ -1298,10 +1249,11 @@ async function getLyric(musicItem) {
   yuune.defineSource({
     id: 'yuune.bilibili',
     name: 'B站免费音源',
-    version: '4.4.0',
+    version: '4.5.0',
     author: '予音原生音源',
-    description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 多P合集展开 · 三源歌词 · WBI签名/自适应限速 · 点击即播',
+    description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 合集二级页 · 三源歌词 · WBI签名/自适应限速 · 点击即播',
     search: search,
+    collection: collection,
     resolve: function (musicItem, quality) {
       return getMediaSource(musicItem, quality);
     },

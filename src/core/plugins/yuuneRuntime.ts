@@ -18,7 +18,7 @@ import type {
 
 /** 予音原生音源协议 YSP v1 · 环境信息 */
 const YSP_ENV = JSON.stringify({
-  appVersion: '0.42.2',
+  appVersion: '0.43.0',
   os: 'android',
   lang: 'zh-CN',
   language: 'zh-CN',
@@ -113,7 +113,7 @@ function normalizeManifest(input: unknown): PluginManifest {
     throw new Error('不是有效的予音音源：缺少 id 或 name');
   }
   const capabilities: PluginCapability[] = [];
-  for (const key of ['search', 'resolve', 'lyrics'] as const) {
+  for (const key of ['search', 'resolve', 'lyrics', 'collection'] as const) {
     if (Array.isArray(input.capabilities) && input.capabilities.includes(key)) {
       capabilities.push(key);
     }
@@ -376,6 +376,73 @@ function extractList(value: Record<string, unknown>): unknown[] {
     }
   }
   return [];
+}
+
+/** 搜索结果是否为合集/长视频条目：点击应进入合集二级页，而不是直接播放第一首。 */
+export function isCollectionTrack(track: Track): boolean {
+  if (track.source !== 'plugin') {
+    return false;
+  }
+  const flag = track.raw?._isCollection ?? track.raw?.isCollection;
+  return flag === 'true' || flag === '1';
+}
+
+/** 从曲目里取合集视频的 bvid：优先 raw.bvid，其次从 id 解析。 */
+export function collectionBvidFromTrack(track: Track): string {
+  const fromRaw = toText(track.raw?.bvid).trim();
+  if (fromRaw) {
+    return fromRaw;
+  }
+  const rawId = track.pluginId
+    ? track.id.replace(`plugin:${track.pluginId}:`, '')
+    : track.id;
+  const base = rawId.split('#')[0];
+  return /^BV[0-9A-Za-z]+$/i.test(base) ? base : '';
+}
+
+/**
+ * 合集二级页：向音源请求该视频的全部分P，映射成可播放曲目。
+ * 分P条目本身不带歌手/封面，继承合集父条目的信息。
+ */
+export async function fetchYuuneCollection(
+  plugin: InstalledPlugin,
+  track: Track,
+): Promise<Track[]> {
+  if (!plugin.manifest.capabilities.includes('collection')) {
+    throw new Error('当前音源不支持合集浏览');
+  }
+  const bvid = collectionBvidFromTrack(track);
+  if (!bvid) {
+    throw new Error('无法识别合集视频');
+  }
+  const startedAt = Date.now();
+  const result = await invokeYuune(plugin, 'collection', [bvid]);
+  const list = Array.isArray(result)
+    ? result
+    : isRecord(result)
+      ? extractList(result)
+      : [];
+  const tracks: Track[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    const mapped = mapYuuneTrack(plugin.manifest, item);
+    if (!mapped || seen.has(mapped.id)) {
+      continue;
+    }
+    seen.add(mapped.id);
+    tracks.push({
+      ...mapped,
+      artist: mapped.artist === '未知歌手' ? track.artist : mapped.artist,
+      album: track.album || track.title,
+      artworkUri: mapped.artworkUri ?? track.artworkUri,
+      headers: mapped.headers ?? track.headers,
+    });
+  }
+  logInfo(
+    'YSP/collection',
+    `合集 bvid=${bvid} -> ${tracks.length} 首 (${Date.now() - startedAt}ms)`,
+  );
+  return tracks;
 }
 
 export async function resolveYuuneTrack(

@@ -16,6 +16,8 @@ interface TrackRowProps {
   showCover?: boolean;
   subtitle?: string;
   trailing?: string;
+  /** 标题后的小徽标（如「合集」） */
+  badge?: string;
   onPress: () => void;
   onMore?: () => void;
 }
@@ -28,6 +30,7 @@ export function TrackRow({
   showCover = true,
   subtitle,
   trailing,
+  badge,
   onPress,
   onMore,
 }: TrackRowProps) {
@@ -80,18 +83,27 @@ export function TrackRow({
       <View
         style={[styles.textCol, showCover || hasIndex ? null : styles.noLead]}
       >
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.title,
-            {
-              color: active ? colors.accent : colors.text,
-              fontWeight: active ? '700' : '600',
-            },
-          ]}
-        >
-          {track.title}
-        </Text>
+        <View style={styles.titleRow}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.title,
+              {
+                color: active ? colors.accent : colors.text,
+                fontWeight: active ? '700' : '600',
+              },
+            ]}
+          >
+            {track.title}
+          </Text>
+          {badge ? (
+            <View style={[styles.badge, { backgroundColor: colors.accentSoft }]}>
+              <Text style={[styles.badgeText, { color: colors.accent }]}>
+                {badge}
+              </Text>
+            </View>
+          ) : null}
+        </View>
         <Text
           numberOfLines={1}
           style={[styles.subtitle, { color: colors.textMuted }]}
@@ -150,8 +162,24 @@ const styles = StyleSheet.create({
   noLead: {
     marginLeft: 0,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   title: {
+    flexShrink: 1,
     fontSize: 15,
+  },
+  badge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+  },
+  badgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.3,
   },
   subtitle: {
     marginTop: 3,

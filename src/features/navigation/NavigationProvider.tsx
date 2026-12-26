@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { BackHandler } from 'react-native';
+import type { Track } from '../../core/types';
 
 export type TabName = 'music' | 'search' | 'me';
 
@@ -24,7 +25,9 @@ export type Route =
       value?: string;
     }
   | { name: 'lyricPicker' }
-  | { name: 'search' };
+  | { name: 'search' }
+  /** 音源合集二级页：展示合集内全部分P曲目 */
+  | { name: 'sourceCollection'; track: Track; fromPlayer?: boolean };
 
 interface NavigationContextValue {
   tab: TabName;

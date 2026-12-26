@@ -1,11 +1,14 @@
 import { BUILTIN_YUUNE_SOURCES } from '../src/core/plugins/builtinSources';
 import {
+  collectionBvidFromTrack,
+  fetchYuuneCollection,
+  fetchYuuneLyrics,
+  isCollectionTrack,
   loadYuuneSource,
   looksLikeYuuneSource,
   mapYuuneTrack,
   resolveYuuneTrack,
   searchYuunePlugin,
-  fetchYuuneLyrics,
   yuuneItemFromTrack,
 } from '../src/core/plugins/yuuneRuntime';
 import type { InstalledPlugin, PluginManifest } from '../src/core/plugins/pluginRuntime';
@@ -25,7 +28,7 @@ const manifest: PluginManifest = {
   id: 'yuune.bilibili',
   name: 'B站免费音源',
   version: '4.2.0',
-  capabilities: ['search', 'resolve', 'lyrics'],
+  capabilities: ['search', 'resolve', 'lyrics', 'collection'],
 };
 
 const plugin: InstalledPlugin = {
@@ -57,12 +60,14 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(looksLikeYuuneSource(bili!.source)).toBe(true);
     expect(bili!.source).not.toMatch(/require\(['"]axios['"]\)/);
     expect(bili!.source).toContain('yuune.http(');
-    // v4.3：WBI 签名搜索 + 详情页足量分页，不再有长时间风控熔断
-    expect(bili!.version).toBe('4.4.0');
+    // v4.5：合集不再在搜索结果里展开，改为 collection 二级页按需拉取
+    expect(bili!.version).toBe('4.5.0');
     expect(bili!.source).toContain('wbi/search/type');
     expect(bili!.source).toContain('PAGE_SIZE = 50');
     expect(bili!.source).toContain('signWbiQuery');
     expect(bili!.source).toContain('bili_cookie_v2');
+    expect(bili!.source).toContain('collection: collection');
+    expect(bili!.source).not.toContain('expandCollection');
     expect(bili!.source).not.toContain('CIRCUIT_LEVELS');
   });
 
@@ -73,7 +78,7 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(mockLoad).toHaveBeenCalledWith(
       'yuune.bilibili',
       plugin.yuuneSource,
-      expect.stringContaining('0.42.2'),
+      expect.stringContaining('0.43.0'),
     );
   });
 
@@ -127,6 +132,62 @@ describe('YSP v1 予音原生音源协议', () => {
       'search',
       JSON.stringify(['熊出没', 2, 'music']),
     );
+  });
+
+  it('识别合集条目并从音源拉取合集分P曲目', async () => {
+    const parent = mapYuuneTrack(manifest, {
+      id: 'BV1col',
+      bvid: 'BV1col',
+      title: '2026抖音热歌合集',
+      artist: '音乐歌单up',
+      duration: 6558000,
+      _isCollection: true,
+    });
+    expect(parent).not.toBeNull();
+    expect(isCollectionTrack(parent!)).toBe(true);
+    expect(collectionBvidFromTrack(parent!)).toBe('BV1col');
+
+    const single = mapYuuneTrack(manifest, {
+      id: 'BV1single',
+      bvid: 'BV1single',
+      title: '单曲',
+      duration: 200000,
+    });
+    expect(isCollectionTrack(single!)).toBe(false);
+    expect(isCollectionTrack({ ...single!, source: 'local' })).toBe(false);
+
+    mockInvoke.mockResolvedValueOnce(
+      JSON.stringify([
+        {
+          id: 'BV1col#111',
+          bvid: 'BV1col',
+          cid: '111',
+          title: '第一首',
+          duration: 180000,
+        },
+        {
+          id: 'BV1col#222',
+          bvid: 'BV1col',
+          cid: '222',
+          title: '第二首',
+          duration: 200000,
+        },
+      ]),
+    );
+    const list = await fetchYuuneCollection(plugin, parent!);
+    expect(mockInvoke).toHaveBeenCalledWith(
+      'yuune.bilibili',
+      'collection',
+      JSON.stringify(['BV1col']),
+    );
+    expect(list).toHaveLength(2);
+    expect(list[0]).toMatchObject({
+      id: 'plugin:yuune.bilibili:BV1col#111',
+      title: '第一首',
+      artist: '音乐歌单up',
+      album: '2026抖音热歌合集',
+      duration: 180000,
+    });
   });
 
   it('搜索、解析与歌词均走 YSP 通道', async () => {

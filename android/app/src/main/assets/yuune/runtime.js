@@ -211,7 +211,7 @@
     },
   };
 
-  /** 音源插件注册入口：yuune.defineSource({ id, name, version, capabilities, search, resolve, lyrics }) */
+  /** 音源插件注册入口：yuune.defineSource({ id, name, version, capabilities, search, resolve, lyrics, collection }) */
   function defineSource(definition) {
     if (!definition || typeof definition !== 'object') {
       throw new Error('YSP 音源定义必须是对象');
@@ -226,7 +226,7 @@
       throw new Error('YSP 音源缺少 name');
     }
     var methods = [];
-    ['search', 'resolve', 'lyrics'].forEach(function (method) {
+    ['search', 'resolve', 'lyrics', 'collection'].forEach(function (method) {
       if (typeof definition[method] === 'function') methods.push(method);
     });
     if (methods.length === 0) {

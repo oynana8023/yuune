@@ -30,6 +30,7 @@ import { PluginsScreen } from '../plugins/PluginsScreen';
 import { PlaylistScreen } from '../playlist/PlaylistScreen';
 import { RecapScreen } from '../recap/RecapScreen';
 import { SearchScreen } from '../search/SearchScreen';
+import { SourceCollectionScreen } from '../search/SourceCollectionScreen';
 import { SettingsScreen } from '../settings/SettingsScreen';
 import { TrackMenuProvider } from '../track/TrackMenuProvider';
 import { useNavigation, type Route, type TabName } from './NavigationProvider';
@@ -115,6 +116,9 @@ export function RootNavigator() {
     }
     if (route.name === 'search') {
       return <SearchScreen inStack />;
+    }
+    if (route.name === 'sourceCollection') {
+      return <SourceCollectionScreen route={route} />;
     }
     if (route.name === 'settings') {
       return <SettingsScreen />;
@@ -214,7 +218,12 @@ export function RootNavigator() {
   );
 
   // 横屏独立界面：左侧固定导航栏 + 右侧页面展示区，播放页仍由独立横屏系统全屏接管
-  if (isLandscape && current?.name !== 'player' && current?.name !== 'search') {
+  if (
+    isLandscape &&
+    current?.name !== 'player' &&
+    current?.name !== 'search' &&
+    current?.name !== 'sourceCollection'
+  ) {
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
         <PlayerEnhancements />

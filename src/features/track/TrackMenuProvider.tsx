@@ -17,6 +17,7 @@ import {
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
+import { isCollectionTrack } from '../../core/plugins/yuuneRuntime';
 import type { Track } from '../../core/types';
 import { BottomSheet } from '../../design/components/BottomSheet';
 import { Cover } from '../../design/components/Cover';
@@ -250,73 +251,87 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
       <BottomSheet visible={visible} title={sheetTitle} onClose={close}>
         {targetTrack && submenu === 'main' ? (
           <View style={styles.section}>
-            {renderRow(
-              '下一首播放',
-              () => {
-                close();
-                void playNext(targetTrack);
-              },
-              { first: true, icon: 'play' },
-            )}
-            {renderRow(
-              isFavorite ? '取消收藏' : '收藏',
-              () => {
-                close();
-                toggleFavorite(targetTrack);
-                showNotice(isFavorite ? '已取消收藏' : '已收藏');
-              },
-              { icon: 'heart' },
-            )}
-            {renderRow(
-              '添加到歌单',
-              () => {
-                setNewPlaylistName('');
-                setSubmenu('playlist');
-              },
-              { icon: 'plus' },
-            )}
-            {renderRow('同歌换源', () => setSubmenu('source'), {
-              icon: 'swap',
-            })}
-            {targetTrack.source === 'local'
-              ? renderRow(
-                  '查看歌手',
+            {isCollectionTrack(targetTrack) ? (
+              renderRow(
+                '查看合集曲目',
+                () => {
+                  const collection = targetTrack;
+                  close();
+                  navigation.push({ name: 'sourceCollection', track: collection });
+                },
+                { first: true, icon: 'folder' },
+              )
+            ) : (
+              <>
+                {renderRow(
+                  '下一首播放',
                   () => {
                     close();
-                    navigation.push({
-                      name: 'collection',
-                      kind: 'artist',
-                      value: targetTrack.artist,
-                    });
+                    void playNext(targetTrack);
                   },
-                  { icon: 'user' },
-                )
-              : null}
-            {targetTrack.source === 'local'
-              ? renderRow(
-                  '查看专辑',
+                  { first: true, icon: 'play' },
+                )}
+                {renderRow(
+                  isFavorite ? '取消收藏' : '收藏',
                   () => {
                     close();
-                    navigation.push({
-                      name: 'collection',
-                      kind: 'album',
-                      value: `${targetTrack.album}__${targetTrack.artist}`,
-                    });
+                    toggleFavorite(targetTrack);
+                    showNotice(isFavorite ? '已取消收藏' : '已收藏');
                   },
-                  { icon: 'disc' },
-                )
-              : null}
-            {activePlaylistId
-              ? renderRow(
-                  '从歌单移除',
+                  { icon: 'heart' },
+                )}
+                {renderRow(
+                  '添加到歌单',
                   () => {
-                    close();
-                    removeFromPlaylist(activePlaylistId, targetTrack.id);
-                    activeOnRemoved?.();
+                    setNewPlaylistName('');
+                    setSubmenu('playlist');
                   },
-                  { danger: true, icon: 'trash' },
-                )
-              : null}
+                  { icon: 'plus' },
+                )}
+                {renderRow('同歌换源', () => setSubmenu('source'), {
+                  icon: 'swap',
+                })}
+                {targetTrack.source === 'local'
+                  ? renderRow(
+                      '查看歌手',
+                      () => {
+                        close();
+                        navigation.push({
+                          name: 'collection',
+                          kind: 'artist',
+                          value: targetTrack.artist,
+                        });
+                      },
+                      { icon: 'user' },
+                    )
+                  : null}
+                {targetTrack.source === 'local'
+                  ? renderRow(
+                      '查看专辑',
+                      () => {
+                        close();
+                        navigation.push({
+                          name: 'collection',
+                          kind: 'album',
+                          value: `${targetTrack.album}__${targetTrack.artist}`,
+                        });
+                      },
+                      { icon: 'disc' },
+                    )
+                  : null}
+                {activePlaylistId
+                  ? renderRow(
+                      '从歌单移除',
+                      () => {
+                        close();
+                        removeFromPlaylist(activePlaylistId, targetTrack.id);
+                        activeOnRemoved?.();
+                      },
+                      { danger: true, icon: 'trash' },
+                    )
+                  : null}
+              </>
+            )}
           </View>
         ) : null}
 

@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.42.2（versionCode 42）· 音源 v4.4.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.43.0（versionCode 43）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -71,12 +71,13 @@ docs/          展示素材
 - `yuune.http(url, { method, headers, timeout })` → `{ status, text, ... }`（JS 侧带超时兜底）
 - `yuune.storage`（持久化键值）、`yuune.crypto.md5`、`yuune.env`
 
-搜索返回条目数组；解析返回 `{ url, headers }` 或字符串；歌词返回 LRC 文本。`src/core/plugins/yuuneRuntime.ts` 负责映射为 `Track` 并透传 `pluginRaw`（确保 `bvid/cid` 不丢）。
+搜索返回条目数组；合集返回分P数组；解析返回 `{ url, headers }` 或字符串；歌词返回 LRC 文本。`src/core/plugins/yuuneRuntime.ts` 负责映射为 `Track` 并透传 `pluginRaw`（确保 `bvid/cid` 不丢）；`fetchYuuneCollection` 负责合集分P映射并继承合集封面与 UP 主。
 
-### 4.2 内置 B站音源 v4.4.0
+### 4.2 内置 B站音源 v4.5.0
 
 - **搜索**：WBI 签名接口 `wbi/search/type`（`wts + w_rid`，密钥取 `nav` 并缓存 12h），`page_size=50` 一次填满首屏；每页对外 45 条，后续页优先消费溢出池，不足再懒加载下一页；会话缓存 10 分钟。
-- **定向召回**：单曲模式命中不足时串行补搜 `主题曲/片尾曲/插曲/OST`；高分多P合集最多展开 2 个（各 ≤30 分P）。
+- **定向召回**：单曲模式命中不足时串行补搜 `主题曲/片尾曲/插曲/OST`。
+- **合集二级页**：搜索结果里的合集/长视频（时长 ≥10 分钟）只返回一行并标记 `_isCollection`，不在搜索页展开分P（不额外请求 pagelist）；点击后 App 进入 `SourceCollectionScreen`，调用 YSP `collection(bvid)` 拉取全部分P（≤300，歌名取分P标题，`bvid#cid` 唯一标识），可点歌、播放全部；点歌以整个合集为播放队列。合集条目的「更多」菜单只保留「查看合集曲目」，避免误触只播第一首。
 - **解析**：`playurl` 取 dash 最高码率音频流；`bvid|cid` → 播放地址缓存 30 分钟并落盘，`cid` 缓存同样落盘。
 - **指纹**：`spi` 获取 `buvid3/buvid4`，补 `b_nut`、`b_lsid`，Cookie 落盘 6 小时复用。
 
