@@ -7,7 +7,7 @@ export interface LocalSearchProvider {
 export interface PluginSearchProvider {
   pluginId: string;
   pluginName: string;
-  search(keyword: string): Promise<Track[]>;
+  search(keyword: string, page?: number): Promise<Track[]>;
 }
 
 export interface PluginSearchGroup {
@@ -27,16 +27,18 @@ export async function searchEverything(
   keyword: string,
   localProvider: LocalSearchProvider | null,
   pluginProviders: PluginSearchProvider[],
+  page = 1,
 ): Promise<UnifiedSearchResult> {
   const trimmed = keyword.trim();
   if (!trimmed) {
     return { local: [], pluginGroups: [] };
   }
+  // 本地曲库只按关键词检索一次，翻页时由调用方传入 null 避免重复查本地
   const local = localProvider ? localProvider.searchLocal(trimmed) : [];
   const settled = await Promise.all(
     pluginProviders.map(async provider => {
       try {
-        const tracks = await provider.search(trimmed);
+        const tracks = await provider.search(trimmed, page);
         return {
           pluginId: provider.pluginId,
           pluginName: provider.pluginName,

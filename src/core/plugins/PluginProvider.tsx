@@ -117,7 +117,7 @@ interface PluginContextValue {
   installFromFile: () => Promise<InstalledPlugin | null>;
   removePlugin: (id: string) => void;
   setPluginEnabled: (id: string, enabled: boolean) => void;
-  searchPlugins: (keyword: string) => Promise<PluginSearchGroup[]>;
+  searchPlugins: (keyword: string, page?: number) => Promise<PluginSearchGroup[]>;
   resolveTrack: (track: Track) => Promise<Track>;
   fetchLyrics: (track: Track) => Promise<string>;
   searchLyrics: (track: Track) => Promise<string>;
@@ -302,23 +302,29 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   );
 
   const searchPlugins = useCallback(
-    async (keyword: string): Promise<PluginSearchGroup[]> => {
+    async (keyword: string, page = 1): Promise<PluginSearchGroup[]> => {
+      const safePage = Math.max(1, Math.round(page));
       const providers: PluginSearchProvider[] = pluginsRef.current
         .filter(item => item.enabled && pluginSupports(item.manifest, 'search'))
         .map(item => ({
           pluginId: item.manifest.id,
           pluginName: item.manifest.name,
-          search: (query: string) => {
+          search: (query: string, targetPage?: number) => {
+            const resolvedPage = targetPage ?? safePage;
             if (item.engine === 'yuune') {
-              return searchYuunePlugin(item, query);
+              return searchYuunePlugin(item, query, resolvedPage);
             }
             if (item.engine === 'musicfree') {
-              return searchMusicFreePlugin(item, query);
+              return searchMusicFreePlugin(item, query, resolvedPage);
+            }
+            // 声明式插件接口没有分页参数，只在第一页返回结果
+            if (resolvedPage > 1) {
+              return Promise.resolve([]);
             }
             return searchWithPlugin(item.manifest, query);
           },
         }));
-      const result = await searchEverything(keyword, null, providers);
+      const result = await searchEverything(keyword, null, providers, safePage);
       return result.pluginGroups;
     },
     [],

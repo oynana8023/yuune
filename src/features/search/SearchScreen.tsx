@@ -32,7 +32,12 @@ import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { useTrackMenu } from '../track/TrackMenuProvider';
-import { searchCache } from './searchSession';
+import {
+  SEARCH_INITIAL_VISIBLE,
+  SEARCH_LOAD_STEP,
+  SEARCH_MAX_PAGES,
+  searchCache,
+} from './searchSession';
 
 type SearchListItem =
   | { type: 'header'; key: string; title: string; loading?: boolean }
@@ -58,7 +63,15 @@ export function SearchScreen() {
     searchCache.result,
   );
   const [history, setHistory] = useState<string[]>([]);
+  // 首屏只展示 45 条，用户往下滑时逐批追加（先展示已取回的结果，再按需拉下一页）
+  const [visibleLimit, setVisibleLimit] = useState(searchCache.visibleLimit);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreEnded, setLoadMoreEnded] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
+  const pageRef = useRef(searchCache.page);
+  const loadingMoreRef = useRef(false);
+  const scrollStartedRef = useRef(false);
   const playing = status === 'playing' || status === 'buffering';
 
   useEffect(() => {
@@ -87,6 +100,10 @@ export function SearchScreen() {
     searchCache.result = result;
   }, [result]);
 
+  useEffect(() => {
+    searchCache.visibleLimit = visibleLimit;
+  }, [visibleLimit]);
+
   const recordHistory = useCallback((value: string) => {
     const trimmed = value.trim();
     if (!trimmed) {
@@ -112,19 +129,35 @@ export function SearchScreen() {
     const trimmed = query.trim();
     if (!trimmed) {
       requestIdRef.current += 1;
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+      setLoadMoreEnded(false);
+      setLoadMoreError(null);
       setResult(null);
       setSearching(false);
+      pageRef.current = 1;
+      searchCache.page = 1;
+      setVisibleLimit(SEARCH_INITIAL_VISIBLE);
       return;
     }
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
+    // 新关键词：重置分页/滚动状态，首屏只取第 1 页（45 条）
+    pageRef.current = 1;
+    searchCache.page = 1;
+    loadingMoreRef.current = false;
+    scrollStartedRef.current = false;
+    setLoadingMore(false);
+    setLoadMoreEnded(false);
+    setLoadMoreError(null);
+    setVisibleLimit(SEARCH_INITIAL_VISIBLE);
     setSearching(true);
     const timer = setTimeout(async () => {
       recordHistory(trimmed);
       const local = searchLocal(trimmed);
       let groups: UnifiedSearchResult['pluginGroups'] = [];
       try {
-        groups = await searchPlugins(trimmed);
+        groups = await searchPlugins(trimmed, 1);
       } catch {
         groups = [];
       }
@@ -133,7 +166,7 @@ export function SearchScreen() {
       }
       setResult({ local, pluginGroups: groups });
       setSearching(false);
-    }, 280);
+    }, 240);
     return () => clearTimeout(timer);
   }, [query, recordHistory, searchLocal, searchPlugins]);
 
@@ -148,11 +181,116 @@ export function SearchScreen() {
         )),
   );
 
+  const loadedTotalTracks = useMemo(() => {
+    if (!result) {
+      return 0;
+    }
+    return (
+      result.local.length +
+      result.pluginGroups.reduce((sum, group) => sum + group.tracks.length, 0)
+    );
+  }, [result]);
+
+  /**
+   * 下滑到底时触发：
+   * 1) 已取回但未展示的结果 → 先再放出 30 条（零请求，丝滑）；
+   * 2) 全部展示完 → 向音源取下一页，追加合并去重后放出新一批；
+   * 3) 下一页没有新结果 / 超过页数上限 → 标记到底。
+   */
+  const loadMore = useCallback(async () => {
+    if (!result || searching || loadingMoreRef.current) {
+      return;
+    }
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return;
+    }
+    if (visibleLimit < loadedTotalTracks) {
+      setVisibleLimit(Math.min(loadedTotalTracks, visibleLimit + SEARCH_LOAD_STEP));
+      return;
+    }
+    const nextPage = pageRef.current + 1;
+    if (nextPage > SEARCH_MAX_PAGES) {
+      setLoadMoreEnded(true);
+      return;
+    }
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    const requestId = requestIdRef.current;
+    try {
+      const nextGroups = await searchPlugins(trimmed, nextPage);
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+      let added = 0;
+      const merged = result.pluginGroups.map(group => {
+        const incoming = nextGroups.find(
+          item => item.pluginId === group.pluginId,
+        );
+        if (!incoming || incoming.error) {
+          return group;
+        }
+        const seen = new Set(group.tracks.map(track => track.id));
+        const tracks = [...group.tracks];
+        for (const track of incoming.tracks) {
+          if (seen.has(track.id)) {
+            continue;
+          }
+          seen.add(track.id);
+          tracks.push(track);
+        }
+        added += tracks.length - group.tracks.length;
+        return { ...group, tracks };
+      });
+      for (const incoming of nextGroups) {
+        if (
+          incoming.error ||
+          incoming.tracks.length === 0 ||
+          result.pluginGroups.some(group => group.pluginId === incoming.pluginId)
+        ) {
+          continue;
+        }
+        merged.push(incoming);
+        added += incoming.tracks.length;
+      }
+      pageRef.current = nextPage;
+      searchCache.page = nextPage;
+      if (added === 0) {
+        setLoadMoreEnded(true);
+        return;
+      }
+      setResult({ local: result.local, pluginGroups: merged });
+      setVisibleLimit(limit => limit + SEARCH_LOAD_STEP);
+    } catch (error) {
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+      setLoadMoreError(
+        error instanceof Error && error.message
+          ? error.message
+          : '加载更多失败，点击重试',
+      );
+    } finally {
+      if (requestIdRef.current === requestId) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [query, result, searching, searchPlugins, visibleLimit, loadedTotalTracks]);
+
+  const hasMoreToLoad =
+    visibleLimit < loadedTotalTracks ||
+    (!loadMoreEnded && pageRef.current < SEARCH_MAX_PAGES);
+
   const items = useMemo<SearchListItem[]>(() => {
     if (!result) {
       return [];
     }
     const next: SearchListItem[] = [];
+    // 首屏只放出 limit 条，避免一次性把 100+ 条全部塞进列表
+    let renderedTracks = 0;
+    const canRender = () => renderedTracks < visibleLimit;
     if (result.local.length > 0) {
       next.push({
         type: 'header',
@@ -160,6 +298,10 @@ export function SearchScreen() {
         title: `本地音乐 · ${result.local.length}`,
       });
       result.local.forEach(track => {
+        if (!canRender()) {
+          return;
+        }
+        renderedTracks++;
         next.push({
           type: 'track',
           key: `local-${track.id}`,
@@ -189,6 +331,10 @@ export function SearchScreen() {
         });
       } else {
         group.tracks.forEach((track, index) => {
+          if (!canRender()) {
+            return;
+          }
+          renderedTracks++;
           next.push({
             type: 'track',
             key: `plugin-${group.pluginId}-${track.id}-${index}`,
@@ -205,7 +351,7 @@ export function SearchScreen() {
       next.push({ type: 'pluginHint', key: 'pluginHint' });
     }
     return next;
-  }, [result, searching, hasAnyResult, enabledPlugins.length]);
+  }, [result, searching, hasAnyResult, enabledPlugins.length, visibleLimit]);
 
   const renderItem = ({ item }: { item: SearchListItem }) => {
     if (item.type === 'header') {
@@ -454,6 +600,55 @@ export function SearchScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
           initialNumToRender={16}
+          onScrollBeginDrag={() => {
+            scrollStartedRef.current = true;
+          }}
+          onMomentumScrollBegin={() => {
+            scrollStartedRef.current = true;
+          }}
+          onEndReached={() => {
+            if (scrollStartedRef.current) {
+              void loadMore();
+            }
+          }}
+          onEndReachedThreshold={0.35}
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={styles.listFooter}>
+                <ActivityIndicator size="small" color={colors.textMuted} />
+                <Text
+                  style={[styles.listFooterText, { color: colors.textMuted }]}
+                >
+                  正在加载更多…
+                </Text>
+              </View>
+            ) : loadMoreError ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重试加载更多"
+                onPress={() => {
+                  setLoadMoreError(null);
+                  void loadMore();
+                }}
+                style={styles.listFooter}
+              >
+                <Text
+                  style={[styles.listFooterText, { color: colors.accent }]}
+                >
+                  {loadMoreError} · 点击重试
+                </Text>
+              </Pressable>
+            ) : result &&
+              hasAnyResult &&
+              !searching &&
+              !hasMoreToLoad ? (
+              <Text
+                style={[styles.listFooterText, { color: colors.textMuted }]}
+              >
+                已经到底了
+              </Text>
+            ) : undefined
+          }
         />
       )}
     </View>
@@ -620,5 +815,18 @@ const styles = StyleSheet.create({
     borderRadius: radius[16],
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  listFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space[8],
+    paddingVertical: space[18],
+  },
+  listFooterText: {
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+    paddingVertical: space[16],
   },
 });

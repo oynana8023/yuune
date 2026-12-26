@@ -785,6 +785,22 @@ class YuuneNativeModule(
         return bundle
     }
 
+    /** 后台预解析完成后回填队列指定下标（不打断当前播放）。 */
+    @ReactMethod
+    fun replaceQueueItem(index: Int, item: ReadableMap, promise: Promise) {
+        val id = stringOf(item, "id")
+        val url = stringOf(item, "url")
+        val title = stringOf(item, "title")
+        val artist = stringOf(item, "artist")
+        val album = stringOf(item, "album")
+        val artwork = optionalStringOf(item, "artwork")
+        val headers = headersBundleOf(item)
+        if (url.isNotBlank()) {
+            withService { it.replaceAt(index, id, url, title, artist, album, artwork, headers) }
+        }
+        promise.resolve(true)
+    }
+
     @ReactMethod
     fun removeAt(index: Int, promise: Promise) {
         withService { it.removeAt(index) }

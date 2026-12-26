@@ -50,6 +50,18 @@ describe('searchEverything', () => {
     expect(result.pluginGroups[1].error).toBe('接口请求失败');
   });
 
+  it('forwards page number to plugin providers', async () => {
+    const search = jest.fn(async () => []);
+    const result = await searchEverything(
+      '晴天',
+      null,
+      [{ pluginId: 'p', pluginName: 'P', search }],
+      2,
+    );
+    expect(result.pluginGroups).toHaveLength(1);
+    expect(search).toHaveBeenCalledWith('晴天', 2);
+  });
+
   it('returns empty result for blank keywords', async () => {
     const result = await searchEverything('   ', null, []);
     expect(result).toEqual({ local: [], pluginGroups: [] });

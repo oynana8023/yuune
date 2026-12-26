@@ -18,7 +18,7 @@ import type {
 
 /** 予音原生音源协议 YSP v1 · 环境信息 */
 const YSP_ENV = JSON.stringify({
-  appVersion: '0.40.2',
+  appVersion: '0.41.0',
   os: 'android',
   lang: 'zh-CN',
   language: 'zh-CN',
@@ -332,11 +332,13 @@ export function yuuneItemFromTrack(track: Track): Record<string, unknown> {
 export async function searchYuunePlugin(
   plugin: InstalledPlugin,
   keyword: string,
+  page = 1,
 ): Promise<Track[]> {
   const startedAt = Date.now();
+  const safePage = Math.max(1, Math.round(page));
   let result: unknown;
   try {
-    result = await invokeYuune(plugin, 'search', [keyword, 1, 'music']);
+    result = await invokeYuune(plugin, 'search', [keyword, safePage, 'music']);
   } catch (error) {
     logError('YSP/search', `搜索失败 keyword=${keyword}`, error);
     throw error;
@@ -360,7 +362,7 @@ export async function searchYuunePlugin(
   } else {
     logInfo(
       'YSP/search',
-      `搜索 keyword=${keyword} -> ${tracks.length} 首 (${Date.now() - startedAt}ms)`,
+      `搜索 keyword=${keyword} page=${safePage} -> ${tracks.length} 首 (${Date.now() - startedAt}ms)`,
     );
   }
   return tracks;

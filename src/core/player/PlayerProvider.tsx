@@ -16,6 +16,7 @@ import {
   playerPause,
   playerPlayQueue,
   playerRemoveAt,
+  playerReplaceQueueItem,
   playerResume,
   playerSeek,
   playerSeekToIndex,
@@ -294,80 +295,102 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [queue, currentIndex],
   );
 
+  // 点歌只先解析「起始曲目」，解析完成立刻交给原生开始播放，不再等后面 4 首预解析；
+  // 后续窗口曲目在播放开始后由 prefetchQueueWindow 后台解析并回填，点歌出声最多只需 1 次解析。
   const prepareQueue = useCallback(
     async (tracks: Track[], startIndex: number) => {
       const safeStart = Math.min(Math.max(startIndex, 0), tracks.length - 1);
-      const resolvedByIndex: Array<Track | null> = new Array(
-        tracks.length,
-      ).fill(null);
-      let riskAborted = false;
-      let startError: unknown = null;
+      const startTrack = tracks[safeStart];
+      let startResolved: Track;
+      if (needsTrackResolution(startTrack)) {
+        try {
+          const resolved = await resolveTrack(startTrack);
+          if (!resolved.uri) {
+            throw new Error('未解析到可播放地址');
+          }
+          startResolved = resolved;
+        } catch (error) {
+          logError(
+            'Play/prepare',
+            `起始曲目解析失败 | ${describeTrack(startTrack)}`,
+            error,
+          );
+          throw error;
+        }
+      } else {
+        startResolved = startTrack;
+      }
+      const prepared = tracks.slice();
+      prepared[safeStart] = startResolved;
+      return { tracks: prepared, startIndex: safeStart };
+    },
+    [resolveTrack],
+  );
 
-      const resolveOne = async (track: Track, index: number) => {
+  /**
+   * 后台预解析播放窗口：当前曲目开始播放后，再慢慢解析后面最多 4 首并回填到 App 队列与原生队列。
+   * - 不阻塞点歌首响（用户体感：点下去 1～2 秒内出声）；
+   * - 仍然保持每次只预解析少量，避免整队列并发触发 B站 412 风控；
+   * - 遇到风控/限流立即停止后续预解析。
+   */
+  const prefetchQueueWindow = useCallback(
+    async (baseTracks: Track[], startIndex: number, requestId: number) => {
+      const windowEnd = Math.min(baseTracks.length - 1, startIndex + PREPARE_WINDOW);
+      const order: number[] = [];
+      for (let index = startIndex + 1; index <= windowEnd; index++) {
+        order.push(index);
+      }
+      if (order.length === 0) {
+        return;
+      }
+      let riskAborted = false;
+      await mapWithConcurrency(order, PREPARE_CONCURRENCY, async index => {
+        if (riskAborted || playRequestRef.current !== requestId) {
+          return;
+        }
+        const track = baseTracks[index];
         if (!needsTrackResolution(track)) {
-          resolvedByIndex[index] = track;
           return;
         }
         try {
           const resolved = await resolveTrack(track);
           if (!resolved.uri) {
-            if (index === safeStart) {
-              startError = new Error('未解析到可播放地址');
-              return;
-            }
             return;
           }
-          resolvedByIndex[index] = resolved;
+          if (playRequestRef.current !== requestId) {
+            return;
+          }
+          const currentQueue = queueRef.current;
+          if (currentQueue[index]?.id !== track.id) {
+            return;
+          }
+          const nextQueue = currentQueue.map((item, i) =>
+            i === index ? resolved : item,
+          );
+          applyQueue(nextQueue, indexRef.current);
+          await playerReplaceQueueItem(index, resolved);
+          logInfo(
+            'Play/prefetch',
+            `后台预解析成功 index=${index} | ${describeTrack(resolved)}`,
+          );
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          if (index === safeStart) {
-            logError('Play/prepare', `起始曲目解析失败 | ${describeTrack(track)}`, error);
-            startError = error;
-            return;
-          }
           if (PLAY_RISK_ERROR_RE.test(message)) {
             riskAborted = true;
             logWarn(
-              'Play/prepare',
-              `音源触发风控，停止后续预解析 | ${describeTrack(track)} | ${message}`,
+              'Play/prefetch',
+              `预解析触发风控，停止后续预解析 | ${describeTrack(track)} | ${message}`,
             );
-            return;
+          } else {
+            logWarn(
+              'Play/prefetch',
+              `预解析失败，播到时再重试 | ${describeTrack(track)} | ${message}`,
+            );
           }
-          logWarn(
-            'Play/prepare',
-            `队列预解析失败，留待播放到时重试 | ${describeTrack(track)} | ${message}`,
-          );
         }
-      };
-
-      // 第一步：只解析起始曲目，确保点歌后尽快出声，也避免首发就并发撞风控
-      await resolveOne(tracks[safeStart], safeStart);
-      if (startError || !resolvedByIndex[safeStart]) {
-        throw startError instanceof Error ? startError : new Error('没有可播放的曲目');
-      }
-
-      // 第二步：向后预解析一个小窗口（当前 + 后 4 首），其余曲目保留原样，
-      // 播放切到未解析曲目时由原生报错 → 自动重解析并替换当前曲目。
-      const windowOrder: number[] = [];
-      const windowEnd = Math.min(tracks.length - 1, safeStart + PREPARE_WINDOW);
-      for (let index = safeStart + 1; index <= windowEnd; index++) {
-        windowOrder.push(index);
-      }
-      if (!riskAborted && windowOrder.length > 0) {
-        await mapWithConcurrency(windowOrder, PREPARE_CONCURRENCY, index => {
-          if (riskAborted) {
-            return Promise.resolve();
-          }
-          return resolveOne(tracks[index], index);
-        });
-      }
-
-      const prepared: Track[] = tracks.map(
-        (track, index) => resolvedByIndex[index] ?? track,
-      );
-      return { tracks: prepared, startIndex: safeStart };
+      });
     },
-    [resolveTrack],
+    [applyQueue, resolveTrack],
   );
 
   const playTracks = useCallback(
@@ -413,6 +436,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           'Play/request',
           `#${requestId} 已提交原生播放队列 start=${prepared.startIndex}/${prepared.tracks.length} position=${startPosition} | ${describeTrack(startTrack)}`,
         );
+        // 原生已开始播当前曲目，后台再预解析后面几首（不阻塞首响）
+        void prefetchQueueWindow(prepared.tracks, prepared.startIndex, requestId);
         await playerSetRepeatMode(repeatRef.current);
         await playerSetShuffle(shuffleRef.current);
         await playerSetVolume(1);
@@ -442,7 +467,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         showNotice(message);
       }
     },
-    [applyPosition, applyQueue, applyStatus, prepareQueue, showNotice],
+    [
+      applyPosition,
+      applyQueue,
+      applyStatus,
+      prefetchQueueWindow,
+      prepareQueue,
+      showNotice,
+    ],
   );
 
   const playTrack = useCallback(

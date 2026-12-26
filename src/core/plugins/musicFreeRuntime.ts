@@ -9,7 +9,7 @@ import {
 } from './pluginRuntime';
 
 const ENV_JSON = JSON.stringify({
-  appVersion: '0.40.2',
+  appVersion: '0.41.0',
   os: 'android',
   lang: 'zh-CN',
   language: 'zh-CN',
@@ -458,10 +458,12 @@ export function mapMusicFreeTrack(
 export async function searchMusicFreePlugin(
   plugin: InstalledPlugin,
   keyword: string,
+  page = 1,
 ): Promise<Track[]> {
+  const safePage = Math.max(1, Math.round(page));
   const result = await invokeMusicFree(plugin, 'search', [
     keyword,
-    1,
+    safePage,
     pickMusicFreeSearchType(plugin.musicFreeMeta),
   ]);
   const list = extractMusicFreeSearchList(result);

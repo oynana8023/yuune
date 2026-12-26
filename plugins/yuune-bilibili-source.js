@@ -163,6 +163,7 @@ var cidCache = LRU(CID_CACHE_MAX);
 var pageCache = LRU(CID_CACHE_MAX);   // bvid → 分P列表（合集展开用），命中零请求
 var lyricCache = LRU(LYRIC_CACHE_MAX);
 var mediaCache = LRU(MEDIA_CACHE_MAX, MEDIA_TTL); // 播放地址缓存，命中零请求
+var searchSessions = LRU(30, SEARCH_SESSION_TTL); // 关键词 -> 已整理结果池（分页切片用）
 
 // ==================== 沙箱持久化（风控冷却 / 指纹 / 播放地址缓存）====================
 var store = null;
@@ -214,6 +215,13 @@ var ENTITY_SINGLE_HITS_MIN = 8;            // 原始结果可用单曲少于此�
 var ENTITY_SUFFIXES = ['主题曲', '片尾曲', '插曲', 'OST', '歌曲']; // 定向召回体裁词（并发请求）
 var ENTITY_EXPAND_TOP = 6;                 // 实体模式允许展开更多高分音乐合集（召回更多单曲）
 var ENTITY_RETURN_MAX = 120;               // 实体模式结果上限，避免合集展开刷屏
+
+// v4.2 搜索分页 + 会话缓存：
+// App 首屏只展示 45 条，下滑再取下一页。同一关键词的原始结果/召回结果池缓存 5 分钟，
+// 翻页与重搜直接切片复用，不再重复打 B站接口（既快又省请求，降低 412 风控概率）。
+var SEARCH_PAGE_OUT = 45;                  // 每页返回条数
+var SEARCH_SESSION_TTL = 5 * 60 * 1000;    // 搜索会话缓存时长
+var SEARCH_MAX_RAW_PAGES = 4;              // 单关键词最多向后取几页原始结果
 
 
 // ==================== 工具函数 ====================
@@ -727,7 +735,7 @@ async function entitySupplement(q, p) {
   return merged;
 }
 
-async function search(query, page, type) {
+async function fetchSearchPool(query, page, type) {
   await ensureCookie();
   var q = String(query || '').trim();
   var p = page || 1;
@@ -767,29 +775,45 @@ async function search(query, page, type) {
   }
 
   // 第二遍：只对评分最高的前 N 个"疑似多P合集"展开，把整张主题曲/原声带歌单拆成单曲。
-  // 展开失败/非多P则保留原条目；其余合集不展开，避免首次搜索过慢。
+  // 展开失败的合集回退为原条目。v4.2 起合集展开 2 路并发（仍受请求限速约束），
+  // 把多轮串行 RTT 压缩为并行等待，首屏搜索更快。
+  var expandTop = entityMode ? ENTITY_EXPAND_TOP : COLLECTION_EXPAND_TOP;
+  var expandTargets = [];
+  for (var e0 = 0; e0 < candidates.length && expandTargets.length < expandTop; e0++) {
+    var cand0 = candidates[e0];
+    if (cand0.duration / 1000 >= COLLECTION_EXPAND_MIN_SEC && cand0.bvid) {
+      expandTargets.push(e0);
+    }
+  }
+  var expandMap = {};
+  if (expandTargets.length) {
+    var expandCursor = 0;
+    var expandWorker = async function () {
+      while (expandCursor < expandTargets.length) {
+        var targetIndex = expandTargets[expandCursor++];
+        var target = candidates[targetIndex];
+        try {
+          var expandedList = await expandCollection(target, target.bvid, activeMode, q);
+          if (expandedList && expandedList.length) expandMap[targetIndex] = expandedList;
+        } catch (e) {
+          // 展开失败（风控/网络）则回退为原条目，不影响搜索
+        }
+      }
+    };
+    await Promise.all([expandWorker(), expandWorker()]);
+  }
   var out = [];
   var seenId = {};
-  var expandTop = entityMode ? ENTITY_EXPAND_TOP : COLLECTION_EXPAND_TOP;
-  var expandedCount = 0;
   for (var j = 0; j < candidates.length; j++) {
     var c = candidates[j];
-    var isLong = c.duration / 1000 >= COLLECTION_EXPAND_MIN_SEC;
-    if (isLong && c.bvid && expandedCount < expandTop) {
-      try {
-        var expanded = await expandCollection(c, c.bvid, activeMode, q);
-        if (expanded.length) {
-          expandedCount++;
-          for (var k = 0; k < expanded.length; k++) {
-            if (seenId[expanded[k].id]) continue;
-            seenId[expanded[k].id] = 1;
-            out.push(expanded[k]);
-          }
-          continue; // 展开成功则不再加入合集总条目本身
-        }
-      } catch (e) {
-        // 展开失败（风控/网络）则回退为原条目，不影响搜索
+    var expanded = expandMap[j];
+    if (expanded && expanded.length) {
+      for (var k = 0; k < expanded.length; k++) {
+        if (seenId[expanded[k].id]) continue;
+        seenId[expanded[k].id] = 1;
+        out.push(expanded[k]);
       }
+      continue; // 展开成功则不再加入合集总条目本身
     }
     if (seenId[c.id]) continue;
     seenId[c.id] = 1;
@@ -808,7 +832,54 @@ async function search(query, page, type) {
     }
     out = unique;
   }
-  return out;
+  return { items: out, rawCount: rawPool.length };
+}
+
+// 对外搜索入口：按页返回（每页 45 条），内部按关键词缓存结果池。
+// App 首屏只拉第 1 页，用户下滑时再取第 2、3… 页；池子里已有时直接切片零请求。
+async function search(query, page, type) {
+  await ensureCookie();
+  var q = String(query || '').trim();
+  var p = Math.max(1, parseInt(page, 10) || 1);
+  var key = q.toLowerCase() + '|' + (type || 'music');
+  var session = searchSessions.get(key);
+  if (!session) {
+    session = { pool: [], seen: {}, nextRawPage: 1, exhausted: false };
+    searchSessions.set(key, session);
+  }
+  var need = p * SEARCH_PAGE_OUT;
+  var loops = 0;
+  while (
+    session.pool.length < need &&
+    !session.exhausted &&
+    session.nextRawPage <= SEARCH_MAX_RAW_PAGES &&
+    loops < SEARCH_MAX_RAW_PAGES
+  ) {
+    loops++;
+    var rawPage = session.nextRawPage;
+    var pack;
+    try {
+      pack = await fetchSearchPool(q, rawPage, type);
+    } catch (e) {
+      // 请求失败不推进页码：用户重试/加载更多时重新取这一页
+      session.nextRawPage = rawPage;
+      throw e;
+    }
+    session.nextRawPage = rawPage + 1;
+    var chunk = (pack && pack.items) || [];
+    if (!pack || !pack.rawCount) {
+      session.exhausted = true;
+    }
+    for (var i = 0; i < chunk.length; i++) {
+      var item = chunk[i];
+      if (!item || session.seen[item.id]) continue;
+      session.seen[item.id] = 1;
+      session.pool.push(item);
+    }
+    // 结果池达到上限后停止继续取页；剩余需求下次翻页再算
+    if (session.nextRawPage > SEARCH_MAX_RAW_PAGES) session.exhausted = true;
+  }
+  return session.pool.slice((p - 1) * SEARCH_PAGE_OUT, p * SEARCH_PAGE_OUT);
 }
 
 // ==================== 分P列表（合集展开用）====================
@@ -999,7 +1070,7 @@ async function getLyric(musicItem) {
   yuune.defineSource({
     id: 'yuune.bilibili',
     name: 'B站免费音源',
-    version: '4.1.0',
+    version: '4.2.0',
     author: '予音原生音源',
     description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 多P合集展开 · 三源歌词 · 原生并发点击即播',
     search: search,

@@ -981,6 +981,34 @@ class PlaybackService : MediaSessionService() {
         exo.addMediaSource(insertIndex, buildMediaSource(item, headers))
     }
 
+    /**
+     * 替换队列中某一下标的曲目（后台预解析回填）。
+     * 正在播放的当前项绝不替换，避免打断出声；只替换后面尚未播到的占位项。
+     * Media3 没有 replaceMediaSource API，这里移除后按同一位置 addMediaSource，
+     * 保留每首独立请求头（Referer / UA）的 DataSource 配置。
+     */
+    fun replaceAt(
+        index: Int,
+        id: String,
+        url: String,
+        title: String,
+        artist: String,
+        album: String,
+        artwork: String?,
+        headers: Bundle? = null,
+    ) {
+        val exo = player ?: return
+        if (index !in 0 until exo.mediaItemCount) return
+        if (index == exo.currentMediaItemIndex) return
+        try {
+            exo.removeMediaItem(index)
+            val item = buildMediaItem(id, url, title, artist, album, artwork, headers)
+            exo.addMediaSource(index, buildMediaSource(item, headers))
+        } catch (e: Exception) {
+            AppLog.e("Playback", "replaceAt failed index=$index", e)
+        }
+    }
+
     fun removeAt(index: Int) {
         val exo = player ?: return
         if (index in 0 until exo.mediaItemCount) {

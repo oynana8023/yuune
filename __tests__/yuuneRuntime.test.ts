@@ -24,7 +24,7 @@ const mockInvoke = yuuneInvoke as jest.Mock;
 const manifest: PluginManifest = {
   id: 'yuune.bilibili',
   name: 'B站免费音源',
-  version: '4.1.0',
+  version: '4.2.0',
   capabilities: ['search', 'resolve', 'lyrics'],
 };
 
@@ -66,7 +66,7 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(mockLoad).toHaveBeenCalledWith(
       'yuune.bilibili',
       plugin.yuuneSource,
-      expect.stringContaining('0.40.2'),
+      expect.stringContaining('0.41.0'),
     );
   });
 
@@ -110,6 +110,16 @@ describe('YSP v1 予音原生音源协议', () => {
       bvid: 'BV1J3411J722',
       cid: '39344734671',
     });
+  });
+
+  it('搜索分页参数透传到 YSP 音源', async () => {
+    mockInvoke.mockResolvedValueOnce(JSON.stringify([]));
+    await searchYuunePlugin(plugin, '熊出没', 2);
+    expect(mockInvoke).toHaveBeenCalledWith(
+      'yuune.bilibili',
+      'search',
+      JSON.stringify(['熊出没', 2, 'music']),
+    );
   });
 
   it('搜索、解析与歌词均走 YSP 通道', async () => {
