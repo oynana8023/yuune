@@ -126,12 +126,18 @@ const pressByLabel = (
 
 describe('合集二级页', () => {
   beforeEach(() => {
+    jest.useFakeTimers();
     mockFetchCollection.mockReset();
     mockPlayTrack.mockReset();
     mockPop.mockReset();
     mockOpenTrackMenu.mockReset();
     mockCurrentTrack = null;
     mockStatus = 'idle';
+  });
+
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
   });
 
   const renderScreen = async (fromPlayer = false) => {
