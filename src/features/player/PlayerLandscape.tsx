@@ -17,6 +17,7 @@ import type { LyricLine } from '../../core/types';
 import {
   ArtistLink,
   LandscapeInfoPanel,
+  countUpcoming,
   type PanelPalette,
 } from './LandscapePanels';
 import type { PlayerLayoutProps } from './playerTypes';
@@ -74,8 +75,6 @@ interface LandscapePalette {
   artBg: string;
   artBorder: string;
   artShadow: string;
-  controlPanelBg: string;
-  controlPanelBorder: string;
   divider: string;
   drawerBg: string;
   drawerBorder: string;
@@ -113,14 +112,18 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   const drawerMode =
     !immersive &&
     (requested === 'drawer' || (requested === 'threepane' && !wide));
-  const titleOnCover = props.landscapeTitleOnCover;
+  // 圆盘是完整圆形，底部渐变会切掉文字，圆盘舞台始终把歌名放在封面下方
+  const titleOnCover = props.landscapeTitleOnCover && !isDisc;
 
   const pad = wide ? 32 : compact ? 16 : 24;
   const gap = wide ? 28 : compact ? 18 : 24;
   const bottomPad = props.insetBottom + (compact ? 8 : 14);
   const topBarHeight = props.insetTop + (compact ? 40 : 56);
   const bodyHeight = Math.max(150, height - topBarHeight - bottomPad);
-  const usableWidth = width - pad * 2;
+  // 横屏刘海 / 侧边系统导航栏占用左右安全区，正文还需要叠一层基础留白
+  const padLeft = pad + props.insetLeft;
+  const padRight = pad + props.insetRight;
+  const usableWidth = Math.max(240, width - padLeft - padRight);
 
   // 分栏宽度：三栏 38.2/38.2/23.6，双栏 38.2/61.8
   const columnsWidth = usableWidth - gap * 2;
@@ -135,7 +138,9 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
 
   // 左栏：封面 + 歌名 + 播控
   const footerHeight = compact ? 96 : 108;
-  const metaHeight = titleOnCover ? 0 : compact ? 46 : 56;
+  const metaHeight = titleOnCover
+    ? 0
+    : Math.round((compact ? 46 : 56) * Math.max(1, titleScale));
   const artGap = compact ? 6 : 10;
   const artSize = Math.max(
     72,
@@ -223,8 +228,6 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         artBg: '#FFFFFF',
         artBorder: 'rgba(11,123,117,0.08)',
         artShadow: '#4C8E88',
-        controlPanelBg: 'transparent',
-        controlPanelBorder: 'transparent',
         divider: 'rgba(11,123,117,0.14)',
         drawerBg: 'rgba(255,255,255,0.94)',
         drawerBorder: 'rgba(11,123,117,0.16)',
@@ -261,8 +264,6 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         artBg: 'rgba(255,255,255,0.14)',
         artBorder: 'rgba(255,255,255,0.36)',
         artShadow: '#000000',
-        controlPanelBg: 'rgba(255,255,255,0.1)',
-        controlPanelBorder: 'rgba(255,255,255,0.32)',
         divider: 'rgba(255,255,255,0.2)',
         drawerBg: 'rgba(20,14,44,0.84)',
         drawerBorder: 'rgba(255,255,255,0.28)',
@@ -294,8 +295,6 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         artBg: 'transparent',
         artBorder: 'transparent',
         artShadow: '#7A3248',
-        controlPanelBg: 'rgba(255,255,255,0.42)',
-        controlPanelBorder: 'rgba(108,27,47,0.12)',
         divider: 'rgba(108,27,47,0.16)',
         drawerBg: 'rgba(255,246,245,0.95)',
         drawerBorder: 'rgba(108,27,47,0.16)',
@@ -327,8 +326,6 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         artBg: panelBase,
         artBorder: 'rgba(255,255,255,0.16)',
         artShadow: '#000000',
-        controlPanelBg: 'rgba(6,12,24,0.3)',
-        controlPanelBorder: 'rgba(255,255,255,0.16)',
         divider: 'rgba(255,255,255,0.16)',
         drawerBg: 'rgba(9,16,30,0.78)',
         drawerBorder: 'rgba(255,255,255,0.18)',
@@ -407,7 +404,13 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     <View style={[styles.glassPanel, minimal ? styles.phoneGlassPanel : null]}>
       <View pointerEvents="none" style={styles.glassPanelSheen} />
       <View pointerEvents="none" style={styles.glassPanelSheenLower} />
-      <View pointerEvents="none" style={styles.glassPanelInner} />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.glassPanelInner,
+          minimal ? { borderRadius: 17 } : null,
+        ]}
+      />
       <View pointerEvents="none" style={styles.glassPanelEdge} />
       <View pointerEvents="none" style={styles.glassPanelBottomEdge} />
       {!minimal && !lyricsCompact ? (
@@ -778,7 +781,8 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
               styles.immersiveTop,
               {
                 paddingTop: props.insetTop + (compact ? 6 : 10),
-                paddingHorizontal: pad,
+                paddingLeft: padLeft,
+                paddingRight: padRight,
               },
             ]}
           >
@@ -816,11 +820,19 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
             {stageButton}
             {closeButton}
           </View>
-          <View style={styles.immersiveLyrics}>
+          <View
+            style={[
+              styles.immersiveLyrics,
+              { paddingLeft: padLeft, paddingRight: padRight },
+            ]}
+          >
             {lyricsArea(usableWidth, true)}
           </View>
           <View
-            style={[styles.immersiveFooter, { paddingHorizontal: pad }]}
+            style={[
+              styles.immersiveFooter,
+              { paddingLeft: padLeft, paddingRight: padRight },
+            ]}
           >
             <View style={{ width: Math.min(usableWidth, 560) }}>
               {footer(compact, true)}
@@ -831,11 +843,9 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     );
   }
 
-  const upcomingCount = Math.max(0, queue.length - 1 - currentIndex);
+  const upcomingCount = countUpcoming(queue.length, currentIndex, props.repeat);
   const drawerLabel =
-    upcomingCount > 0 || queue.length > 1
-      ? `接下来 ${upcomingCount} 首`
-      : '歌曲详情';
+    upcomingCount > 0 ? `接下来 ${upcomingCount} 首` : '歌曲详情';
 
   const leftPane = (
     <View style={[styles.leftColumn, { width: leftPaneWidth }]}>
@@ -860,6 +870,10 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       {background}
 
       <View
+        accessibilityElementsHidden={props.drawerOpen}
+        importantForAccessibility={
+          props.drawerOpen ? 'no-hide-descendants' : 'auto'
+        }
         style={[
           styles.flex,
           { paddingBottom: props.insetBottom + (compact ? 8 : 14) },
@@ -871,7 +885,8 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
             {
               paddingTop: props.insetTop + (compact ? 4 : 8),
               paddingBottom: compact ? 2 : 8,
-              paddingHorizontal: pad,
+              paddingLeft: padLeft,
+              paddingRight: padRight,
             },
           ]}
         >
@@ -879,8 +894,11 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           {drawerMode ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="展开歌曲详情与待播列表"
+              accessibilityLabel={
+                props.drawerOpen ? '收起歌曲详情与待播列表' : '展开歌曲详情与待播列表'
+              }
               accessibilityState={{ expanded: props.drawerOpen }}
+              hitSlop={6}
               onPress={props.onToggleDrawer}
               style={({ pressed }) => [
                 styles.drawerTrigger,
@@ -918,7 +936,11 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         </View>
 
         <View
-          style={[styles.flex, styles.bodyRow, { paddingHorizontal: pad, gap }]}
+          style={[
+            styles.flex,
+            styles.bodyRow,
+            { paddingLeft: padLeft, paddingRight: padRight, gap },
+          ]}
         >
           {leftPane}
           {threePane ? (
@@ -978,6 +1000,11 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           ) : null}
           <Animated.View
             pointerEvents={props.drawerOpen ? 'auto' : 'none'}
+            accessibilityElementsHidden={!props.drawerOpen}
+            importantForAccessibility={
+              props.drawerOpen ? 'auto' : 'no-hide-descendants'
+            }
+            accessibilityViewIsModal={props.drawerOpen}
             style={[
               styles.drawer,
               {
@@ -986,6 +1013,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
                 borderLeftColor: palette.drawerBorder,
                 paddingTop: props.insetTop + (compact ? 10 : 16),
                 paddingBottom: props.insetBottom + (compact ? 8 : 14),
+                paddingRight: 16 + props.insetRight,
                 transform: [{ translateX: drawerTranslate }],
               },
             ]}
@@ -1083,10 +1111,6 @@ const styles = StyleSheet.create({
   panelScroll: {
     flexGrow: 1,
   },
-  focusFooter: {
-    alignItems: 'center',
-    paddingTop: 8,
-  },
   /* 封面与歌名 */
   artFrame: {
     alignItems: 'center',
@@ -1159,7 +1183,6 @@ const styles = StyleSheet.create({
   },
   immersiveLyrics: {
     flex: 1,
-    paddingHorizontal: 8,
     justifyContent: 'center',
   },
   immersiveFooter: {

@@ -54,6 +54,8 @@ export function BottomSheet({
               : null,
             {
               backgroundColor: colors.surface,
+              paddingLeft: space[20] + insets.left,
+              paddingRight: space[20] + insets.right,
               paddingBottom:
                 insets.bottom + (landscapeCompact ? space[10] : space[16]),
               borderColor: colors.border,

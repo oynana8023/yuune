@@ -513,6 +513,10 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
         onPress={() => {
           recordHistory(query);
           void playTrack(item.track, item.context);
+          // 从播放页点歌手名进来时，点歌后直接回到正在播放
+          if (inStack) {
+            navigation.pop();
+          }
         }}
         onMore={() => openTrackMenu(item.track)}
       />
@@ -522,265 +526,279 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <AmbientBackdrop intensity={0.8} />
-      <View style={[styles.header, { paddingTop: insets.top + space[16] }]}>
-        <View style={styles.headingRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="返回"
-            hitSlop={8}
-            onPress={inStack ? navigation.pop : navigation.backFromSearch}
-            style={({ pressed }) => [
-              styles.searchBack,
+      <View
+        style={[
+          styles.safeArea,
+          {
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            paddingBottom: inStack ? insets.bottom : 0,
+          },
+        ]}
+      >
+        <View style={[styles.header, { paddingTop: insets.top + space[16] }]}>
+          <View style={styles.headingRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="返回"
+              hitSlop={8}
+              onPress={inStack ? navigation.pop : navigation.backFromSearch}
+              style={({ pressed }) => [
+                styles.searchBack,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  shadowColor: colors.shadow,
+                  shadowOpacity: mode === 'dark' ? 0.35 : 0.1,
+                  transform: [{ scale: pressed ? 0.92 : 1 }],
+                },
+              ]}
+            >
+              <Icon name="back" size={19} color={colors.text} />
+            </Pressable>
+            <Text style={[styles.heading, { color: colors.text }]}>搜索</Text>
+          </View>
+          <View
+            style={[
+              styles.searchBox,
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
                 shadowColor: colors.shadow,
-                shadowOpacity: mode === 'dark' ? 0.35 : 0.1,
-                transform: [{ scale: pressed ? 0.92 : 1 }],
+                shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
               },
             ]}
           >
-            <Icon name="back" size={19} color={colors.text} />
-          </Pressable>
-          <Text style={[styles.heading, { color: colors.text }]}>搜索</Text>
-        </View>
-        <View
-          style={[
-            styles.searchBox,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              shadowColor: colors.shadow,
-              shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
-            },
-          ]}
-        >
-          <Icon name="search" size={18} color={colors.textMuted} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            accessibilityLabel="搜索歌曲"
-            placeholder="搜索歌曲、歌手、专辑"
-            placeholderTextColor={colors.textMuted}
-            returnKeyType="search"
-            autoCorrect={false}
-            autoCapitalize="none"
-            clearButtonMode="while-editing"
-            onSubmitEditing={() => {
-              recordHistory(query);
-              Keyboard.dismiss();
-            }}
-            style={[styles.input, { color: colors.text }]}
-          />
-          {query.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="清除搜索内容"
-              hitSlop={8}
-              onPress={() => setQuery('')}
-            >
-              <Icon name="close" size={16} color={colors.textMuted} />
-            </Pressable>
-          ) : null}
-        </View>
-      </View>
-
-      {!query.trim() ? (
-        history.length > 0 ? (
-          <ScrollView
-            style={styles.historyScroll}
-            contentContainerStyle={styles.historyContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={styles.historyHeader}>
-              <Text style={[styles.historyTitle, { color: colors.textMuted }]}>
-                最近搜索
-              </Text>
+            <Icon name="search" size={18} color={colors.textMuted} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              accessibilityLabel="搜索歌曲"
+              placeholder="搜索歌曲、歌手、专辑"
+              placeholderTextColor={colors.textMuted}
+              returnKeyType="search"
+              autoCorrect={false}
+              autoCapitalize="none"
+              clearButtonMode="while-editing"
+              onSubmitEditing={() => {
+                recordHistory(query);
+                Keyboard.dismiss();
+              }}
+              style={[styles.input, { color: colors.text }]}
+            />
+            {query.length > 0 ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="清空搜索历史"
+                accessibilityLabel="清除搜索内容"
                 hitSlop={8}
-                onPress={clearHistory}
-                style={({ pressed }) => [
-                  styles.historyClearBtn,
-                  { opacity: pressed ? 0.6 : 1 },
-                ]}
+                onPress={() => setQuery('')}
               >
-                <Icon name="trash" size={14} color={colors.textMuted} />
-                <Text
-                  style={[styles.historyClearText, { color: colors.textMuted }]}
-                >
-                  清空
-                </Text>
+                <Icon name="close" size={16} color={colors.textMuted} />
               </Pressable>
-            </View>
-            <View style={styles.historyWrap}>
-              {history.map(item => (
-                <Pressable
-                  key={item}
-                  accessibilityRole="button"
-                  accessibilityLabel={`搜索 ${item}`}
-                  onPress={() => setQuery(item)}
-                  style={({ pressed }) => [
-                    styles.historyChip,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      opacity: pressed ? 0.7 : 1,
-                    },
-                  ]}
-                >
-                  <Icon name="clock" size={14} color={colors.textMuted} />
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.historyText, { color: colors.text }]}
-                  >
-                    {item}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            {enabledPlugins.length === 0 ? (
-              <View style={styles.historyHint}>
-                <PrimaryButton
-                  label="安装音源插件"
-                  variant="soft"
-                  compact
-                  onPress={() => navigation.push({ name: 'plugins' })}
-                />
-              </View>
             ) : null}
-          </ScrollView>
-        ) : (
-          <View style={styles.stateWrap}>
-            <EmptyState
-              icon="search"
-              title="想听点什么？"
-              actionLabel={
-                enabledPlugins.length === 0 ? '管理音源插件' : undefined
-              }
-              onAction={
-                enabledPlugins.length === 0
-                  ? () => navigation.push({ name: 'plugins' })
-                  : undefined
-              }
-            />
-          </View>
-        )
-      ) : !result ? (
-        <View style={styles.stateWrap}>
-          <View
-            style={[
-              styles.loadingBox,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <ActivityIndicator color={colors.accent} />
           </View>
         </View>
-      ) : (
-        <FlatList
-          ref={flatListRef}
-          data={items}
-          keyExtractor={item => item.key}
-          renderItem={renderItem}
-          extraData={currentTrack?.id ?? null}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.content}
-          initialNumToRender={16}
-          scrollEventThrottle={16}
-          onScroll={event => {
-            const offset = event.nativeEvent.contentOffset?.y ?? 0;
-            if (offset < 0) {
-              return;
-            }
-            if (pendingRestoreOffsetRef.current > 0) {
-              // 恢复滚动过程中的中间夹紧位置不覆盖目标，避免把 60 首处记成第 10 首
-              if (
-                Math.abs(offset - pendingRestoreOffsetRef.current) < 8
-              ) {
-                pendingRestoreOffsetRef.current = 0;
-                searchCache.scrollOffset = offset;
+
+        {!query.trim() ? (
+          history.length > 0 ? (
+            <ScrollView
+              style={styles.historyScroll}
+              contentContainerStyle={styles.historyContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.historyHeader}>
+                <Text style={[styles.historyTitle, { color: colors.textMuted }]}>
+                  最近搜索
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="清空搜索历史"
+                  hitSlop={8}
+                  onPress={clearHistory}
+                  style={({ pressed }) => [
+                    styles.historyClearBtn,
+                    { opacity: pressed ? 0.6 : 1 },
+                  ]}
+                >
+                  <Icon name="trash" size={14} color={colors.textMuted} />
+                  <Text
+                    style={[styles.historyClearText, { color: colors.textMuted }]}
+                  >
+                    清空
+                  </Text>
+                </Pressable>
+              </View>
+              <View style={styles.historyWrap}>
+                {history.map(item => (
+                  <Pressable
+                    key={item}
+                    accessibilityRole="button"
+                    accessibilityLabel={`搜索 ${item}`}
+                    onPress={() => setQuery(item)}
+                    style={({ pressed }) => [
+                      styles.historyChip,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <Icon name="clock" size={14} color={colors.textMuted} />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.historyText, { color: colors.text }]}
+                    >
+                      {item}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              {enabledPlugins.length === 0 ? (
+                <View style={styles.historyHint}>
+                  <PrimaryButton
+                    label="安装音源插件"
+                    variant="soft"
+                    compact
+                    onPress={() => navigation.push({ name: 'plugins' })}
+                  />
+                </View>
+              ) : null}
+            </ScrollView>
+          ) : (
+            <View style={styles.stateWrap}>
+              <EmptyState
+                icon="search"
+                title="想听点什么？"
+                actionLabel={
+                  enabledPlugins.length === 0 ? '管理音源插件' : undefined
+                }
+                onAction={
+                  enabledPlugins.length === 0
+                    ? () => navigation.push({ name: 'plugins' })
+                    : undefined
+                }
+              />
+            </View>
+          )
+        ) : !result ? (
+          <View style={styles.stateWrap}>
+            <View
+              style={[
+                styles.loadingBox,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <ActivityIndicator color={colors.accent} />
+            </View>
+          </View>
+        ) : (
+          <FlatList
+            ref={flatListRef}
+            data={items}
+            keyExtractor={item => item.key}
+            renderItem={renderItem}
+            extraData={currentTrack?.id ?? null}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.content}
+            initialNumToRender={16}
+            scrollEventThrottle={16}
+            onScroll={event => {
+              const offset = event.nativeEvent.contentOffset?.y ?? 0;
+              if (offset < 0) {
+                return;
               }
-              return;
-            }
-            searchCache.scrollOffset = offset;
-          }}
-          onContentSizeChange={() => {
-            if (
-              !restoreCancelledRef.current &&
-              pendingRestoreOffsetRef.current > 0
-            ) {
-              flatListRef.current?.scrollToOffset({
-                offset: pendingRestoreOffsetRef.current,
-                animated: false,
-              });
-            }
-          }}
-          onScrollBeginDrag={() => {
-            restoreCancelledRef.current = true;
-            pendingRestoreOffsetRef.current = 0;
-            scrollStartedRef.current = true;
-          }}
-          onMomentumScrollBegin={() => {
-            scrollStartedRef.current = true;
-          }}
-          onEndReached={() => {
-            if (scrollStartedRef.current) {
-              void loadMore();
-            }
-          }}
-          onEndReachedThreshold={0.35}
-          ListFooterComponent={
-            loadingMore ? (
-              <View style={styles.listFooter}>
-                <ActivityIndicator size="small" color={colors.textMuted} />
+              if (pendingRestoreOffsetRef.current > 0) {
+                // 恢复滚动过程中的中间夹紧位置不覆盖目标，避免把 60 首处记成第 10 首
+                if (
+                  Math.abs(offset - pendingRestoreOffsetRef.current) < 8
+                ) {
+                  pendingRestoreOffsetRef.current = 0;
+                  searchCache.scrollOffset = offset;
+                }
+                return;
+              }
+              searchCache.scrollOffset = offset;
+            }}
+            onContentSizeChange={() => {
+              if (
+                !restoreCancelledRef.current &&
+                pendingRestoreOffsetRef.current > 0
+              ) {
+                flatListRef.current?.scrollToOffset({
+                  offset: pendingRestoreOffsetRef.current,
+                  animated: false,
+                });
+              }
+            }}
+            onScrollBeginDrag={() => {
+              restoreCancelledRef.current = true;
+              pendingRestoreOffsetRef.current = 0;
+              scrollStartedRef.current = true;
+            }}
+            onMomentumScrollBegin={() => {
+              scrollStartedRef.current = true;
+            }}
+            onEndReached={() => {
+              if (scrollStartedRef.current) {
+                void loadMore();
+              }
+            }}
+            onEndReachedThreshold={0.35}
+            ListFooterComponent={
+              loadingMore ? (
+                <View style={styles.listFooter}>
+                  <ActivityIndicator size="small" color={colors.textMuted} />
+                  <Text
+                    style={[styles.listFooterText, { color: colors.textMuted }]}
+                  >
+                    正在加载更多…
+                  </Text>
+                </View>
+              ) : loadMoreError ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="重试加载更多"
+                  onPress={() => {
+                    setLoadMoreError(null);
+                    void loadMore();
+                  }}
+                  style={styles.listFooter}
+                >
+                  <Text
+                    style={[styles.listFooterText, { color: colors.accent }]}
+                  >
+                    {loadMoreError} · 点击重试
+                  </Text>
+                </Pressable>
+              ) : result &&
+                hasAnyResult &&
+                !searching &&
+                !hasMoreToLoad ? (
                 <Text
                   style={[styles.listFooterText, { color: colors.textMuted }]}
                 >
-                  正在加载更多…
+                  已经到底了
                 </Text>
-              </View>
-            ) : loadMoreError ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="重试加载更多"
-                onPress={() => {
-                  setLoadMoreError(null);
-                  void loadMore();
-                }}
-                style={styles.listFooter}
-              >
-                <Text
-                  style={[styles.listFooterText, { color: colors.accent }]}
-                >
-                  {loadMoreError} · 点击重试
-                </Text>
-              </Pressable>
-            ) : result &&
-              hasAnyResult &&
-              !searching &&
-              !hasMoreToLoad ? (
-              <Text
-                style={[styles.listFooterText, { color: colors.textMuted }]}
-              >
-                已经到底了
-              </Text>
-            ) : undefined
-          }
-        />
-      )}
+              ) : undefined
+            }
+          />
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
+    flex: 1,
+  },
+  safeArea: {
     flex: 1,
   },
   header: {

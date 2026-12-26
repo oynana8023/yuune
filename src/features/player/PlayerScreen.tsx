@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 import {
   Animated,
+  BackHandler,
   FlatList,
   PanResponder,
   Pressable,
@@ -147,6 +148,18 @@ export function PlayerScreen() {
       setStageVisible(false);
     }
   }, [isLandscape, landscapeLayout]);
+
+  // 抽屉展开时，系统返回键先收起抽屉，而不是直接退出播放页
+  useEffect(() => {
+    if (!drawerOpen) {
+      return;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setDrawerOpen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [drawerOpen]);
 
   // 当前曲目来源：本地 / 对应插件名 + 版本
   const sourceLabel = useMemo(() => {
@@ -326,6 +339,8 @@ export function PlayerScreen() {
     sleepRemainingMs,
     insetTop: insets.top,
     insetBottom: insets.bottom,
+    insetLeft: insets.left,
+    insetRight: insets.right,
     onClose: close,
     onExitLyricsFocus: () => setStageVisible(false),
     onTogglePlay: handleTogglePlay,

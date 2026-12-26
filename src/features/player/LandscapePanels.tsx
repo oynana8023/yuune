@@ -57,6 +57,21 @@ export function ArtistLink({
   );
 }
 
+/** 当前曲目之后还会播放多少首：列表循环时绕回队头，其余模式不越过队尾。 */
+export function countUpcoming(
+  queueLength: number,
+  currentIndex: number,
+  repeat: RepeatMode,
+): number {
+  if (queueLength <= 1 || currentIndex < 0) {
+    return 0;
+  }
+  if (repeat === 'all') {
+    return queueLength - 1;
+  }
+  return Math.max(0, queueLength - 1 - currentIndex);
+}
+
 /** 将队列从当前曲目之后切出待播条目；列表循环时从队头补齐。 */
 function buildUpNext(
   queue: Track[],
@@ -88,22 +103,20 @@ export function TrackDetails({
   palette,
   titleScale,
   compact,
-  onSearchArtist,
 }: {
   track: Track;
   sourceLabel: string;
   palette: PanelPalette;
   titleScale: number;
   compact: boolean;
-  onSearchArtist: (artist: string) => void;
 }) {
   const labelSize = compact ? 10 : 11;
   const valueSize = Math.round((compact ? 12 : 13) * titleScale);
-  const rows: { label: string; value: string; artist?: boolean }[] = [];
+  // 歌手已在面板标题下方单独展示，这里不再重复一行
+  const rows: { label: string; value: string }[] = [];
   if (track.album) {
     rows.push({ label: '专辑', value: track.album });
   }
-  rows.push({ label: '歌手', value: track.artist, artist: true });
   rows.push({ label: '来源', value: sourceLabel });
   rows.push({
     label: '时长',
@@ -121,26 +134,15 @@ export function TrackDetails({
           >
             {row.label}
           </Text>
-          {row.artist ? (
-            <ArtistLink
-              artist={row.value}
-              color={palette.accent}
-              size={valueSize}
-              numberOfLines={1}
-              style={styles.detailValue}
-              onPress={onSearchArtist}
-            />
-          ) : (
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.detailValue,
-                { fontSize: valueSize, color: palette.title },
-              ]}
-            >
-              {row.value}
-            </Text>
-          )}
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.detailValue,
+              { fontSize: valueSize, color: palette.title },
+            ]}
+          >
+            {row.value}
+          </Text>
         </View>
       ))}
     </View>
@@ -182,7 +184,11 @@ export function UpNextList({
           接下来播放
         </Text>
         <Text style={[styles.sectionMeta, { color: palette.muted }]}>
-          {shuffle ? '随机' : `顺序 · ${Math.max(0, total - 1)} 首`}
+          {shuffle
+            ? '随机播放'
+            : repeat === 'one'
+            ? '单曲循环'
+            : `顺序 · ${Math.max(0, total - 1)} 首`}
         </Text>
       </View>
       {items.length === 0 ? (
@@ -346,7 +352,6 @@ export function LandscapeInfoPanel({
         palette={palette}
         titleScale={titleScale}
         compact={compact}
-        onSearchArtist={onSearchArtist}
       />
       <View style={[styles.panelDivider, { backgroundColor: palette.divider }]} />
       <UpNextList

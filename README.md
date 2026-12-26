@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.42.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.42.1-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -84,20 +84,22 @@
 > 两版功能、架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**最新版本：** [GitHub Releases · v0.42.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.42.1](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.42.0.apk`：完整版（约 38 MB）
-- `yuune-v0.42.0-lite.apk`：精简版（约 19 MB，推荐手机安装）
+- `yuune-v0.42.1.apk`：完整版（约 38 MB）
+- `yuune-v0.42.1-lite.apk`：精简版（约 19 MB，推荐手机安装）
 
 仓库只保留最新版本，历史版本已清理；旧版因为播放窗口下标/风控问题不再提供下载。
 
 <details>
-<summary><b>v0.42.0 更新了什么</b></summary>
+<summary><b>v0.42.1 更新了什么</b></summary>
 
 - 横屏播放页新增四套布局：双栏 / 双栏+抽屉 / 三栏 / 沉浸歌词，可在「设置 → 外观 → 横屏播放布局」切换
 - 按黄金分割重新分栏（38.2% / 61.8%，宽屏三栏 38.2 / 38.2 / 23.6），歌词块整体居中、按最大行宽收敛，字号加大
-- 歌名与歌手可叠在封面底部（设置可改为封面下方）；点击歌手名直接搜索该歌手，返回回到播放页
-- 抽屉 / 三栏展示专辑、歌手、来源、时长与「接下来播放」，点歌即播；可查看完整播放队列
+- 歌名与歌手可叠在封面底部（设置可改为封面下方；圆盘舞台自动放在封面下方）；点击歌手名直接搜索该歌手，返回回到播放页，点歌直接回到正在播放
+- 抽屉 / 三栏展示专辑、来源、时长与「接下来播放」，点歌即播；列表循环时待播自动补位；可查看完整播放队列
+- 横屏刘海、侧边导航栏、底部手势条安全区适配，搜索页与弹层同样避让
+- 抽屉展开时屏蔽底层操作与读屏、系统返回键先收起抽屉；歌名缩放较大时自动重新分配封面空间
 - 沉浸歌词：大字居中歌词 + 左上角迷你封面 + 底部细条播控
 - 四个舞台（封面 / 清透 / 玻璃 / 圆盘）共用同一套横屏骨架，只换材质与配色
 

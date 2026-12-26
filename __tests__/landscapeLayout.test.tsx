@@ -30,7 +30,10 @@ import {
   SettingsProvider,
   useSettings,
 } from '../src/core/settings/SettingsProvider';
-import { LandscapeInfoPanel } from '../src/features/player/LandscapePanels';
+import {
+  LandscapeInfoPanel,
+  countUpcoming,
+} from '../src/features/player/LandscapePanels';
 
 const makeTrack = (index: number): Track => ({
   id: `t-${index}`,
@@ -228,6 +231,24 @@ describe('横屏详情 / 待播面板', () => {
       press('查看全部播放队列');
     });
     expect(onOpenQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('详情面板不重复展示歌手行，歌手只在标题下出现一次', () => {
+    const { tree } = renderPanel({ repeat: 'off' });
+    expect(texts(tree)).not.toContain('歌手');
+    const artistTargets = tree.root
+      .findAll(node => node.props.accessibilityLabel === '搜索歌手 阿明')
+      .filter(node => typeof node.props.onPress === 'function');
+    expect(artistTargets).toHaveLength(1);
+  });
+
+  it('待播数量：列表循环绕回队头，其余模式不越过队尾', () => {
+    expect(countUpcoming(5, 4, 'all')).toBe(4);
+    expect(countUpcoming(5, 4, 'off')).toBe(0);
+    expect(countUpcoming(5, 4, 'one')).toBe(0);
+    expect(countUpcoming(5, 1, 'off')).toBe(3);
+    expect(countUpcoming(1, 0, 'all')).toBe(0);
+    expect(countUpcoming(0, -1, 'all')).toBe(0);
   });
 
   it('顺序播放时待播不越过队尾', () => {

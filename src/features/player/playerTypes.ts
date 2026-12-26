@@ -45,6 +45,9 @@ export interface PlayerLayoutProps {
   sleepRemainingMs: number;
   insetTop: number;
   insetBottom: number;
+  /** 横屏刘海 / 侧边导航栏占用的安全区宽度 */
+  insetLeft: number;
+  insetRight: number;
   onClose: () => void;
   onExitLyricsFocus: () => void;
   onTogglePlay: () => void;
