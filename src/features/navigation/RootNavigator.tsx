@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -18,6 +18,7 @@ import { Toast } from '../../design/components/Toast';
 import { LiquidDock } from './LiquidDock';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
+import { applyBrandLogo } from '../../native/bridge';
 import { CollectionScreen } from '../library/CollectionScreen';
 import { LibraryScreen } from '../library/LibraryScreen';
 import { MeScreen } from '../me/MeScreen';
@@ -47,11 +48,22 @@ export function RootNavigator() {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
   const navigation = useNavigation();
-  const { loaded: settingsLoaded } = useSettings();
+  const { settings, loaded: settingsLoaded } = useSettings();
   const { ready: libraryReady } = useLibrary();
   const { ready: pluginsReady } = usePlugins();
   const { notice, dismissNotice } = usePlayer();
   const { exitHint, clearExitHint } = navigation;
+
+  // Logo 设置是唯一事实来源：设置加载完成与每次切换后，把同一份选择同步到原生层，
+  // 通知栏小图标（剪影）/ 大图标 / 封面占位与角标会随之刷新。
+  const brandLogo = settings.branding.logo;
+  const brandLogoPath = settings.branding.customLogoPath;
+  useEffect(() => {
+    if (!settingsLoaded) {
+      return;
+    }
+    void applyBrandLogo(brandLogo, brandLogoPath);
+  }, [settingsLoaded, brandLogo, brandLogoPath]);
 
   // 播放器通知优先，其次显示主页连按返回的退出提示
   const toastMessage = notice ?? exitHint;

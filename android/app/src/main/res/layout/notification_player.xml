@@ -38,6 +38,7 @@
                 android:src="@drawable/ic_brand_badge" />
 
             <ImageView
+                android:id="@+id/notif_brand_badge"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:layout_gravity="bottom|end"

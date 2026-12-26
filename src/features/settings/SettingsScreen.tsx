@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +15,7 @@ import { usePlugins } from '../../core/plugins/PluginProvider';
 import {
   useSettings,
   type BackdropTheme,
+  type BrandLogoKind,
   type LandscapeLayout,
   type ThemePreference,
 } from '../../core/settings/SettingsProvider';
@@ -22,7 +24,10 @@ import { withAlpha } from '../../design/color';
 import { useCardTint } from '../../design/backdrop/cardTint';
 import { ActionSheet } from '../../design/components/ActionSheet';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
-import { BrandLogo } from '../../design/components/BrandLogo';
+import {
+  BrandLogo,
+  brandLogoFileUri,
+} from '../../design/components/BrandLogo';
 import { CardDecor } from '../../design/components/CardDecor';
 import { Icon, type IconName } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
@@ -31,6 +36,7 @@ import { useTheme } from '../../design/theme';
 import {
   checkOverlayPermission,
   getAppVersion,
+  pickBrandLogo,
   playerSetDesktopLyric,
   requestOverlayPermission,
 } from '../../native/bridge';
@@ -62,6 +68,7 @@ export function SettingsScreen() {
   const { resetPlugins } = usePlugins();
   const { resetPlayer, showNotice } = usePlayer();
   const [clearVisible, setClearVisible] = useState(false);
+  const [logoPicking, setLogoPicking] = useState(false);
   const [appVersion, setAppVersion] = useState('');
   useEffect(() => {
     void getAppVersion().then(v => {
@@ -358,6 +365,39 @@ export function SettingsScreen() {
     })();
   };
 
+  const handlePickLogo = async () => {
+    if (logoPicking) {
+      return;
+    }
+    setLogoPicking(true);
+    try {
+      const path = await pickBrandLogo();
+      if (!path) {
+        return;
+      }
+      updateSettings(prev => ({
+        ...prev,
+        branding: { logo: 'custom', customLogoPath: path },
+      }));
+      showNotice('已更新 Logo');
+    } catch {
+      showNotice('无法读取所选图片');
+    } finally {
+      setLogoPicking(false);
+    }
+  };
+
+  const selectBrandLogo = (kind: BrandLogoKind) => {
+    if (kind === 'custom' && !settings.branding.customLogoPath) {
+      void handlePickLogo();
+      return;
+    }
+    updateSettings(prev => ({
+      ...prev,
+      branding: { ...prev.branding, logo: kind },
+    }));
+  };
+
   const patchDisplay = (
     patch: Partial<typeof settings.playerDisplay>,
   ) => {
@@ -409,6 +449,70 @@ export function SettingsScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        {renderGroup(
+          'image',
+          '应用 Logo',
+          <>
+            <View style={styles.logoPreviewRow}>
+              <BrandLogo size={60} />
+            </View>
+            {renderSegmented(
+              'Logo',
+              [
+                { value: 'light', label: '白底黑猫' },
+                { value: 'dark', label: '暗夜白猫' },
+                { value: 'custom', label: '自定义' },
+              ],
+              settings.branding.logo,
+              value => selectBrandLogo(value as BrandLogoKind),
+              3,
+            )}
+            {settings.branding.logo === 'custom' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="更换 Logo 图片"
+                onPress={() => void handlePickLogo()}
+                style={({ pressed }) => [
+                  styles.logoPickRow,
+                  dividerStyle,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                {settings.branding.customLogoPath ? (
+                  <Image
+                    source={{
+                      uri: brandLogoFileUri(
+                        settings.branding.customLogoPath,
+                      ),
+                    }}
+                    style={[
+                      styles.logoPickThumb,
+                      { backgroundColor: colors.surfaceAlt },
+                    ]}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.logoPickThumb,
+                      styles.logoPickPlaceholder,
+                      {
+                        backgroundColor: colors.surfaceAlt,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Icon name="image" size={18} color={colors.textMuted} />
+                  </View>
+                )}
+                <Text style={[styles.logoPickText, { color: colors.text }]}>
+                  更换 Logo 图片
+                </Text>
+                <Icon name="chevronRight" size={16} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </>,
+        )}
+
         {renderGroup(
           'sparkle',
           '外观',
@@ -894,6 +998,29 @@ const styles = StyleSheet.create({
     minHeight: 54,
   },
   actionText: { flex: 1, fontSize: 14, fontWeight: '600' },
+  logoPreviewRow: {
+    alignItems: 'center',
+    paddingTop: space[14],
+    paddingBottom: space[12],
+  },
+  logoPickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[10],
+    minHeight: 64,
+    paddingVertical: space[10],
+  },
+  logoPickThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+  },
+  logoPickPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  logoPickText: { flex: 1, fontSize: 14, fontWeight: '600' },
   footerBrand: {
     marginTop: space[28],
     flexDirection: 'row',

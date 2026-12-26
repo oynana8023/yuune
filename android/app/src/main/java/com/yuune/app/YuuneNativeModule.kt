@@ -44,6 +44,7 @@ class YuuneNativeModule(
         private const val NAME = "YuuneNative"
         private const val REQUEST_PICK_PLUGIN = 4711
         private const val REQUEST_OVERLAY = 4712
+        private const val REQUEST_PICK_LOGO = 4713
         private const val MAX_PLUGIN_FILE_BYTES = 1024 * 1024
     }
 
@@ -56,6 +57,7 @@ class YuuneNativeModule(
     private var yuuneSandbox: MusicFreeSandbox? = null
     private var pendingFilePromise: Promise? = null
     private var pendingOverlayPromise: Promise? = null
+    private var pendingLogoPromise: Promise? = null
 
     private val lifecycleListener = object : LifecycleEventListener {
         override fun onHostResume() {
@@ -85,6 +87,35 @@ class YuuneNativeModule(
                 val promise = pendingOverlayPromise
                 pendingOverlayPromise = null
                 promise?.resolve(Settings.canDrawOverlays(reactContext))
+                return
+            }
+            if (requestCode == REQUEST_PICK_LOGO) {
+                val promise = pendingLogoPromise
+                pendingLogoPromise = null
+                if (promise == null) {
+                    return
+                }
+                if (resultCode != Activity.RESULT_OK) {
+                    promise.resolve(null)
+                    return
+                }
+                val uri = data?.data
+                if (uri == null) {
+                    promise.resolve(null)
+                    return
+                }
+                executor.execute {
+                    try {
+                        val path = Branding.saveCustomLogo(reactContext, uri)
+                        if (path == null) {
+                            promise.reject("E_LOGO_DECODE", "无法解析所选图片")
+                        } else {
+                            promise.resolve(path)
+                        }
+                    } catch (e: Exception) {
+                        promise.reject("E_LOGO_DECODE", e.message ?: "无法读取所选图片", e)
+                    }
+                }
                 return
             }
             if (requestCode != REQUEST_PICK_PLUGIN) {
@@ -492,6 +523,46 @@ class YuuneNativeModule(
             } catch (e: Exception) {
                 pendingFilePromise = null
                 promise.reject("E_PICK_PLUGIN", e.message ?: "无法打开文件选择器", e)
+            }
+        }
+    }
+
+    // ---------- 应用 Logo（品牌标志） ----------
+
+    /** 打开系统图片选择器，把所选图片裁成正方形并保存到应用私有目录，返回文件路径。 */
+    @ReactMethod
+    fun pickBrandLogo(promise: Promise) {
+        mainHandler.post {
+            pendingLogoPromise?.resolve(null)
+            pendingLogoPromise = null
+            val activity = reactContext.currentActivity
+            if (activity == null || activity.isFinishing) {
+                promise.reject("E_NO_ACTIVITY", "当前没有可用的界面")
+                return@post
+            }
+            pendingLogoPromise = promise
+            try {
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                activity.startActivityForResult(intent, REQUEST_PICK_LOGO)
+            } catch (e: Exception) {
+                pendingLogoPromise = null
+                promise.reject("E_PICK_LOGO", e.message ?: "无法打开图片选择器", e)
+            }
+        }
+    }
+
+    /** 同步当前 Logo 选择到原生层（通知栏小图标 / 大图标 / 角标与状态栏缓存）。 */
+    @ReactMethod
+    fun applyBrandLogo(kind: String?, path: String?, promise: Promise) {
+        executor.execute {
+            try {
+                Branding.apply(reactContext, kind ?: Branding.KIND_LIGHT, path)
+                promise.resolve(true)
+            } catch (e: Exception) {
+                promise.reject("E_BRAND_LOGO", e.message ?: "应用 Logo 失败", e)
             }
         }
     }

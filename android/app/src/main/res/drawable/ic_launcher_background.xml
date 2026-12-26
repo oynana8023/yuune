@@ -4,7 +4,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 予音「雨中的猫」背景：纯白 -->
+    <!-- 予音「黑猫扑蝶」自适应图标背景：纯白 -->
   <path
       android:pathData="M0,0h108v108h-108z"
       android:fillColor="#FFFFFFFF" />

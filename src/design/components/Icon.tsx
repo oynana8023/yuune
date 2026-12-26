@@ -42,7 +42,8 @@ export type IconName =
   | 'info'
   | 'lock'
   | 'stage'
-  | 'refresh';
+  | 'refresh'
+  | 'image';
 
 interface IconProps {
   name: IconName;
@@ -380,6 +381,17 @@ export function Icon({ name, size = 22, color, filled = false }: IconProps) {
               {...strokeProps}
               strokeLinecap="round"
               strokeLinejoin="round"
+            />
+          </>
+        );
+      case 'image':
+        return (
+          <>
+            <Rect x={3} y={4.5} width={18} height={15} rx={3} {...strokeProps} />
+            <Circle cx={8.4} cy={9.6} r={1.5} {...strokeProps} />
+            <Path
+              d="M4.2 16.6l4.4-4.1a1.6 1.6 0 0 1 2.2 0l3.2 3 1.9-1.8a1.6 1.6 0 0 1 2.2 0l5.2 4.8"
+              {...strokeProps}
             />
           </>
         );

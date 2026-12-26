@@ -39,6 +39,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.yuune.app.AppLog
+import com.yuune.app.Branding
 import com.yuune.app.MainActivity
 import com.yuune.app.R
 import java.io.File
@@ -146,6 +147,11 @@ class PlaybackService : MediaSessionService() {
         fun setLiked(liked: Boolean) {
             if (this.liked == liked) return
             this.liked = liked
+            mainThread.post { instance?.syncNotification() }
+        }
+
+        /** Logo 切换后重建通知，让状态栏小图标、大图标与封面占位角标同步换新。 */
+        fun refreshBranding() {
             mainThread.post { instance?.syncNotification() }
         }
 
@@ -423,7 +429,7 @@ class PlaybackService : MediaSessionService() {
         val style = Notification.MediaStyle().setShowActionsInCompactView(0)
         mediaSession?.let { style.setMediaSession(it.platformToken) }
         return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_yuune)
+            .setSmallIcon(brandingSmallIcon())
             .setContentTitle("予音")
             .setContentText("准备播放")
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -1175,7 +1181,7 @@ class PlaybackService : MediaSessionService() {
         val style = Notification.MediaStyle().setShowActionsInCompactView(0)
         mediaSession?.let { style.setMediaSession(it.platformToken) }
         return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_yuune)
+            .setSmallIcon(brandingSmallIcon())
             .setContentTitle(title)
             .setContentText(artist)
             .setContentIntent(contentIntent)
@@ -1313,7 +1319,15 @@ class PlaybackService : MediaSessionService() {
         if (bitmap != null) {
             views.setImageViewBitmap(R.id.notif_cover, bitmap)
         } else {
-            views.setImageViewResource(R.id.notif_cover, R.drawable.ic_brand_badge)
+            val badge = Branding.badgeBitmap(this)
+            if (badge != null) {
+                views.setImageViewBitmap(R.id.notif_cover, badge)
+            } else {
+                views.setImageViewResource(R.id.notif_cover, R.drawable.ic_brand_badge)
+            }
+        }
+        Branding.badgeBitmap(this)?.let { badge ->
+            views.setImageViewBitmap(R.id.notif_brand_badge, badge)
         }
         // 播放按钮的主题底色与图标拆成两层 ImageView，全部用 setImageViewResource 切换。
         // 绝不调用 RemoteViews.setInt 反射（setBackgroundResource / setColorFilter）：
@@ -1377,7 +1391,7 @@ class PlaybackService : MediaSessionService() {
         ).build()
 
         val builder = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_yuune)
+            .setSmallIcon(brandingSmallIcon())
             .setContentTitle(title)
             .setContentText(artist)
             .setContentIntent(contentIntent)
@@ -1399,16 +1413,28 @@ class PlaybackService : MediaSessionService() {
             // 走系统媒体模板：不设 customContentView，系统才会把通知当成「媒体通知」渲染。
             // 左侧的封面位用 largeIcon 填上（有封面用封面，没有用品牌徽章兜底），
             // 这样左侧显示的是封面而不是应用图标。
-            builder.setLargeIcon(
-                bitmap?.let { Icon.createWithBitmap(it) }
-                    ?: Icon.createWithResource(this, R.drawable.ic_brand_badge),
-            )
+            val large = bitmap ?: Branding.badgeBitmap(this)
+            if (large != null) {
+                builder.setLargeIcon(Icon.createWithBitmap(large))
+            } else {
+                builder.setLargeIcon(Icon.createWithResource(this, R.drawable.ic_brand_badge))
+            }
         } else {
             builder.setCustomContentView(views).setCustomBigContentView(views)
         }
         // 注意：走自定义 RemoteViews 时不能设 largeIcon —— 系统会在自定义内容左侧
         // 再画一个大图标，把播放信息挤窄；只有走系统媒体模板时 largeIcon 才是封面位。
         return builder.build()
+    }
+
+    /** 通知栏小图标：当前 Logo 的剪影位图，缺省回退内置剪影资源。 */
+    private fun brandingSmallIcon(): Icon {
+        val bitmap = Branding.smallBitmap(this)
+        return if (bitmap != null) {
+            Icon.createWithBitmap(bitmap)
+        } else {
+            Icon.createWithResource(this, R.drawable.ic_stat_yuune)
+        }
     }
 
     private fun artworkFor(uri: String?): Bitmap? {

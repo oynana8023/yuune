@@ -54,6 +54,7 @@ jest.mock('../src/design/components/CardDecor', () => ({
 }));
 jest.mock('../src/design/components/BrandLogo', () => ({
   BrandLogo: () => null,
+  brandLogoFileUri: (path: string) => `file://${path}`,
 }));
 
 jest.mock('../src/features/navigation/NavigationProvider', () => ({
@@ -129,10 +130,14 @@ describe('设置页信息架构', () => {
     const texts = textsOf(tree);
     const all = texts.join('|');
 
-    ['外观', '播放', '显示', '数据'].forEach(group => {
+    ['应用 Logo', '外观', '播放', '显示', '数据'].forEach(group => {
       expect(texts).toContain(group);
     });
     [
+      'Logo',
+      '白底黑猫',
+      '暗夜白猫',
+      '自定义',
       '背景主题',
       '主题模式',
       '播放页布局',

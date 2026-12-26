@@ -23,6 +23,9 @@ export type BackdropTheme =
 /** 横屏播放页布局：双栏 / 双栏+抽屉 / 三栏 / 沉浸歌词。 */
 export type LandscapeLayout = 'split' | 'drawer' | 'threepane' | 'immersive';
 
+/** 应用 Logo 来源：内置白底黑猫 / 内置暗夜白猫 / 用户自定义图片。 */
+export type BrandLogoKind = 'light' | 'dark' | 'custom';
+
 export interface AppSettings {
   appearance: {
     themeMode: ThemePreference;
@@ -46,6 +49,12 @@ export interface AppSettings {
     titleScale: number;
     ambientBlur: number;
     lyricDelayMs: number;
+  };
+  /** 应用 Logo：启动页、应用内与通知栏共用同一份选择。 */
+  branding: {
+    logo: BrandLogoKind;
+    /** 自定义图片的本地文件路径（仅 logo === 'custom' 时生效）。 */
+    customLogoPath: string | null;
   };
 }
 
@@ -71,6 +80,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     ambientBlur: 14,
     lyricDelayMs: 0,
   },
+  branding: {
+    logo: 'light',
+    customLogoPath: null,
+  },
 };
 
 const THEME_MODES: ThemePreference[] = ['system', 'light', 'dark'];
@@ -91,6 +104,7 @@ const LANDSCAPE_LAYOUTS: LandscapeLayout[] = [
   'threepane',
   'immersive',
 ];
+const BRAND_LOGOS: BrandLogoKind[] = ['light', 'dark', 'custom'];
 
 function mergeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') {
@@ -100,7 +114,9 @@ function mergeSettings(raw: unknown): AppSettings {
     appearance?: Partial<AppSettings['appearance']>;
     playback?: Partial<AppSettings['playback']>;
     playerDisplay?: Partial<AppSettings['playerDisplay']>;
+    branding?: Partial<AppSettings['branding']>;
   };
+  const branding = input.branding ?? {};
   const appearance = input.appearance ?? {};
   const playback = input.playback ?? {};
   const display = input.playerDisplay ?? {};
@@ -108,6 +124,18 @@ function mergeSettings(raw: unknown): AppSettings {
     typeof v === 'number' && Number.isFinite(v)
       ? Math.min(max, Math.max(min, v))
       : fallback;
+  const customLogoPath =
+    typeof branding.customLogoPath === 'string' &&
+    branding.customLogoPath.length > 0
+      ? branding.customLogoPath
+      : null;
+  const requestedLogo = BRAND_LOGOS.includes(branding.logo as BrandLogoKind)
+    ? (branding.logo as BrandLogoKind)
+    : DEFAULT_SETTINGS.branding.logo;
+  const brandLogo: BrandLogoKind =
+    requestedLogo === 'custom' && customLogoPath == null
+      ? 'light'
+      : requestedLogo;
   return {
     appearance: {
       themeMode: THEME_MODES.includes(appearance.themeMode as ThemePreference)
@@ -181,6 +209,10 @@ function mergeSettings(raw: unknown): AppSettings {
         5000,
         DEFAULT_SETTINGS.playerDisplay.lyricDelayMs,
       ),
+    },
+    branding: {
+      logo: brandLogo,
+      customLogoPath,
     },
   };
 }

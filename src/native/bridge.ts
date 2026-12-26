@@ -50,6 +50,8 @@ interface YuuneNativeModule {
   requestNotificationPermission(): Promise<boolean>;
   getDominantColor(uri: string): Promise<string | null>;
   pickPluginFile(): Promise<NativePickedFile | null>;
+  pickBrandLogo(): Promise<string | null>;
+  applyBrandLogo(kind: string, path: string | null): Promise<boolean>;
   yuuneLoad(
     pluginId: string,
     source: string,
@@ -212,6 +214,35 @@ export async function pickPluginFile(): Promise<NativePickedFile | null> {
     throw new Error(
       error instanceof Error ? error.message : '读取插件文件失败',
     );
+  }
+}
+
+/** 打开系统图片选择器挑选自定义 Logo，返回应用内保存后的文件路径（取消返回 null）。 */
+export async function pickBrandLogo(): Promise<string | null> {
+  if (!native || Platform.OS !== 'android') {
+    return null;
+  }
+  try {
+    return await native.pickBrandLogo();
+  } catch (error) {
+    throw new Error(
+      error instanceof Error ? error.message : '读取 Logo 图片失败',
+    );
+  }
+}
+
+/** 把当前 Logo 选择同步给原生层（通知栏小图标 / 大图标 / 角标与图标缓存）。 */
+export async function applyBrandLogo(
+  kind: string,
+  path: string | null,
+): Promise<boolean> {
+  if (!native || Platform.OS !== 'android') {
+    return true;
+  }
+  try {
+    return await native.applyBrandLogo(kind, path);
+  } catch {
+    return false;
   }
 }
 

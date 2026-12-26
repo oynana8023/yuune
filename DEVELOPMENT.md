@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.45.0（versionCode 45）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.46.0（versionCode 46）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -71,9 +71,18 @@ docs/          展示素材
 ### 3.6 设置页规范（v0.45.0）
 
 - 所有持久化配置只在 `SettingsScreen` 写入，播放页「功能」面板只保留操作（搜索歌词、更换歌词版本、跳转歌词），不再就地修改 `playerDisplay`。
-- 设置页分四组：外观（背景主题、主题模式、播放页布局、横屏播放布局、横屏歌名叠在封面上、封面取色主题、减弱动效）、播放（默认播放模式、随机播放、桌面歌词）、显示（歌词颜色、歌词字号、歌词延迟、歌名字号、背景朦胧、恢复默认显示设置）、数据（清空本地数据）。
+- 设置页分五组：应用 Logo（白底黑猫 / 暗夜白猫 / 自定义图片）、外观（背景主题、主题模式、播放页布局、横屏播放布局、横屏歌名叠在封面上、封面取色主题、减弱动效）、播放（默认播放模式、随机播放、桌面歌词）、显示（歌词颜色、歌词字号、歌词延迟、歌名字号、背景朦胧、恢复默认显示设置）、数据（清空本地数据）。
 - 统一行结构：单行设置「标题左、控件右」（`renderInlineRow`），分段与多控件设置「标题上、控件占满下方」（`renderStackRow`），行间统一 hairline 分隔线；分段胶囊按列数分行、末行补占位保持等宽整齐。
 - 设置页与各功能页不再显示辅助说明小字（hint / description），仅保留错误与状态反馈（如睡眠定时输入校验、空状态）。
+
+### 3.7 应用 Logo 统一与自定义（v0.46.0）
+
+- 品牌标志换为「黑猫扑蝶」：白底黑猫（默认）与暗夜白猫两版内置图（`src/assets/branding/logo-*.jpg`，512 方图）。
+- 设置页顶部新增「应用 Logo」分组：实时预览 + 分段选择（白底黑猫 / 暗夜白猫 / 自定义），选中自定义会拉起系统图片选择器；`settings.branding.logo` 与 `customLogoPath` 是唯一事实来源，无自定义图时自动回退白底版。
+- 应用内所有 Logo 统一走 `BrandLogo`（`Image` + 23% 圆角，读取 `settings.branding`）：启动页、宽屏侧栏、音乐页顶栏、设置页预览与页脚；启动页在设置加载后立即反映当前选择。
+- `RootNavigator` 在设置加载与切换时调用 `applyBrandLogo(kind, path)` 同步原生 `Branding`：State 存在同名 SharedPreferences；读取内置图或自定义图（裁方 512 PNG，存 `filesDir/brand/custom-logo.png`），生成通知栏小图标剪影（内置用预生成的猫蝶剪影，自定义按透明底 alpha / 背景色差提取）、圆角徽章（192px）；切换后 `PlaybackService.refreshBranding()` 刷新通知。
+- 通知栏小图标改为 `Icon.createWithBitmap(smallBitmap)`，大图标 / 空封面占位 / 封面右下角标（新增 `notif_brand_badge`）改用徽章位图；布局里的静态兜底也换成新 Logo 资源。
+- Android 图标资源全部重生成：`mipmap-*` 桌面圆角/圆形图标、`mipmap-anydpi-v26` 自适应图标前景（108dp 画布中 76dp 图片）与 monochrome 剪影、`drawable-*` 通知小图标剪影；删除旧「雨中的猫」矢量与 `BrandLogo` SVG。桌面图标在安装时由启动器缓存、Android 不允许运行时替换（未做会破坏覆盖升级的 activity-alias 方案），统一固定为新 Logo 白底版；系统启动画面同步使用该图标。
 
 ## 4. 音源引擎（YSP v1）
 
