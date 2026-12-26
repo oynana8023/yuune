@@ -48,7 +48,7 @@ export function PlayerScreen() {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
   const navigation = useNavigation();
-  const { settings, updateSettings } = useSettings();
+  const { settings } = useSettings();
   const { plugins } = usePlugins();
   const { isFavorite, toggleFavorite } = useLibrary();
   const { openTrackMenu } = useTrackMenu();
@@ -97,8 +97,8 @@ export function PlayerScreen() {
   const [customSleepVisible, setCustomSleepVisible] = useState(false);
   const [customSleepError, setCustomSleepError] = useState<string | null>(null);
   const [moreVisible, setMoreVisible] = useState(false);
-  // 显示调节统一收进 SettingsProvider 持久化：退出播放页不再丢失，
-  // 也与「恢复默认」共用一份数据源，散落的 useState 全部收敛。
+  // 显示配置（歌词颜色/字号/延迟、歌名字号、背景朦胧）统一收拢到设置页，
+  // 播放页只读取并应用，不再就地修改。
   const {
     lyricColor,
     lyricScale,
@@ -106,27 +106,6 @@ export function PlayerScreen() {
     ambientBlur,
     lyricDelayMs,
   } = settings.playerDisplay;
-  const patchDisplay = (
-    patch: Partial<typeof settings.playerDisplay>,
-  ) => {
-    updateSettings(prev => ({
-      ...prev,
-      playerDisplay: { ...prev.playerDisplay, ...patch },
-    }));
-  };
-  const resetDisplay = () => {
-    updateSettings(prev => ({
-      ...prev,
-      playerDisplay: {
-        lyricColor: null,
-        lyricScale: 1,
-        titleScale: 1,
-        ambientBlur: 14,
-        lyricDelayMs: 0,
-      },
-    }));
-    showNotice('已恢复默认显示设置');
-  };
 
   const entrance = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
@@ -363,47 +342,6 @@ export function PlayerScreen() {
     onCloseDrawer: () => setDrawerOpen(false),
     onSearchArtist: handleSearchArtist,
   };
-
-  const lyricPalette: { label: string; value: string | null }[] = [
-    { label: '自动', value: null },
-    { label: '白色', value: '#FFFFFF' },
-    { label: '樱粉', value: '#FF9BB8' },
-    { label: '青蓝', value: '#5CE1E6' },
-    { label: '暖金', value: '#F7C873' },
-    { label: '雾蓝', value: '#8AB4FF' },
-  ];
-
-  const adjustLyricScale = (delta: number) => {
-    patchDisplay({
-      lyricScale: Math.min(
-        1.5,
-        Math.max(0.8, Math.round((lyricScale + delta) * 10) / 10),
-      ),
-    });
-  };
-
-  const adjustTitleScale = (delta: number) => {
-    patchDisplay({
-      titleScale: Math.min(
-        1.4,
-        Math.max(0.8, Math.round((titleScale + delta) * 10) / 10),
-      ),
-    });
-  };
-
-  // 背景模糊半径调节（0~48，步长 4）
-  const adjustAmbientBlur = (delta: number) => {
-    patchDisplay({
-      ambientBlur: Math.min(48, Math.max(0, ambientBlur + delta)),
-    });
-  };
-
-  const delayLabel =
-    lyricDelayMs === 0
-      ? '0.0s'
-      : `${lyricDelayMs > 0 ? '+' : '-'}${(
-          Math.abs(lyricDelayMs) / 1000
-        ).toFixed(1)}s`;
 
   const repeatLabel =
     repeat === 'off' ? '顺序播放' : repeat === 'all' ? '列表循环' : '单曲循环';
@@ -687,8 +625,8 @@ export function PlayerScreen() {
       <PromptModal
         visible={customSleepVisible}
         title="自定义睡眠定时"
-        placeholder="输入分钟数，例如 25"
-        hint={customSleepError ?? '可输入 1–600 分钟'}
+        placeholder="输入分钟数"
+        hint={customSleepError ?? undefined}
         confirmLabel="开始"
         keyboardType="number-pad"
         onCancel={() => setCustomSleepVisible(false)}
@@ -789,134 +727,10 @@ export function PlayerScreen() {
             <Icon name="lyrics" size={17} color={colors.accent} />
             <Text style={[styles.moreSearchText, { color: colors.text }]}>
               {lyricBinding
-                ? `歌词版本：${lyricBinding.title} · ${lyricBinding.artist}（点此更换）`
-                : '更换歌词版本（关联指定版本）'}
+                ? `歌词版本：${lyricBinding.title}`
+                : '更换歌词版本'}
             </Text>
           </Pressable>
-
-          <View style={styles.moreRow}>
-            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
-              颜色
-            </Text>
-            <View style={styles.swatchRow}>
-              {lyricPalette.map(item => {
-                const selected = lyricColor === item.value;
-                return (
-                  <Pressable
-                    key={item.label}
-                    accessibilityRole="button"
-                    accessibilityLabel={`歌词颜色 ${item.label}`}
-                    onPress={() => patchDisplay({ lyricColor: item.value })}
-                    style={[
-                      styles.swatchOuter,
-                      {
-                        borderColor: selected ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.swatchInner,
-                        {
-                          backgroundColor: item.value ?? colors.textMuted,
-                        },
-                      ]}
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.moreRow}>
-            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
-              大小
-            </Text>
-            <View style={styles.stepper}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="减小歌词字号"
-                onPress={() => adjustLyricScale(-0.1)}
-                style={[
-                  styles.stepButton,
-                  { backgroundColor: colors.surfaceAlt },
-                ]}
-              >
-                <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                  A-
-                </Text>
-              </Pressable>
-              <Text style={[styles.stepValue, { color: colors.text }]}>
-                {Math.round(lyricScale * 100)}%
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="增大歌词字号"
-                onPress={() => adjustLyricScale(0.1)}
-                style={[
-                  styles.stepButton,
-                  { backgroundColor: colors.surfaceAlt },
-                ]}
-              >
-                <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                  A+
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={styles.moreRow}>
-            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
-              延迟
-            </Text>
-            <View style={styles.stepper}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="歌词提前半秒"
-                onPress={() =>
-                  patchDisplay({ lyricDelayMs: Math.max(-5000, lyricDelayMs - 500) })
-                }
-                style={[
-                  styles.stepButton,
-                  { backgroundColor: colors.surfaceAlt },
-                ]}
-              >
-                <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                  提前
-                </Text>
-              </Pressable>
-              <Text style={[styles.stepValue, { color: colors.text }]}>
-                {delayLabel}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="歌词延后半秒"
-                onPress={() =>
-                  patchDisplay({ lyricDelayMs: Math.min(5000, lyricDelayMs + 500) })
-                }
-                style={[
-                  styles.stepButton,
-                  { backgroundColor: colors.surfaceAlt },
-                ]}
-              >
-                <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                  延后
-                </Text>
-              </Pressable>
-            </View>
-            {lyricDelayMs !== 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="重置歌词延迟"
-                onPress={() => patchDisplay({ lyricDelayMs: 0 })}
-                style={styles.delayReset}
-              >
-                <Text style={[styles.delayResetText, { color: colors.accent }]}>
-                  归零
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
 
           <View style={styles.moreRow}>
             <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
@@ -964,101 +778,6 @@ export function PlayerScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
-
-        <View style={[styles.moreSection, { borderTopColor: colors.border }]}>
-          <Text style={[styles.moreSectionTitle, { color: colors.textMuted }]}>
-            显示
-          </Text>
-          {/* 歌名大小可调 */}
-          <View style={styles.moreRow}>
-            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
-              歌名
-            </Text>
-            <View style={styles.stepper}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="减小歌名字号"
-                onPress={() => adjustTitleScale(-0.1)}
-                style={[
-                  styles.stepButton,
-                  { backgroundColor: colors.surfaceAlt },
-                ]}
-              >
-                <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                  A-
-                </Text>
-              </Pressable>
-              <Text style={[styles.stepValue, { color: colors.text }]}>
-                {Math.round(titleScale * 100)}%
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="增大歌名字号"
-                onPress={() => adjustTitleScale(0.1)}
-                style={[
-                  styles.stepButton,
-                  { backgroundColor: colors.surfaceAlt },
-                ]}
-              >
-                <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                  A+
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          {/* 封面背景模糊半径可调 */}
-          <View style={styles.moreRow}>
-            <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
-              背景朦胧
-            </Text>
-            <View style={styles.stepper}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="减弱背景朦胧"
-                onPress={() => adjustAmbientBlur(-4)}
-                style={[
-                  styles.stepButton,
-                  { backgroundColor: colors.surfaceAlt },
-                ]}
-              >
-                <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                  −
-                </Text>
-              </Pressable>
-              <Text style={[styles.stepValue, { color: colors.text }]}>
-                {ambientBlur === 0 ? '清晰' : `${ambientBlur}`}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="增强背景朦胧"
-                onPress={() => adjustAmbientBlur(4)}
-                style={[
-                  styles.stepButton,
-                  { backgroundColor: colors.surfaceAlt },
-                ]}
-              >
-                <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                  ＋
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="恢复默认显示设置"
-            onPress={resetDisplay}
-            style={({ pressed }) => [
-              styles.resetDisplayRow,
-              { opacity: pressed ? 0.6 : 1 },
-            ]}
-          >
-            <Icon name="refresh" size={15} color={colors.accent} />
-            <Text style={[styles.resetDisplayText, { color: colors.accent }]}>
-              恢复默认显示设置
-            </Text>
-          </Pressable>
         </View>
 
       </BottomSheet>
@@ -1122,18 +841,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '500',
   },
-  resetDisplayRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space[6],
-    paddingVertical: space[10],
-    marginTop: space[4],
-  },
-  resetDisplayText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
   moreSection: {
     paddingVertical: space[4],
   },
@@ -1166,25 +873,6 @@ const styles = StyleSheet.create({
     width: 46,
     fontSize: 13,
   },
-  swatchRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[8],
-  },
-  swatchOuter: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  swatchInner: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-  },
   stepper: {
     flex: 1,
     flexDirection: 'row',
@@ -1209,14 +897,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
-  },
-  delayReset: {
-    paddingHorizontal: space[8],
-    paddingVertical: space[6],
-  },
-  delayResetText: {
-    fontSize: 12.5,
-    fontWeight: '600',
   },
   songGrid: {
     flexDirection: 'row',

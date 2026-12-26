@@ -144,7 +144,7 @@ export function CrashLogModal({
               ]}
             >
               {empty
-                ? '最近没有记录到崩溃。若 App 出现过闪退，重新打开后这里会显示当时的异常堆栈。'
+                ? '暂无运行日志'
                 : trimmed}
             </Text>
           </ScrollView>

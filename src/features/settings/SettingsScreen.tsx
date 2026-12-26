@@ -43,15 +43,14 @@ interface Option {
   label: string;
 }
 
-const BACKDROP_LABELS: Record<BackdropTheme, string> = {
-  snow: '飘雪',
-  meteor: '流星雨',
-  maple: '枫叶',
-  sakura: '樱花',
-  firefly: '萤火',
-  rain: '雨夜',
-  none: '关闭',
-};
+const LYRIC_PALETTE: { label: string; value: string | null }[] = [
+  { label: '自动', value: null },
+  { label: '白色', value: '#FFFFFF' },
+  { label: '樱粉', value: '#FF9BB8' },
+  { label: '青蓝', value: '#5CE1E6' },
+  { label: '暖金', value: '#F7C873' },
+  { label: '雾蓝', value: '#8AB4FF' },
+];
 
 export function SettingsScreen() {
   const { colors, mode } = useTheme();
@@ -97,6 +96,11 @@ export function SettingsScreen() {
     };
   }, [settings.playback.desktopLyrics, updateSettings]);
 
+  const dividerStyle = {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  };
+
   /** 一组设置：图标 + 标题 + 主题化卡片 */
   const renderGroup = (
     icon: IconName,
@@ -127,83 +131,187 @@ export function SettingsScreen() {
     </View>
   );
 
-  /** 分段选择：标题 + 说明 + 一行胶囊（等宽、整齐） */
+  /** 单行设置：标题在左、控件在右 */
+  const renderInlineRow = (
+    label: string,
+    control: React.ReactNode,
+    first = false,
+  ) => (
+    <View style={[styles.row, first ? null : dividerStyle]}>
+      <Text style={[styles.rowLabel, { color: colors.text }]}>{label}</Text>
+      <View style={styles.rowControl}>{control}</View>
+    </View>
+  );
+
+  /** 两行设置：标题在上、控件占满下方 */
+  const renderStackRow = (
+    label: string,
+    control: React.ReactNode,
+    first = false,
+  ) => (
+    <View style={[styles.stackRow, first ? null : dividerStyle]}>
+      <Text style={[styles.rowLabel, { color: colors.text }]}>{label}</Text>
+      <View style={styles.stackControl}>{control}</View>
+    </View>
+  );
+
+  /** 分段选择：等宽胶囊，按列数分行，末行补齐保持整齐 */
   const renderSegmented = (
     label: string,
     options: Option[],
     current: string,
     onSelect: (value: string) => void,
-    hint?: string,
-    columns?: number,
-  ) => (
-    <View style={styles.field}>
-      <Text style={[styles.fieldLabel, { color: colors.text }]}>{label}</Text>
-      {hint ? (
-        <Text style={[styles.fieldHint, { color: colors.textMuted }]}>{hint}</Text>
-      ) : null}
-      <View style={styles.segmentRow}>
-        {options.map(option => {
-          const active = option.value === current;
-          return (
-            <Pressable
-              key={option.value}
-              accessibilityRole="button"
-              accessibilityLabel={option.label}
-              accessibilityState={{ selected: active }}
-              onPress={() => onSelect(option.value)}
-              style={[
-                styles.segment,
-                // 用 minWidth 控制每行个数：3 列 ~84，4 列 ~66，配合 flexGrow 均分
-                { minWidth: columns === 4 ? 66 : 84 },
-                {
-                  backgroundColor: active
-                    ? withAlpha(cardTint.ink, mode === 'dark' ? 0.28 : 0.16)
-                    : colors.surfaceAlt,
-                  borderColor: active ? cardTint.ink : 'transparent',
-                },
-              ]}
-            >
-              {active ? (
-                <View
-                  style={[styles.segmentDot, { backgroundColor: cardTint.ink }]}
-                />
-              ) : null}
-              <Text
-                style={[
-                  styles.segmentText,
-                  { color: active ? cardTint.ink : colors.textMuted },
-                ]}
-              >
-                {option.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
+    columns = 3,
+    first = false,
+  ) => {
+    const rows: Option[][] = [];
+    for (let i = 0; i < options.length; i += columns) {
+      rows.push(options.slice(i, i + columns));
+    }
+    return renderStackRow(
+      label,
+      <View style={styles.segmentRows}>
+        {rows.map((row, rowIndex) => (
+          <View key={`row-${rowIndex}`} style={styles.segmentRow}>
+            {row.map(option => {
+              const active = option.value === current;
+              return (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="button"
+                  accessibilityLabel={option.label}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => onSelect(option.value)}
+                  style={[
+                    styles.segment,
+                    {
+                      backgroundColor: active
+                        ? withAlpha(cardTint.ink, mode === 'dark' ? 0.28 : 0.16)
+                        : colors.surfaceAlt,
+                      borderColor: active ? cardTint.ink : 'transparent',
+                    },
+                  ]}
+                >
+                  {active ? (
+                    <View
+                      style={[
+                        styles.segmentDot,
+                        { backgroundColor: cardTint.ink },
+                      ]}
+                    />
+                  ) : null}
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      { color: active ? cardTint.ink : colors.textMuted },
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            {Array.from({ length: columns - row.length }).map((_, index) => (
+              <View key={`pad-${index}`} style={styles.segmentPad} />
+            ))}
+          </View>
+        ))}
+      </View>,
+      first,
+    );
+  };
 
-  /** 开关行：图标 + 标题（+说明） + 开关 */
+  /** 开关行：标题在左、开关在右 */
   const renderSwitchRow = (
     label: string,
     value: boolean,
     onChange: (next: boolean) => void,
-    hint?: string,
-  ) => (
-    <View style={styles.switchRow}>
-      <View style={styles.switchInfo}>
-        <Text style={[styles.fieldLabel, { color: colors.text }]}>{label}</Text>
-        {hint ? (
-          <Text style={[styles.fieldHint, { color: colors.textMuted }]}>{hint}</Text>
-        ) : null}
-      </View>
+    first = false,
+  ) =>
+    renderInlineRow(
+      label,
       <Switch
         value={value}
         onValueChange={onChange}
         trackColor={{ false: colors.border, true: cardTint.ink }}
         thumbColor={colors.surface}
+      />,
+      first,
+    );
+
+  /** 步进器：− 值 ＋ */
+  const renderStepperRow = (
+    label: string,
+    value: string,
+    minusLabel: string,
+    plusLabel: string,
+    onMinus: () => void,
+    onPlus: () => void,
+    first = false,
+  ) =>
+    renderInlineRow(
+      label,
+      <View style={styles.stepper}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`减小${label}`}
+          onPress={onMinus}
+          style={[styles.stepButton, { backgroundColor: colors.surfaceAlt }]}
+        >
+          <Text style={[styles.stepButtonText, { color: colors.text }]}>
+            {minusLabel}
+          </Text>
+        </Pressable>
+        <Text style={[styles.stepValue, { color: colors.text }]}>{value}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`增大${label}`}
+          onPress={onPlus}
+          style={[styles.stepButton, { backgroundColor: colors.surfaceAlt }]}
+        >
+          <Text style={[styles.stepButtonText, { color: colors.text }]}>
+            {plusLabel}
+          </Text>
+        </Pressable>
+      </View>,
+      first,
+    );
+
+  /** 文字操作行：图标 + 文案 */
+  const renderActionRow = (
+    icon: IconName,
+    label: string,
+    onPress: () => void,
+    tone: 'accent' | 'danger',
+    first = false,
+  ) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.actionRow,
+        first ? null : dividerStyle,
+        { opacity: pressed ? 0.6 : 1 },
+      ]}
+    >
+      <Icon
+        name={icon}
+        size={16}
+        color={tone === 'danger' ? colors.danger : colors.accent}
       />
-    </View>
+      <Text
+        style={[
+          styles.actionText,
+          { color: tone === 'danger' ? colors.danger : colors.accent },
+        ]}
+      >
+        {label}
+      </Text>
+      {tone === 'danger' ? (
+        <Icon name="chevronRight" size={14} color={colors.danger} />
+      ) : null}
+    </Pressable>
   );
 
   const handleDesktopLyrics = (next: boolean) => {
@@ -250,14 +358,43 @@ export function SettingsScreen() {
     })();
   };
 
-  const themeName =
-    BACKDROP_LABELS[settings.appearance.backdropTheme] ?? '飘雪';
-  const modeName =
-    settings.appearance.themeMode === 'system'
-      ? '跟随系统'
-      : settings.appearance.themeMode === 'dark'
-        ? '深色'
-        : '浅色';
+  const patchDisplay = (
+    patch: Partial<typeof settings.playerDisplay>,
+  ) => {
+    updateSettings(prev => ({
+      ...prev,
+      playerDisplay: { ...prev.playerDisplay, ...patch },
+    }));
+  };
+
+  const resetDisplay = () => {
+    updateSettings(prev => ({
+      ...prev,
+      playerDisplay: {
+        lyricColor: null,
+        lyricScale: 1,
+        titleScale: 1,
+        ambientBlur: 14,
+        lyricDelayMs: 0,
+      },
+    }));
+    showNotice('已恢复默认显示设置');
+  };
+
+  const {
+    lyricColor,
+    lyricScale,
+    titleScale,
+    ambientBlur,
+    lyricDelayMs,
+  } = settings.playerDisplay;
+
+  const delayLabel =
+    lyricDelayMs === 0
+      ? '0.0s'
+      : `${lyricDelayMs > 0 ? '+' : '-'}${(
+          Math.abs(lyricDelayMs) / 1000
+        ).toFixed(1)}s`;
 
   return (
     <View
@@ -272,41 +409,6 @@ export function SettingsScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* 当前外观速览：一屏看懂主题与模式 */}
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <CardDecor borderRadius={radius[26]} blobSize={210} />
-          <View
-            style={[
-              styles.summaryIcon,
-              { backgroundColor: withAlpha(cardTint.ink, 0.18) },
-            ]}
-          >
-            <Icon name="sparkle" size={24} color={cardTint.ink} />
-          </View>
-          <View style={styles.summaryText}>
-            <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-              当前外观
-            </Text>
-            <Text style={[styles.summaryValue, { color: colors.text }]}>
-              {themeName} · {modeName}
-            </Text>
-          </View>
-          <View
-            style={[styles.summarySwatch, { backgroundColor: cardTint.decor }]}
-          />
-          <View
-            style={[
-              styles.summarySwatchAlt,
-              { backgroundColor: cardTint.decorAlt },
-            ]}
-          />
-        </View>
-
         {renderGroup(
           'sparkle',
           '外观',
@@ -332,8 +434,8 @@ export function SettingsScreen() {
                   },
                 }));
               },
-              '全局页面背景，带远景 / 中景 / 近景与动态粒子',
               3,
+              true,
             )}
             {renderSegmented(
               '主题模式',
@@ -352,7 +454,6 @@ export function SettingsScreen() {
                   },
                 }));
               },
-              undefined,
               3,
             )}
             {renderSegmented(
@@ -373,7 +474,6 @@ export function SettingsScreen() {
                   },
                 }));
               },
-              undefined,
               4,
             )}
             {renderSegmented(
@@ -394,7 +494,6 @@ export function SettingsScreen() {
                   },
                 }));
               },
-              '双栏：封面 + 歌词；抽屉：双栏并可从右上展开详情与待播；三栏：封面、歌词、详情与待播三列常驻；沉浸：全屏大字歌词，播放几秒后自动隐藏控件，点画面唤出',
               4,
             )}
             {renderSwitchRow(
@@ -409,7 +508,6 @@ export function SettingsScreen() {
                   },
                 }));
               },
-              '关闭后歌名与歌手显示在封面下方（沉浸布局与圆盘舞台始终如此）',
             )}
             {renderSwitchRow(
               '封面取色主题',
@@ -420,7 +518,6 @@ export function SettingsScreen() {
                   appearance: { ...prev.appearance, dynamicColor: next },
                 }));
               },
-              '按钮与高亮跟随当前封面颜色',
             )}
             {renderSwitchRow(
               '减弱动效',
@@ -431,7 +528,6 @@ export function SettingsScreen() {
                   appearance: { ...prev.appearance, reducedMotion: next },
                 }));
               },
-              '关闭粒子与过渡动画',
             )}
           </>,
         )}
@@ -457,8 +553,8 @@ export function SettingsScreen() {
                   },
                 }));
               },
-              undefined,
               3,
+              true,
             )}
             {renderSwitchRow(
               '随机播放',
@@ -474,7 +570,164 @@ export function SettingsScreen() {
               '桌面歌词',
               settings.playback.desktopLyrics,
               handleDesktopLyrics,
-              '以悬浮窗显示歌词，可拖动调整位置',
+            )}
+          </>,
+        )}
+
+        {renderGroup(
+          'lyrics',
+          '显示',
+          <>
+            {renderInlineRow(
+              '歌词颜色',
+              <View style={styles.swatchRow}>
+                {LYRIC_PALETTE.map(item => {
+                  const selected = lyricColor === item.value;
+                  return (
+                    <Pressable
+                      key={item.label}
+                      accessibilityRole="button"
+                      accessibilityLabel={`歌词颜色 ${item.label}`}
+                      accessibilityState={{ selected }}
+                      onPress={() => patchDisplay({ lyricColor: item.value })}
+                      style={[
+                        styles.swatchOuter,
+                        {
+                          borderColor: selected
+                            ? cardTint.ink
+                            : colors.border,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.swatchInner,
+                          {
+                            backgroundColor: item.value ?? colors.textMuted,
+                          },
+                        ]}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>,
+              true,
+            )}
+            {renderStepperRow(
+              '歌词字号',
+              `${Math.round(lyricScale * 100)}%`,
+              'A-',
+              'A+',
+              () =>
+                patchDisplay({
+                  lyricScale: Math.min(
+                    1.5,
+                    Math.max(0.8, Math.round((lyricScale - 0.1) * 10) / 10),
+                  ),
+                }),
+              () =>
+                patchDisplay({
+                  lyricScale: Math.min(
+                    1.5,
+                    Math.max(0.8, Math.round((lyricScale + 0.1) * 10) / 10),
+                  ),
+                }),
+            )}
+            {renderInlineRow(
+              '歌词延迟',
+              <View style={styles.delayControl}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="歌词提前半秒"
+                  onPress={() =>
+                    patchDisplay({
+                      lyricDelayMs: Math.max(-5000, lyricDelayMs - 500),
+                    })
+                  }
+                  style={[
+                    styles.stepButton,
+                    { backgroundColor: colors.surfaceAlt },
+                  ]}
+                >
+                  <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                    提前
+                  </Text>
+                </Pressable>
+                <Text style={[styles.stepValue, { color: colors.text }]}>
+                  {delayLabel}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="歌词延后半秒"
+                  onPress={() =>
+                    patchDisplay({
+                      lyricDelayMs: Math.min(5000, lyricDelayMs + 500),
+                    })
+                  }
+                  style={[
+                    styles.stepButton,
+                    { backgroundColor: colors.surfaceAlt },
+                  ]}
+                >
+                  <Text style={[styles.stepButtonText, { color: colors.text }]}>
+                    延后
+                  </Text>
+                </Pressable>
+                {lyricDelayMs !== 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="重置歌词延迟"
+                    onPress={() => patchDisplay({ lyricDelayMs: 0 })}
+                    style={styles.delayReset}
+                  >
+                    <Text
+                      style={[styles.delayResetText, { color: colors.accent }]}
+                    >
+                      归零
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>,
+            )}
+            {renderStepperRow(
+              '歌名字号',
+              `${Math.round(titleScale * 100)}%`,
+              'A-',
+              'A+',
+              () =>
+                patchDisplay({
+                  titleScale: Math.min(
+                    1.4,
+                    Math.max(0.8, Math.round((titleScale - 0.1) * 10) / 10),
+                  ),
+                }),
+              () =>
+                patchDisplay({
+                  titleScale: Math.min(
+                    1.4,
+                    Math.max(0.8, Math.round((titleScale + 0.1) * 10) / 10),
+                  ),
+                }),
+            )}
+            {renderStepperRow(
+              '背景朦胧',
+              ambientBlur === 0 ? '清晰' : `${ambientBlur}`,
+              '−',
+              '＋',
+              () =>
+                patchDisplay({
+                  ambientBlur: Math.min(48, Math.max(0, ambientBlur - 4)),
+                }),
+              () =>
+                patchDisplay({
+                  ambientBlur: Math.min(48, Math.max(0, ambientBlur + 4)),
+                }),
+            )}
+            {renderActionRow(
+              'refresh',
+              '恢复默认显示设置',
+              resetDisplay,
+              'accent',
             )}
           </>,
         )}
@@ -482,24 +735,13 @@ export function SettingsScreen() {
         {renderGroup(
           'trash',
           '数据',
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="清空本地数据"
-            onPress={() => setClearVisible(true)}
-            style={({ pressed }) => [
-              styles.clearRow,
-              {
-                backgroundColor: withAlpha(colors.danger, 0.08),
-                opacity: pressed ? 0.6 : 1,
-              },
-            ]}
-          >
-            <Icon name="trash" size={17} color={colors.danger} />
-            <Text style={[styles.clearText, { color: colors.danger }]}>
-              清空本地数据
-            </Text>
-            <Icon name="chevronRight" size={15} color={colors.danger} />
-          </Pressable>,
+          renderActionRow(
+            'trash',
+            '清空本地数据',
+            () => setClearVisible(true),
+            'danger',
+            true,
+          ),
         )}
 
         <View style={styles.footerBrand}>
@@ -536,49 +778,14 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: space[20],
+    paddingTop: space[6],
     paddingBottom: space[32],
     // Android 16 大屏（平板 / 折叠屏展开）下限制内容宽度并居中，避免卡片横向拉满变形
     width: '100%',
     maxWidth: contentMaxWidth,
     alignSelf: 'center',
   },
-  summaryCard: {
-    position: 'relative',
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: radius[26],
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: space[16],
-    marginTop: space[6],
-    marginBottom: space[8],
-    minHeight: 88,
-    overflow: 'hidden',
-  },
-  summaryIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: radius[16],
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: space[12],
-  },
-  summaryText: { flex: 1 },
-  summaryLabel: { fontSize: 12, fontWeight: '600' },
-  summaryValue: { marginTop: 3, fontSize: 18, fontWeight: '800' },
-  summarySwatch: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    marginLeft: space[6],
-  },
-  summarySwatchAlt: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    marginLeft: space[4],
-    opacity: 0.7,
-  },
-  group: { marginTop: space[22] },
+  group: { marginTop: space[18] },
   groupTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -599,7 +806,7 @@ const styles = StyleSheet.create({
     borderRadius: radius[24],
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space[16],
-    paddingVertical: space[6],
+    paddingVertical: space[4],
     overflow: 'hidden',
     shadowColor: '#000000',
     shadowOpacity: 0.07,
@@ -607,48 +814,86 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     elevation: 3,
   },
-  field: { paddingVertical: space[12] },
-  fieldLabel: { fontSize: 15, fontWeight: '600' },
-  fieldHint: { marginTop: space[3], fontSize: 12, lineHeight: 17 },
-  segmentRow: {
+  row: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space[8],
-    marginTop: space[10],
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space[12],
+    minHeight: 56,
+    paddingVertical: space[10],
   },
+  rowLabel: { fontSize: 15, fontWeight: '600' },
+  rowControl: { flexShrink: 0, alignItems: 'flex-end' },
+  stackRow: { paddingVertical: space[14] },
+  stackControl: { marginTop: space[10] },
+  segmentRows: { gap: space[8] },
+  segmentRow: { flexDirection: 'row', gap: space[8] },
   segment: {
-    flexGrow: 1,
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: space[5],
     paddingHorizontal: space[8],
-    paddingVertical: space[9],
+    paddingVertical: space[10],
     borderRadius: radius[14],
     borderWidth: StyleSheet.hairlineWidth,
   },
+  segmentPad: { flex: 1 },
   segmentDot: { width: 6, height: 6, borderRadius: 3 },
-  segmentText: { fontSize: 12, fontWeight: '600' },
-  switchRow: {
+  segmentText: { fontSize: 13, fontWeight: '600' },
+  swatchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: space[12],
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(128,128,128,0.12)',
-    gap: space[12],
+    gap: space[6],
   },
-  switchInfo: { flex: 1 },
-  clearRow: {
+  swatchOuter: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swatchInner: { width: 20, height: 20, borderRadius: 10 },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[8],
+  },
+  stepButton: {
+    minWidth: 46,
+    height: 34,
+    paddingHorizontal: space[8],
+    borderRadius: radius[16],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepButtonText: { fontSize: 12.5, fontWeight: '600' },
+  stepValue: {
+    minWidth: 48,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  delayControl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[6],
+  },
+  delayReset: {
+    paddingHorizontal: space[6],
+    paddingVertical: space[6],
+  },
+  delayResetText: { fontSize: 12.5, fontWeight: '600' },
+  actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[10],
-    minHeight: 48,
-    paddingHorizontal: space[12],
-    borderRadius: radius[14],
-    marginVertical: space[10],
+    minHeight: 54,
   },
-  clearText: { flex: 1, fontSize: 14, fontWeight: '600' },
+  actionText: { flex: 1, fontSize: 14, fontWeight: '600' },
   footerBrand: {
     marginTop: space[28],
     flexDirection: 'row',

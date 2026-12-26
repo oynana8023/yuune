@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.44.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.45.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -84,21 +84,20 @@
 > 两版功能、架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**最新版本：** [GitHub Releases · v0.44.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.45.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.44.0.apk`：完整版（约 38 MB）
-- `yuune-v0.44.0-lite.apk`：精简版（约 19 MB，推荐手机安装）
+- `yuune-v0.45.0.apk`：完整版（约 38 MB）
+- `yuune-v0.45.0-lite.apk`：精简版（约 19 MB，推荐手机安装）
 
 仓库只保留最新版本，历史版本已清理；旧版因为播放窗口下标/风控问题不再提供下载。
 
 <details>
-<summary><b>v0.44.0 更新了什么</b></summary>
+<summary><b>v0.45.0 更新了什么</b></summary>
 
-- 沉浸模式歌词重做：逐行居中，不再偏左；字号按黄金比例梯度（1 / .618 / .382 / .236）自适应屏幕高度，当前行在 380dp 高手机横屏上从约 30dp 提升到约 45dp
-- 上下留白按屏幕高度自动算呼吸区（约一行高），可见行数随高度取 3 / 5 / 7 行，不再裁切或空一大块
-- 当前行始终落在安全区中心，首尾歌词自动补空行；玻璃舞台沉浸模式去掉面板，只留歌词
-- 圆盘舞台歌词去掉逐行错位，改为整块绕竖轴向左倾斜 60° 的真 3D 倾斜，并补偿投影压缩，倾斜后字号不变小；竖版、普通横版与沉浸模式同步生效
-- 四个舞台的竖版与横版歌词统一行距、字号、透明度的黄金比例梯度
+- 收拢散落在外的配置：播放页「功能」面板里的歌词颜色、歌词字号、歌词延迟、歌名字号、背景朦胧与「恢复默认显示设置」全部迁入设置页新增的「显示」分组，配置只在一处修改
+- 设置页布局规范化：去掉顶部外观速览卡与全部说明小字，四个分组（外观 / 播放 / 显示 / 数据）统一行结构与分隔线，分段选项按列等宽对齐、末行补齐
+- 清理各页面冗余小字：音源插件页去掉导入说明与内置音源提示、歌词版本页去掉整段提示与空状态描述、我的页空歌单文案精简、播放页自定义定时输入去掉默认说明
+- 新增设置页信息架构与显示调节测试
 
 </details>
 

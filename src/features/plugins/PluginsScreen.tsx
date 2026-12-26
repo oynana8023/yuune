@@ -223,31 +223,9 @@ export function PluginsScreen() {
                     <Text
                       style={[styles.pluginMeta, { color: colors.textMuted }]}
                     >
-                      {plugin.builtin
-                        ? '予音内置 · '
-                        : plugin.engine === 'yuune'
-                          ? '予音原生 · '
-                          : plugin.engine === 'musicfree'
-                            ? 'MusicFree 兼容 · '
-                            : ''}
-                      v{manifest.version}
+                      {plugin.builtin ? '内置 · ' : ''}v{manifest.version}
                       {manifest.author ? ` · ${manifest.author}` : ''}
                     </Text>
-                    {plugin.source ? (
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.pluginSource,
-                          { color: colors.textMuted },
-                        ]}
-                      >
-                        {plugin.engine === 'yuune'
-                          ? `予音原生音源引擎 · ${plugin.source}`
-                          : plugin.engine === 'musicfree'
-                            ? `MusicFree 兼容沙箱 · ${plugin.source}`
-                            : plugin.source}
-                      </Text>
-                    ) : null}
                   </View>
                   <Switch
                     value={enabled}
@@ -274,12 +252,8 @@ export function PluginsScreen() {
                     </View>
                   ))}
                 </View>
-                <View style={styles.cardFooter}>
-                  {plugin.builtin ? (
-                    <Text style={[styles.pluginSource, { color: colors.textMuted }]}>
-                      内置音源随 App 自动更新 · 可随时开关
-                    </Text>
-                  ) : (
+                {plugin.builtin ? null : (
+                  <View style={styles.cardFooter}>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`卸载 ${manifest.name}`}
@@ -293,8 +267,8 @@ export function PluginsScreen() {
                         卸载
                       </Text>
                     </Pressable>
-                  )}
-                </View>
+                  </View>
+                )}
               </View>
             );
           })
@@ -304,10 +278,7 @@ export function PluginsScreen() {
       <PromptModal
         visible={installMode !== null}
         title="网络导入"
-        hint="支持予音原生音源（YSP）、声明式 JSON 与 MusicFree 兼容插件；GitHub / Gitee 仓库或直链，也可直接粘贴内容"
-        placeholder={
-          'https://raw.githubusercontent.com/owner/repo/main/plugin.js\nhttps://github.com/owner/repo\n或粘贴插件 JSON / JS 内容…'
-        }
+        placeholder="插件链接或内容"
         confirmLabel="导入"
         multiline
         onCancel={() => setInstallMode(null)}
@@ -405,10 +376,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   pluginMeta: {
-    marginTop: 2,
-    fontSize: 12,
-  },
-  pluginSource: {
     marginTop: 2,
     fontSize: 12,
   },

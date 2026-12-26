@@ -265,7 +265,7 @@ export function LyricPickerScreen() {
             value={query}
             onChangeText={setQuery}
             onSubmitEditing={() => void runSearch(query)}
-            placeholder="搜索歌曲或歌手，找你听的版本"
+            placeholder="搜索歌曲或歌手"
             placeholderTextColor={colors.textMuted}
             returnKeyType="search"
             autoCorrect={false}
@@ -336,7 +336,7 @@ export function LyricPickerScreen() {
         >
           <Icon name="swap" size={15} color={colors.danger} />
           <Text style={[styles.unbindText, { color: colors.danger }]}>
-            当前已关联「{currentBinding.pluginName ?? '正规平台'} · {currentBinding.title}」，点此恢复自动匹配
+            已关联「{currentBinding.title}」，点此恢复自动匹配
           </Text>
         </Pressable>
       ) : null}
@@ -351,19 +351,9 @@ export function LyricPickerScreen() {
         />
       ) : searched && !searching ? (
         <View style={styles.stateWrap}>
-          <EmptyState
-            icon="search"
-            title="没有找到可用版本"
-            description="换个关键词试试，或检查网络连接后重试"
-          />
+          <EmptyState icon="search" title="没有找到可用版本" />
         </View>
-      ) : (
-        <View style={styles.tipWrap}>
-          <Text style={[styles.tipText, { color: colors.textMuted }]}>
-            直接搜索网易云音乐、酷狗音乐、QQ 音乐等正规平台的歌词库，选中版本即可关联到当前播放的歌曲，之后播放会自动使用它。
-          </Text>
-        </View>
-      )}
+      ) : null}
 
       {preview ? (
         <View style={styles.sheetMask}>
@@ -503,8 +493,6 @@ const styles = StyleSheet.create({
   boundBadge: { paddingHorizontal: space[10], paddingVertical: space[4], borderRadius: radius.full },
   boundText: { fontSize: 11, fontWeight: '700' },
   stateWrap: { flex: 1, justifyContent: 'center' },
-  tipWrap: { paddingHorizontal: space[28], paddingTop: 40 },
-  tipText: { fontSize: 13, lineHeight: 21 },
   sheetMask: {
     position: 'absolute',
     inset: 0,

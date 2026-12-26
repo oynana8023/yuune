@@ -222,7 +222,7 @@ export function MeScreen() {
           >
             <CardDecor borderRadius={radius[22]} blobSize={140} wash={0.6} />
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-              还没有歌单。新建一个，再从曲目菜单里把喜欢的歌加进来。
+              还没有歌单
             </Text>
           </View>
         ) : (
