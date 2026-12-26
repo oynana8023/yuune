@@ -647,7 +647,7 @@ export function MintLyrics({
         const active = index === safe;
         const distance = Math.abs(index - safe);
         const base =
-          (active ? (compact ? 24 : 28) : compact ? 17 : 20) * lyricScale;
+          (active ? (compact ? 26 : 30) : compact ? 18 : 21) * lyricScale;
         const fontSize = fitStageFont(line.text, base, maxWidth);
         return (
           <StageLine
@@ -718,7 +718,7 @@ export function EditorialLyrics({
         const active = index === safe;
         const distance = index - safe;
         const base =
-          (active ? (compact ? 25 : 31) : compact ? 18 : 23) * lyricScale;
+          (active ? (compact ? 27 : 32) : compact ? 19 : 24) * lyricScale;
         const fontSize = fitStageFont(line.text, base, maxWidth);
         return (
           <StageLine
@@ -790,7 +790,7 @@ export function GlassLyrics({
         const active = index === safe;
         const distance = Math.abs(index - safe);
         const base =
-          (active ? (compact ? 18 : 25) : compact ? 13 : 17) * lyricScale;
+          (active ? (compact ? 20 : 27) : compact ? 14 : 18) * lyricScale;
         const fontSize = fitStageFont(line.text, base, maxWidth);
         return (
           <StageLine
@@ -867,7 +867,7 @@ export function KineticLyrics({
         const active = index === safe;
         const distance = Math.abs(index - safe);
         const base =
-          (active ? (compact ? 22 : 26) : compact ? 17 : 21) * lyricScale;
+          (active ? (compact ? 24 : 28) : compact ? 19 : 22) * lyricScale;
         const offset = offsets[position % offsets.length] * offsetBase;
         const fontSize = fitStageFont(
           line.text,

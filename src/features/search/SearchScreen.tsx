@@ -48,7 +48,8 @@ type SearchListItem =
 
 const MAX_HISTORY = 12;
 
-export function SearchScreen() {
+/** inStack：作为栈路由从播放页进入时，返回键直接 pop 回播放页。 */
+export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
   const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
@@ -527,7 +528,7 @@ export function SearchScreen() {
             accessibilityRole="button"
             accessibilityLabel="返回"
             hitSlop={8}
-            onPress={navigation.backFromSearch}
+            onPress={inStack ? navigation.pop : navigation.backFromSearch}
             style={({ pressed }) => [
               styles.searchBack,
               {

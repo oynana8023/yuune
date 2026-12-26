@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.41.3（versionCode 39）· 音源 v4.4.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.42.0（versionCode 40）· 音源 v4.4.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -51,6 +51,14 @@ docs/          展示素材
 - 解析失败：停留在用户点的曲目并 `status=error`，通知栏文案直接给出原因。
 - 原生播放错误：非风控类错误先重解析原曲（处理地址过期），再尝试同歌候选音源；风控/限流类错误（`412/429/风控/暂时繁忙`）跳过换源搜索，直接提示，避免放大请求。
 - 卡顿看门狗：`loading/buffering` 超过 12 秒记录 `Play/stall`（含原生状态与 URL 探测状态码），便于定位。
+
+### 3.4 横屏布局
+
+- `PlayerLandscape` 与竖屏 `PlayerStageView` 完全独立，四个舞台只负责材质与配色，共用一套骨架。
+- 横向布局由 `settings.appearance.landscapeLayout` 决定：`split`（双栏）、`drawer`（双栏 + 抽屉，默认）、`threepane`（三栏，仅宽屏，手机横屏自动回退抽屉）、`immersive`（沉浸歌词）。
+- 黄金分割：双栏 38.2% / 61.8%；三栏 38.2% / 38.2% / 23.6%。歌词块按可用列宽算宽并整体居中（行内左对齐），行宽上限 460dp（沉浸 720dp），不再贴列左缘。
+- 详情与待播面板集中在 `LandscapePanels.tsx`：专辑、歌手（点击 `startSearch` 压栈搜索页，返回回播放页）、来源、时长与接下来播放列表，三栏与抽屉复用。
+- 歌名位置由 `landscapeTitleOnCover` 控制：叠在封面底部渐变上，或放在封面下方。抽屉展开时 `PlayerScreen` 禁用横滑切歌手势。
 
 ## 4. 音源引擎（YSP v1）
 

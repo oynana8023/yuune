@@ -20,6 +20,7 @@ import { findActiveLineIndex, formatTime } from '../../core/lyrics';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { nextLayout } from '../../core/player/queue';
 import { usePlayer, usePlayerProgress } from '../../core/player/PlayerProvider';
+import { usePlugins } from '../../core/plugins/PluginProvider';
 import { useSettings } from '../../core/settings/SettingsProvider';
 import type { PlayerLayout } from '../../core/types';
 import { BottomSheet } from '../../design/components/BottomSheet';
@@ -31,6 +32,7 @@ import { PromptModal } from '../../design/components/PromptModal';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
+import { startSearch } from '../search/searchSession';
 import { useTrackMenu } from '../track/TrackMenuProvider';
 import { PlayerLandscape } from './PlayerLandscape';
 import { PlayerPortrait } from './PlayerPortrait';
@@ -43,8 +45,10 @@ export function PlayerScreen() {
   const { colors, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const isLandscape = width > height;
   const navigation = useNavigation();
   const { settings, updateSettings } = useSettings();
+  const { plugins } = usePlugins();
   const { isFavorite, toggleFavorite } = useLibrary();
   const { openTrackMenu } = useTrackMenu();
   const {
@@ -87,6 +91,7 @@ export function PlayerScreen() {
   );
   const [stageVisible, setStageVisible] = useState(false);
   const [queueVisible, setQueueVisible] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [sleepVisible, setSleepVisible] = useState(false);
   const [customSleepVisible, setCustomSleepVisible] = useState(false);
   const [customSleepError, setCustomSleepError] = useState<string | null>(null);
@@ -128,6 +133,48 @@ export function PlayerScreen() {
     setLayout(settings.appearance.defaultLayout);
   }, [settings.appearance.defaultLayout]);
 
+  // 退出横屏或切换布局时收起抽屉，避免抽屉状态残留到下一次进入
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [isLandscape, settings.appearance.landscapeLayout]);
+
+  const landscapeLayout = settings.appearance.landscapeLayout;
+  const landscapeTitleOnCover = settings.appearance.landscapeTitleOnCover;
+
+  // 横屏沉浸布局本身就是歌词聚焦态，不再叠加手势聚焦，避免关闭键语义错乱
+  useEffect(() => {
+    if (isLandscape && landscapeLayout === 'immersive') {
+      setStageVisible(false);
+    }
+  }, [isLandscape, landscapeLayout]);
+
+  // 当前曲目来源：本地 / 对应插件名 + 版本
+  const sourceLabel = useMemo(() => {
+    if (!currentTrack || currentTrack.source === 'local') {
+      return '本地音乐';
+    }
+    const plugin = plugins.find(
+      item => item.manifest.id === currentTrack.pluginId,
+    );
+    if (plugin) {
+      return `${plugin.manifest.name} ${plugin.manifest.version}`;
+    }
+    return '在线音源';
+  }, [currentTrack, plugins]);
+
+  const handleSearchArtist = useCallback(
+    (artist: string) => {
+      const trimmed = artist.trim();
+      if (!trimmed) {
+        return;
+      }
+      startSearch(trimmed);
+      setDrawerOpen(false);
+      navigation.push({ name: 'search' });
+    },
+    [navigation],
+  );
+
   useEffect(() => {
     if (reducedMotion) {
       entrance.setValue(1);
@@ -167,7 +214,7 @@ export function PlayerScreen() {
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) => {
-          if (queueVisible || sleepVisible || moreVisible) {
+          if (queueVisible || sleepVisible || moreVisible || drawerOpen) {
             return false;
           }
           const absX = Math.abs(gesture.dx);
@@ -192,7 +239,10 @@ export function PlayerScreen() {
               } else {
                 close();
               }
-            } else if (!stageVisible) {
+            } else if (
+              !stageVisible &&
+              !(isLandscape && landscapeLayout === 'immersive')
+            ) {
               setStageVisible(true);
             }
           }
@@ -202,7 +252,10 @@ export function PlayerScreen() {
       queueVisible,
       sleepVisible,
       moreVisible,
+      drawerOpen,
       stageVisible,
+      isLandscape,
+      landscapeLayout,
       handleNext,
       handlePrevious,
       close,
@@ -244,8 +297,6 @@ export function PlayerScreen() {
     );
   }
 
-  const isLandscape = width > height;
-
   const layoutProps: PlayerLayoutProps = {
     track: currentTrack,
     status,
@@ -256,6 +307,12 @@ export function PlayerScreen() {
     isFavorite: isFavorite(currentTrack.id),
     layout,
     lyricsFocus: stageVisible,
+    landscapeLayout,
+    landscapeTitleOnCover,
+    queue,
+    currentIndex,
+    sourceLabel,
+    drawerOpen,
     lines,
     activeLineIndex,
     lyricsLoading,
@@ -279,6 +336,17 @@ export function PlayerScreen() {
     onCycleLayout: () => setLayout(prev => nextLayout(prev)),
     onOpenMore: () => setMoreVisible(true),
     onSearchLyrics: handleSearchLyrics,
+    onJumpTo: index => {
+      setDrawerOpen(false);
+      void jumpTo(index);
+    },
+    onOpenQueue: () => {
+      setDrawerOpen(false);
+      setQueueVisible(true);
+    },
+    onToggleDrawer: () => setDrawerOpen(prev => !prev),
+    onCloseDrawer: () => setDrawerOpen(false),
+    onSearchArtist: handleSearchArtist,
   };
 
   const lyricPalette: { label: string; value: string | null }[] = [

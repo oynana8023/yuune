@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   Image,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -12,6 +14,11 @@ import { Cover } from '../../design/components/Cover';
 import { Icon } from '../../design/components/Icon';
 import { getDominantColor } from '../../native/bridge';
 import type { LyricLine } from '../../core/types';
+import {
+  ArtistLink,
+  LandscapeInfoPanel,
+  type PanelPalette,
+} from './LandscapePanels';
 import type { PlayerLayoutProps } from './playerTypes';
 import {
   AlphaFade,
@@ -34,6 +41,10 @@ const L_MINT_PALE = '#3E9B94';
 const L_DISC_INK = '#5C1F2C';
 const L_DISC_ACTIVE = '#6C1B2F';
 const L_DISC_ROSE = '#B97483';
+
+/** 黄金分割：宽屏三栏 = .382 / .382 / .236；手机双栏 = .382 / .618。 */
+const GOLDEN = 0.382;
+const GOLDEN_MINOR = 0.236;
 
 interface LandscapePalette {
   rootBg: string;
@@ -65,18 +76,25 @@ interface LandscapePalette {
   artShadow: string;
   controlPanelBg: string;
   controlPanelBorder: string;
+  divider: string;
+  drawerBg: string;
+  drawerBorder: string;
 }
 
 /**
- * 横屏播放页：与竖屏完全独立的另一套布局系统。
- * 四个舞台统一采用：左侧 1/3 为封面且封面下方是播控按钮，右侧 2/3 整块为歌词区域，
- * 歌名与歌手居中显示在歌词区域上方。竖屏布局由 PlayerStageThemes 单独维护，不受此处影响。
+ * 横屏播放页：与竖屏完全独立的布局系统。
+ * 四套横屏布局由设置页选择（双栏 / 双栏+抽屉 / 三栏 / 沉浸歌词），
+ * 四个舞台只负责材质与配色，共用同一骨架：
+ * - 手机横屏（compact）默认双栏，左 38.2% 封面与播控，右 61.8% 歌词；
+ * - 宽屏（≥1080dp）三栏按 38.2 / 38.2 / 23.6 分给封面、歌词、详情与待播；
+ * - 沉浸歌词把歌词铺满全宽，封面缩为左上角小图，适合横放与车载。
  */
 export function PlayerLandscape(props: PlayerLayoutProps) {
   const { width, height } = useWindowDimensions();
-  const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
+  const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus, queue } =
+    props;
+  const currentIndex = props.currentIndex;
   const playing = props.status === 'playing' || props.status === 'buffering';
-  // v0.31：歌名大小可调（默认 1），横屏歌名适度缩小
   const titleScale = props.titleScale ?? 1;
 
   const isMint = props.layout === 'minimal';
@@ -87,35 +105,63 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   // 以屏幕高度区分手机横屏与平板横屏：手机横屏高度通常 < 520dp
   const compact = height < 520;
   const wide = !compact && width >= 1080;
-  const lyricsCompact = compact;
-  const pad = wide ? 32 : compact ? 14 : 24;
-  const gap = wide ? 28 : compact ? 18 : 24;
 
+  const requested = props.landscapeLayout;
+  const immersive = lyricsFocus || requested === 'immersive';
+  // 三栏需要宽屏；手机横屏空间不足时自动用「双栏 + 抽屉」承接
+  const threePane = !immersive && requested === 'threepane' && wide;
+  const drawerMode =
+    !immersive &&
+    (requested === 'drawer' || (requested === 'threepane' && !wide));
+  const titleOnCover = props.landscapeTitleOnCover;
+
+  const pad = wide ? 32 : compact ? 16 : 24;
+  const gap = wide ? 28 : compact ? 18 : 24;
   const bottomPad = props.insetBottom + (compact ? 8 : 14);
   const topBarHeight = props.insetTop + (compact ? 40 : 56);
-  const bodyHeight = Math.max(160, height - topBarHeight - bottomPad);
+  const bodyHeight = Math.max(150, height - topBarHeight - bottomPad);
   const usableWidth = width - pad * 2;
-  const showArt = !lyricsFocus;
-  const columnsWidth = usableWidth - gap;
-  const baseLeftPane = columnsWidth / 3;
-  const baseRightPane = columnsWidth - baseLeftPane;
-  const leftPaneWidth = showArt ? baseLeftPane : 0;
-  const rightPaneWidth = showArt ? baseRightPane : usableWidth;
-  const footerHeight = compact ? 96 : 106;
-  const artGap = compact ? 8 : 12;
+
+  // 分栏宽度：三栏 38.2/38.2/23.6，双栏 38.2/61.8
+  const columnsWidth = usableWidth - gap * 2;
+  const threeLeftWidth = columnsWidth * GOLDEN;
+  const threeRightWidth = columnsWidth * GOLDEN_MINOR;
+  const threeMidWidth = columnsWidth - threeLeftWidth - threeRightWidth;
+  const twoColumnsWidth = usableWidth - gap;
+  const leftPaneWidth = threePane ? threeLeftWidth : twoColumnsWidth * GOLDEN;
+  const lyricsPaneWidth = threePane
+    ? threeMidWidth
+    : twoColumnsWidth - leftPaneWidth;
+
+  // 左栏：封面 + 歌名 + 播控
+  const footerHeight = compact ? 96 : 108;
+  const metaHeight = titleOnCover ? 0 : compact ? 46 : 56;
+  const artGap = compact ? 6 : 10;
   const artSize = Math.max(
-    84,
+    72,
     Math.min(
-      baseLeftPane - (compact ? 12 : 18),
-      bodyHeight - footerHeight - artGap - (compact ? 4 : 8),
-      wide ? 300 : compact ? 232 : 272,
+      leftPaneWidth - (compact ? 24 : 32),
+      bodyHeight - footerHeight - metaHeight - artGap,
+      wide ? 320 : compact ? 240 : 280,
     ),
   );
-  const narrowControls = leftPaneWidth > 0 && leftPaneWidth < 240;
-  const controlWidth = Math.min(leftPaneWidth, 320);
-  const lyricsWidth = isGlass
-    ? Math.max(150, rightPaneWidth - (compact ? 28 : 44))
-    : Math.max(180, rightPaneWidth - (isDisc ? 28 : 16));
+  const narrowControls = leftPaneWidth < 260;
+  const controlWidth = Math.min(leftPaneWidth - (compact ? 8 : 16), 320);
+
+  // 抽屉宽度：覆盖右侧约 1/3，不重排歌词
+  const drawerWidth = Math.min(336, Math.max(236, width * 0.36));
+  const drawerAnim = useRef(new Animated.Value(props.drawerOpen ? 0 : 1)).current;
+  useEffect(() => {
+    Animated.timing(drawerAnim, {
+      toValue: props.drawerOpen && drawerMode ? 0 : 1,
+      duration: 220,
+      useNativeDriver: true,
+    }).start();
+  }, [props.drawerOpen, drawerMode, drawerAnim]);
+  const drawerTranslate = drawerAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, drawerWidth + 24],
+  });
 
   // 封面舞台：从当前封面提取主色作为整屏底色
   const [coverColor, setCoverColor] = useState<string | null>(null);
@@ -179,6 +225,9 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         artShadow: '#4C8E88',
         controlPanelBg: 'transparent',
         controlPanelBorder: 'transparent',
+        divider: 'rgba(11,123,117,0.14)',
+        drawerBg: 'rgba(255,255,255,0.94)',
+        drawerBorder: 'rgba(11,123,117,0.16)',
       }
     : isGlass
     ? {
@@ -214,6 +263,9 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         artShadow: '#000000',
         controlPanelBg: 'rgba(255,255,255,0.1)',
         controlPanelBorder: 'rgba(255,255,255,0.32)',
+        divider: 'rgba(255,255,255,0.2)',
+        drawerBg: 'rgba(20,14,44,0.84)',
+        drawerBorder: 'rgba(255,255,255,0.28)',
       }
     : isDisc
     ? {
@@ -244,6 +296,9 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         artShadow: '#7A3248',
         controlPanelBg: 'rgba(255,255,255,0.42)',
         controlPanelBorder: 'rgba(108,27,47,0.12)',
+        divider: 'rgba(108,27,47,0.16)',
+        drawerBg: 'rgba(255,246,245,0.95)',
+        drawerBorder: 'rgba(108,27,47,0.16)',
       }
     : {
         rootBg: panelBase,
@@ -274,9 +329,28 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         artShadow: '#000000',
         controlPanelBg: 'rgba(6,12,24,0.3)',
         controlPanelBorder: 'rgba(255,255,255,0.16)',
+        divider: 'rgba(255,255,255,0.16)',
+        drawerBg: 'rgba(9,16,30,0.78)',
+        drawerBorder: 'rgba(255,255,255,0.18)',
       };
 
-  const renderLyrics = (areaWidth: number) => {
+  const panelPalette: PanelPalette = {
+    title: palette.title,
+    muted: palette.muted,
+    accent: palette.activeTint,
+    divider: palette.divider,
+    surface: palette.drawerBg,
+    surfaceBorder: palette.drawerBorder,
+  };
+
+  const lyricsCompact = compact;
+
+  /** 歌词渲染：块宽由外层按黄金比例算好，行内左对齐，整块居中。 */
+  const renderLyrics = (
+    areaWidth: number,
+    scale: number,
+    immersiveStyle: boolean,
+  ) => {
     if (lines.length === 0) {
       return (
         <LyricsPlaceholder
@@ -292,31 +366,44 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         />
       );
     }
-    // v0.31：横屏歌词区占 2/3，空间充足，固定显示 6 行（上下各 3 行）形成呼吸感，
-    // 不再受手机横屏 compact 的 3 行限制。
-    const landscapeLineCount = compact ? 5 : 7;
+    const landscapeLineCount = immersiveStyle ? (compact ? 5 : 9) : compact ? 5 : 7;
     const common = {
       lines,
       activeIndex: activeLineIndex,
       maxWidth: areaWidth,
       compact: lyricsCompact,
       lyricColor: props.lyricColor,
-      lyricScale: props.lyricScale,
+      lyricScale: scale,
       onPressLine: (line: LyricLine) => props.onSeek(line.time),
     };
     if (isMint) {
       return <MintLyrics {...common} lineCount={landscapeLineCount} />;
     }
     if (isGlass) {
-      return <GlassLyrics {...common} radiusCount={Math.floor(landscapeLineCount / 2)} />;
+      return (
+        <GlassLyrics
+          {...common}
+          radiusCount={Math.floor(landscapeLineCount / 2)}
+        />
+      );
     }
     if (isDisc) {
-      return <KineticLyrics {...common} lineCount={landscapeLineCount} width={Math.min(areaWidth, 560)} />;
+      return (
+        <KineticLyrics
+          {...common}
+          lineCount={landscapeLineCount}
+          width={Math.min(areaWidth, 560)}
+        />
+      );
     }
     return <EditorialLyrics {...common} lineCount={landscapeLineCount} />;
   };
 
-  const glassPanel = (areaWidth: number, minimal = false) => (
+  const glassPanel = (
+    blockWidth: number,
+    node: React.ReactNode,
+    minimal = false,
+  ) => (
     <View style={[styles.glassPanel, minimal ? styles.phoneGlassPanel : null]}>
       <View pointerEvents="none" style={styles.glassPanelSheen} />
       <View pointerEvents="none" style={styles.glassPanelSheenLower} />
@@ -328,17 +415,61 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           <SpectrumBars playing={playing} count={29} height={22} />
         </View>
       ) : null}
-      <View style={styles.flex}>{renderLyrics(areaWidth)}</View>
+      <View style={styles.glassBody}>
+        <View style={{ flex: 1, width: blockWidth, alignSelf: 'center' }}>
+          {node}
+        </View>
+      </View>
       {!minimal ? (
         <View style={styles.glassWave}>
           <NeonWave
-            width={Math.min(areaWidth, 300)}
+            width={Math.min(blockWidth, 300)}
             height={30}
             playing={playing}
           />
         </View>
       ) : null}
     </View>
+  );
+
+  /** 按可用列宽生成居中的歌词块；玻璃舞台额外套材质面板。 */
+  const lyricsArea = (paneWidth: number, immersiveStyle = false) => {
+    const maxBlock = immersiveStyle
+      ? wide
+        ? 720
+        : compact
+        ? 520
+        : 620
+      : 460;
+    const blockWidth = Math.max(
+      160,
+      Math.min(paneWidth * (immersiveStyle ? 0.94 : 0.9), maxBlock),
+    );
+    const scale = props.lyricScale * (immersiveStyle ? 1.12 : 1);
+    const node = renderLyrics(blockWidth, scale, immersiveStyle);
+    if (isGlass) {
+      return glassPanel(blockWidth, node, compact);
+    }
+    return (
+      <View style={styles.lyricsWrap}>
+        <View style={{ flex: 1, width: blockWidth }}>{node}</View>
+      </View>
+    );
+  };
+
+  const artRadius = isDisc ? artSize / 2 : isGlass ? 26 : 22;
+  const coverTitle = (
+    <Text
+      numberOfLines={2}
+      style={[
+        styles.coverTitle,
+        {
+          fontSize: Math.round((compact ? 15 : wide ? 21 : 18) * titleScale),
+        },
+      ]}
+    >
+      {track.title}
+    </Text>
   );
 
   const artNode = (
@@ -348,7 +479,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         {
           width: artSize,
           height: artSize,
-          borderRadius: isDisc ? artSize / 2 : isGlass ? 26 : 22,
+          borderRadius: artRadius,
           backgroundColor: palette.artBg,
           borderColor: palette.artBorder,
           borderWidth: isGlass ? 1.2 : 0,
@@ -380,36 +511,57 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           ) : null}
         </>
       )}
+      {titleOnCover ? (
+        <>
+          <View
+            pointerEvents="none"
+            style={[
+              styles.coverScrim,
+              { borderBottomLeftRadius: artRadius, borderBottomRightRadius: artRadius },
+            ]}
+          >
+            <VerticalGradient
+              from="rgba(0,0,0,0)"
+              to="rgba(0,0,0,0.78)"
+            />
+          </View>
+          <View style={styles.coverMeta} pointerEvents="box-none">
+            {coverTitle}
+            <ArtistLink
+              artist={track.artist}
+              color="rgba(255,255,255,0.9)"
+              size={Math.round(
+                (compact ? 11 : wide ? 13 : 12) * titleScale,
+              )}
+              onPress={props.onSearchArtist}
+            />
+          </View>
+        </>
+      ) : null}
     </View>
   );
 
-  const headerNode = (
-    <View style={[styles.lyricsHeader, { paddingBottom: compact ? 14 : 20 }]}>
+  const metaBelow = titleOnCover ? null : (
+    <View style={styles.metaBelow}>
       <Text
         numberOfLines={1}
         style={[
-          styles.lyricsHeaderTitle,
+          styles.metaBelowTitle,
           {
             color: palette.title,
-            // v0.31：横屏歌名适度缩小（原 compact19/wide25/normal22 → 16/21/19），受 titleScale 调节
-            fontSize: Math.round((compact ? 16 : wide ? 21 : 19) * titleScale),
+            fontSize: Math.round((compact ? 15 : wide ? 21 : 18) * titleScale),
           },
         ]}
       >
         {track.title}
       </Text>
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.lyricsHeaderArtist,
-          {
-            color: palette.textMuted,
-            fontSize: Math.round((compact ? 11 : wide ? 13 : 12) * titleScale),
-          },
-        ]}
-      >
-        {track.artist}
-      </Text>
+      <ArtistLink
+        artist={track.artist}
+        color={palette.textMuted}
+        size={Math.round((compact ? 11 : wide ? 13 : 12) * titleScale)}
+        style={{ marginTop: 3 }}
+        onPress={props.onSearchArtist}
+      />
     </View>
   );
 
@@ -482,9 +634,8 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     </Pressable>
   );
 
-  return (
-    <View style={[styles.flex, { backgroundColor: palette.rootBg }]}>
-      {/* 背景层：按舞台切换材质，布局与竖屏无关 */}
+  const background = (
+    <>
       {isMint ? (
         <>
           <VerticalGradient from="#FFFFFF" to="#E7F7F3" />
@@ -608,6 +759,105 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           />
         </>
       ) : null}
+    </>
+  );
+
+  // 沉浸歌词：全屏大字 + 左上角迷你封面 + 底部细条播控
+  if (immersive) {
+    return (
+      <View style={[styles.flex, { backgroundColor: palette.rootBg }]}>
+        {background}
+        <View
+          style={[
+            styles.flex,
+            { paddingBottom: props.insetBottom + (compact ? 8 : 14) },
+          ]}
+        >
+          <View
+            style={[
+              styles.immersiveTop,
+              {
+                paddingTop: props.insetTop + (compact ? 6 : 10),
+                paddingHorizontal: pad,
+              },
+            ]}
+          >
+            <Cover
+              uri={track.artworkUri}
+              title={track.title}
+              size={compact ? 40 : 52}
+              borderRadius={compact ? 10 : 12}
+            />
+            <View style={styles.immersiveMeta}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.immersiveTitle,
+                  {
+                    color: palette.title,
+                    fontSize: Math.round(
+                      (compact ? 15 : wide ? 21 : 18) * titleScale,
+                    ),
+                  },
+                ]}
+              >
+                {track.title}
+              </Text>
+              <ArtistLink
+                artist={track.artist}
+                color={palette.textMuted}
+                size={Math.round(
+                  (compact ? 11 : wide ? 13 : 12) * titleScale,
+                )}
+                style={{ marginTop: 2 }}
+                onPress={props.onSearchArtist}
+              />
+            </View>
+            {stageButton}
+            {closeButton}
+          </View>
+          <View style={styles.immersiveLyrics}>
+            {lyricsArea(usableWidth, true)}
+          </View>
+          <View
+            style={[styles.immersiveFooter, { paddingHorizontal: pad }]}
+          >
+            <View style={{ width: Math.min(usableWidth, 560) }}>
+              {footer(compact, true)}
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  const upcomingCount = Math.max(0, queue.length - 1 - currentIndex);
+  const drawerLabel =
+    upcomingCount > 0 || queue.length > 1
+      ? `接下来 ${upcomingCount} 首`
+      : '歌曲详情';
+
+  const leftPane = (
+    <View style={[styles.leftColumn, { width: leftPaneWidth }]}>
+      {artNode}
+      {metaBelow}
+      <View
+        style={[
+          styles.leftControls,
+          {
+            width: controlWidth,
+            marginTop: titleOnCover ? artGap : compact ? 4 : 6,
+          },
+        ]}
+      >
+        {footer(compact, true, narrowControls)}
+      </View>
+    </View>
+  );
+
+  return (
+    <View style={[styles.flex, { backgroundColor: palette.rootBg }]}>
+      {background}
 
       <View
         style={[
@@ -626,7 +876,37 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           ]}
         >
           {closeButton}
-          {wide ? (
+          {drawerMode ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="展开歌曲详情与待播列表"
+              accessibilityState={{ expanded: props.drawerOpen }}
+              onPress={props.onToggleDrawer}
+              style={({ pressed }) => [
+                styles.drawerTrigger,
+                {
+                  backgroundColor: palette.closeBg,
+                  borderColor: palette.closeBorder,
+                  opacity: pressed ? 0.65 : 1,
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.drawerTriggerText,
+                  { color: palette.closeTint },
+                ]}
+              >
+                {drawerLabel}
+              </Text>
+              <Icon
+                name="chevronRight"
+                size={14}
+                color={palette.closeTint}
+              />
+            </Pressable>
+          ) : wide ? (
             <Text
               numberOfLines={1}
               style={[styles.topBarCaption, { color: palette.textMuted }]}
@@ -640,36 +920,101 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         <View
           style={[styles.flex, styles.bodyRow, { paddingHorizontal: pad, gap }]}
         >
-          {showArt ? (
-            <View style={[styles.leftColumn, { width: leftPaneWidth }]}>
-              {artNode}
+          {leftPane}
+          {threePane ? (
+            <>
               <View
                 style={[
-                  styles.leftControls,
-                  { width: controlWidth, marginTop: artGap },
+                  styles.midColumn,
+                  {
+                    width: threeMidWidth,
+                    borderLeftColor: palette.divider,
+                    borderRightColor: palette.divider,
+                  },
                 ]}
               >
-                {footer(compact, true, narrowControls)}
+                {lyricsArea(threeMidWidth - 24)}
               </View>
+              <View style={[styles.threeRight, { width: threeRightWidth }]}>
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.panelScroll}
+                >
+                  <LandscapeInfoPanel
+                    track={track}
+                    queue={queue}
+                    currentIndex={currentIndex}
+                    repeat={props.repeat}
+                    shuffle={props.shuffle}
+                    sourceLabel={props.sourceLabel}
+                    palette={panelPalette}
+                    titleScale={titleScale}
+                    compact={compact}
+                    upNextLimit={3}
+                    onSearchArtist={props.onSearchArtist}
+                    onJumpTo={props.onJumpTo}
+                    onOpenQueue={props.onOpenQueue}
+                  />
+                </ScrollView>
+              </View>
+            </>
+          ) : (
+            <View style={[styles.rightColumn, { width: lyricsPaneWidth }]}>
+              {lyricsArea(lyricsPaneWidth)}
             </View>
-          ) : null}
-          <View style={[styles.rightColumn, { width: rightPaneWidth }]}>
-            {headerNode}
-            {isGlass ? (
-              glassPanel(lyricsWidth, compact)
-            ) : (
-              <View style={styles.flex}>{renderLyrics(lyricsWidth)}</View>
-            )}
-            {lyricsFocus ? (
-              <View style={styles.focusFooter}>
-                <View style={{ width: Math.min(rightPaneWidth, 560) }}>
-                  {footer(compact, true)}
-                </View>
-              </View>
-            ) : null}
-          </View>
+          )}
         </View>
       </View>
+
+      {drawerMode ? (
+        <>
+          {props.drawerOpen ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="关闭歌曲详情抽屉"
+              onPress={props.onCloseDrawer}
+              style={styles.drawerScrim}
+            />
+          ) : null}
+          <Animated.View
+            pointerEvents={props.drawerOpen ? 'auto' : 'none'}
+            style={[
+              styles.drawer,
+              {
+                width: drawerWidth,
+                backgroundColor: palette.drawerBg,
+                borderLeftColor: palette.drawerBorder,
+                paddingTop: props.insetTop + (compact ? 10 : 16),
+                paddingBottom: props.insetBottom + (compact ? 8 : 14),
+                transform: [{ translateX: drawerTranslate }],
+              },
+            ]}
+          >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.panelScroll}
+            >
+              <LandscapeInfoPanel
+                track={track}
+                queue={queue}
+                currentIndex={currentIndex}
+                repeat={props.repeat}
+                shuffle={props.shuffle}
+                sourceLabel={props.sourceLabel}
+                palette={panelPalette}
+                titleScale={titleScale}
+                compact={compact}
+                upNextLimit={compact ? 4 : 5}
+                showHeader
+                onSearchArtist={props.onSearchArtist}
+                onJumpTo={props.onJumpTo}
+                onOpenQueue={props.onOpenQueue}
+                onCloseDrawer={props.onCloseDrawer}
+              />
+            </ScrollView>
+          </Animated.View>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -692,6 +1037,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
   },
+  drawerTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 30,
+    maxWidth: '56%',
+    paddingHorizontal: 12,
+    borderRadius: 15,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  drawerTriggerText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
   bodyRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
@@ -706,30 +1066,28 @@ const styles = StyleSheet.create({
   rightColumn: {
     flexDirection: 'column',
   },
-  lyricsHeader: {
+  lyricsWrap: {
+    flex: 1,
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingBottom: 8,
+    justifyContent: 'center',
   },
-  lyricsHeaderTitle: {
-    fontWeight: '800',
-    letterSpacing: 0.3,
-    textAlign: 'center',
+  midColumn: {
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
   },
-  lyricsHeaderArtist: {
-    marginTop: 2,
-    fontWeight: '500',
-    textAlign: 'center',
+  threeRight: {
+    paddingLeft: 2,
+  },
+  panelScroll: {
+    flexGrow: 1,
   },
   focusFooter: {
     alignItems: 'center',
     paddingTop: 8,
   },
-  phoneGlassPanel: {
-    borderRadius: 22,
-    paddingHorizontal: 10,
-    paddingVertical: 2,
-  },
+  /* 封面与歌名 */
   artFrame: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -746,6 +1104,88 @@ const styles = StyleSheet.create({
     bottom: 4,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.26)',
+  },
+  coverScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '58%',
+    overflow: 'hidden',
+  },
+  coverMeta: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+    alignItems: 'center',
+  },
+  coverTitle: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    letterSpacing: 0.3,
+    textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.45)',
+    textShadowRadius: 8,
+    textShadowOffset: { width: 0, height: 1 },
+  },
+  metaBelow: {
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    maxWidth: '100%',
+  },
+  metaBelowTitle: {
+    fontWeight: '800',
+    letterSpacing: 0.3,
+    textAlign: 'center',
+  },
+  /* 沉浸歌词 */
+  immersiveTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  immersiveMeta: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 4,
+    marginRight: 4,
+  },
+  immersiveTitle: {
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  immersiveLyrics: {
+    flex: 1,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+  },
+  immersiveFooter: {
+    alignItems: 'center',
+  },
+  /* 抽屉 */
+  drawerScrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.24)',
+  },
+  drawer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    shadowColor: '#000000',
+    shadowOpacity: 0.28,
+    shadowRadius: 24,
+    shadowOffset: { width: -8, height: 0 },
+    elevation: 18,
   },
   backdropFade: {
     position: 'absolute',
@@ -817,9 +1257,17 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 2,
   },
+  glassBody: {
+    flex: 1,
+  },
   glassWave: {
     alignItems: 'center',
     paddingTop: 2,
     paddingBottom: 2,
+  },
+  phoneGlassPanel: {
+    borderRadius: 22,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
   },
 });

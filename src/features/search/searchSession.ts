@@ -34,3 +34,16 @@ export function clearSearchCache(): void {
   searchCache.ended = false;
   searchCache.scrollOffset = 0;
 }
+
+/**
+ * 从播放页等外部入口发起搜索：写入会话缓存后切到搜索 Tab，
+ * 搜索页重新挂载时直接以该关键词搜索（如点击歌手名查看其全部歌曲）。
+ */
+export function startSearch(query: string): void {
+  searchCache.query = query.trim();
+  searchCache.result = null;
+  searchCache.page = 1;
+  searchCache.visibleLimit = SEARCH_INITIAL_VISIBLE;
+  searchCache.ended = false;
+  searchCache.scrollOffset = 0;
+}

@@ -113,6 +113,9 @@ export function RootNavigator() {
     if (route.name === 'lyricPicker') {
       return <LyricPickerScreen />;
     }
+    if (route.name === 'search') {
+      return <SearchScreen inStack />;
+    }
     if (route.name === 'settings') {
       return <SettingsScreen />;
     }
@@ -211,7 +214,7 @@ export function RootNavigator() {
   );
 
   // 横屏独立界面：左侧固定导航栏 + 右侧页面展示区，播放页仍由独立横屏系统全屏接管
-  if (isLandscape && current?.name !== 'player') {
+  if (isLandscape && current?.name !== 'player' && current?.name !== 'search') {
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
         <PlayerEnhancements />

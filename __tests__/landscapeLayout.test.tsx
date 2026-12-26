@@ -1,0 +1,248 @@
+import React from 'react';
+import ReactTestRenderer from 'react-test-renderer';
+import { Text, View } from 'react-native';
+import type { Track } from '../src/core/types';
+
+let mockStoredSettings: string | null = null;
+
+jest.mock('../src/native/bridge', () => ({
+  storageGet: jest.fn(async () => mockStoredSettings),
+  storageSet: jest.fn(async () => {}),
+  storageRemove: jest.fn(async () => {}),
+}));
+
+jest.mock('../src/design/theme', () => ({
+  useTheme: () => ({
+    mode: 'light',
+    colors: {
+      accentSoft: '#eef',
+      text: '#111111',
+      textMuted: '#777777',
+      accent: '#3355ff',
+      onAccent: '#ffffff',
+    },
+    reducedMotion: true,
+  }),
+}));
+
+import {
+  DEFAULT_SETTINGS,
+  SettingsProvider,
+  useSettings,
+} from '../src/core/settings/SettingsProvider';
+import { LandscapeInfoPanel } from '../src/features/player/LandscapePanels';
+
+const makeTrack = (index: number): Track => ({
+  id: `t-${index}`,
+  source: 'plugin',
+  title: `歌曲 ${index}`,
+  artist: '阿明',
+  album: '测试专辑',
+  duration: 180000 + index * 1000,
+  uri: `https://example.com/${index}.mp3`,
+  artworkUri: `https://example.com/${index}.jpg`,
+  pluginId: 'yuune-bilibili',
+});
+
+const palette = {
+  title: '#111111',
+  muted: '#777777',
+  accent: '#3355ff',
+  divider: '#dddddd',
+  surface: '#ffffff',
+  surfaceBorder: '#cccccc',
+};
+
+describe('横屏布局默认项', () => {
+  it('默认采用双栏+抽屉，歌名叠在封面上', () => {
+    expect(DEFAULT_SETTINGS.appearance.landscapeLayout).toBe('drawer');
+    expect(DEFAULT_SETTINGS.appearance.landscapeTitleOnCover).toBe(true);
+  });
+
+  it('设置页提供四种横屏布局与歌名位置开关', () => {
+    const fs = require('fs');
+    const source = fs.readFileSync(
+      'src/features/settings/SettingsScreen.tsx',
+      'utf8',
+    );
+    ['split', 'drawer', 'threepane', 'immersive'].forEach(value => {
+      expect(source).toContain(`value: '${value}'`);
+    });
+    expect(source).toContain('landscapeLayout');
+    expect(source).toContain('landscapeTitleOnCover');
+  });
+
+  it('旧设置缺失字段时补默认值，非法值回退', async () => {
+    mockStoredSettings = JSON.stringify({
+      appearance: {
+        themeMode: 'dark',
+        landscapeLayout: 'unknown-layout',
+        defaultLayout: 'disc',
+      },
+    });
+    let snapshot: ReturnType<typeof useSettings>['settings'] | null = null;
+    const Probe = () => {
+      snapshot = useSettings().settings;
+      return null;
+    };
+    let tree: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(
+        <SettingsProvider>
+          <Probe />
+        </SettingsProvider>,
+      );
+    });
+    expect(snapshot).not.toBeNull();
+    expect(snapshot!.appearance.themeMode).toBe('dark');
+    expect(snapshot!.appearance.defaultLayout).toBe('disc');
+    expect(snapshot!.appearance.landscapeLayout).toBe('drawer');
+    expect(snapshot!.appearance.landscapeTitleOnCover).toBe(true);
+    await ReactTestRenderer.act(async () => {
+      tree!.unmount();
+    });
+  });
+
+  it('合法横屏布局与关闭歌名叠封面会被保留', async () => {
+    mockStoredSettings = JSON.stringify({
+      appearance: {
+        landscapeLayout: 'threepane',
+        landscapeTitleOnCover: false,
+      },
+    });
+    let snapshot: ReturnType<typeof useSettings>['settings'] | null = null;
+    const Probe = () => {
+      snapshot = useSettings().settings;
+      return null;
+    };
+    let tree: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(
+        <SettingsProvider>
+          <Probe />
+        </SettingsProvider>,
+      );
+    });
+    expect(snapshot!.appearance.landscapeLayout).toBe('threepane');
+    expect(snapshot!.appearance.landscapeTitleOnCover).toBe(false);
+    await ReactTestRenderer.act(async () => {
+      tree!.unmount();
+    });
+  });
+});
+
+describe('横屏详情 / 待播面板', () => {
+  const queue = Array.from({ length: 5 }, (_, i) => makeTrack(i + 1));
+
+  const renderPanel = (overrides?: {
+    repeat?: 'off' | 'all' | 'one';
+    upNextLimit?: number;
+  }) => {
+    const onSearchArtist = jest.fn();
+    const onJumpTo = jest.fn();
+    const onOpenQueue = jest.fn();
+    const onCloseDrawer = jest.fn();
+    let tree: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(
+        <View>
+          <LandscapeInfoPanel
+            track={queue[3]}
+            queue={queue}
+            currentIndex={3}
+            repeat={overrides?.repeat ?? 'all'}
+            shuffle={false}
+            sourceLabel="Bilibili 4.4.0"
+            palette={palette}
+            titleScale={1}
+            compact={false}
+            upNextLimit={overrides?.upNextLimit ?? 3}
+            showHeader
+            onSearchArtist={onSearchArtist}
+            onJumpTo={onJumpTo}
+            onOpenQueue={onOpenQueue}
+            onCloseDrawer={onCloseDrawer}
+          />
+        </View>,
+      );
+    });
+    return {
+      tree: tree!,
+      onSearchArtist,
+      onJumpTo,
+      onOpenQueue,
+      onCloseDrawer,
+    };
+  };
+
+  const texts = (tree: ReactTestRenderer.ReactTestRenderer) =>
+    tree.root
+      .findAllByType(Text)
+      .map(node => Array.isArray(node.props.children)
+        ? node.props.children.join('')
+        : String(node.props.children));
+
+  it('展示专辑、来源与时长，并列出循环补位的待播', () => {
+    const { tree } = renderPanel();
+    const all = texts(tree).join('|');
+    expect(all).toContain('歌曲 4');
+    expect(all).toContain('测试专辑');
+    expect(all).toContain('Bilibili 4.4.0');
+    expect(all).toContain('3:04');
+    // currentIndex=3，列表循环：4 → 0 → 1
+    const labels = Array.from(
+      new Set(
+        tree.root
+          .findAll(
+            node =>
+              node.props.accessibilityLabel &&
+              String(node.props.accessibilityLabel).startsWith('播放 歌曲'),
+          )
+          .map(node => String(node.props.accessibilityLabel)),
+      ),
+    );
+    expect(labels).toEqual(['播放 歌曲 5', '播放 歌曲 1', '播放 歌曲 2']);
+    expect(texts(tree).join('|')).toContain('播放队列 · 5 首');
+  });
+
+  it('点击歌手、待播与播放队列分别触发回调', () => {
+    const { tree, onSearchArtist, onJumpTo, onOpenQueue } = renderPanel();
+    const press = (label: string) => {
+      const target = tree.root
+        .findAll(node => node.props.accessibilityLabel === label)
+        .find(node => typeof node.props.onPress === 'function');
+      expect(target).toBeDefined();
+      target!.props.onPress();
+    };
+    ReactTestRenderer.act(() => {
+      press('搜索歌手 阿明');
+    });
+    expect(onSearchArtist).toHaveBeenCalledWith('阿明');
+
+    ReactTestRenderer.act(() => {
+      press('播放 歌曲 5');
+    });
+    expect(onJumpTo).toHaveBeenCalledWith(4);
+
+    ReactTestRenderer.act(() => {
+      press('查看全部播放队列');
+    });
+    expect(onOpenQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('顺序播放时待播不越过队尾', () => {
+    const { tree } = renderPanel({ repeat: 'off', upNextLimit: 3 });
+    const labels = Array.from(
+      new Set(
+        tree.root
+          .findAll(
+            node =>
+              node.props.accessibilityLabel &&
+              String(node.props.accessibilityLabel).startsWith('播放 歌曲'),
+          )
+          .map(node => String(node.props.accessibilityLabel)),
+      ),
+    );
+    expect(labels).toEqual(['播放 歌曲 5']);
+  });
+});

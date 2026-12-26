@@ -23,7 +23,8 @@ export type Route =
       kind: 'album' | 'artist' | 'favorites' | 'recent';
       value?: string;
     }
-  | { name: 'lyricPicker' };
+  | { name: 'lyricPicker' }
+  | { name: 'search' };
 
 interface NavigationContextValue {
   tab: TabName;

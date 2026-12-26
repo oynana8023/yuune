@@ -14,6 +14,7 @@ import { usePlugins } from '../../core/plugins/PluginProvider';
 import {
   useSettings,
   type BackdropTheme,
+  type LandscapeLayout,
   type ThemePreference,
 } from '../../core/settings/SettingsProvider';
 import type { PlayerLayout, RepeatMode } from '../../core/types';
@@ -374,6 +375,41 @@ export function SettingsScreen() {
               },
               undefined,
               4,
+            )}
+            {renderSegmented(
+              '横屏播放布局',
+              [
+                { value: 'split', label: '双栏' },
+                { value: 'drawer', label: '抽屉' },
+                { value: 'threepane', label: '三栏' },
+                { value: 'immersive', label: '沉浸' },
+              ],
+              settings.appearance.landscapeLayout,
+              value => {
+                updateSettings(prev => ({
+                  ...prev,
+                  appearance: {
+                    ...prev.appearance,
+                    landscapeLayout: value as LandscapeLayout,
+                  },
+                }));
+              },
+              '双栏：封面 + 歌词；抽屉：双栏并可从右上展开详情与待播；三栏：宽屏常驻详情与待播（手机横屏自动用抽屉）；沉浸：全屏大字歌词',
+              4,
+            )}
+            {renderSwitchRow(
+              '横屏歌名叠在封面上',
+              settings.appearance.landscapeTitleOnCover,
+              next => {
+                updateSettings(prev => ({
+                  ...prev,
+                  appearance: {
+                    ...prev.appearance,
+                    landscapeTitleOnCover: next,
+                  },
+                }));
+              },
+              '关闭后歌名与歌手显示在封面下方（沉浸布局不受影响）',
             )}
             {renderSwitchRow(
               '封面取色主题',

@@ -20,6 +20,9 @@ export type BackdropTheme =
   | 'rain'
   | 'none';
 
+/** 横屏播放页布局：双栏 / 双栏+抽屉 / 三栏 / 沉浸歌词。 */
+export type LandscapeLayout = 'split' | 'drawer' | 'threepane' | 'immersive';
+
 export interface AppSettings {
   appearance: {
     themeMode: ThemePreference;
@@ -27,6 +30,9 @@ export interface AppSettings {
     reducedMotion: boolean;
     defaultLayout: PlayerLayout;
     backdropTheme: BackdropTheme;
+    landscapeLayout: LandscapeLayout;
+    /** 横屏歌名/歌手叠在封面底部渐变上（false 则放在封面下方）。 */
+    landscapeTitleOnCover: boolean;
   };
   playback: {
     defaultRepeat: RepeatMode;
@@ -50,6 +56,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     reducedMotion: false,
     defaultLayout: 'cover',
     backdropTheme: 'snow',
+    landscapeLayout: 'drawer',
+    landscapeTitleOnCover: true,
   },
   playback: {
     defaultRepeat: 'all',
@@ -76,6 +84,12 @@ const BACKDROP_THEMES: BackdropTheme[] = [
   'firefly',
   'rain',
   'none',
+];
+const LANDSCAPE_LAYOUTS: LandscapeLayout[] = [
+  'split',
+  'drawer',
+  'threepane',
+  'immersive',
 ];
 
 function mergeSettings(raw: unknown): AppSettings {
@@ -115,6 +129,15 @@ function mergeSettings(raw: unknown): AppSettings {
       )
         ? (appearance.backdropTheme as BackdropTheme)
         : DEFAULT_SETTINGS.appearance.backdropTheme,
+      landscapeLayout: LANDSCAPE_LAYOUTS.includes(
+        appearance.landscapeLayout as LandscapeLayout,
+      )
+        ? (appearance.landscapeLayout as LandscapeLayout)
+        : DEFAULT_SETTINGS.appearance.landscapeLayout,
+      landscapeTitleOnCover:
+        typeof appearance.landscapeTitleOnCover === 'boolean'
+          ? appearance.landscapeTitleOnCover
+          : DEFAULT_SETTINGS.appearance.landscapeTitleOnCover,
     },
     playback: {
       defaultRepeat: REPEAT_MODES.includes(playback.defaultRepeat as RepeatMode)

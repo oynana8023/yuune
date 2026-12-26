@@ -1,4 +1,5 @@
 import type { SleepTimerState } from '../../core/player/PlayerProvider';
+import type { LandscapeLayout } from '../../core/settings/SettingsProvider';
 import type {
   LyricLine,
   PlaybackStatus,
@@ -18,6 +19,17 @@ export interface PlayerLayoutProps {
   layout: PlayerLayout;
   /** 沉浸歌词模式：隐藏底部动作坞、收起按钮改为退出歌词模式 */
   lyricsFocus: boolean;
+  /** 横屏布局偏好（设置页可选） */
+  landscapeLayout: LandscapeLayout;
+  /** 横屏歌名是否叠在封面底部渐变上 */
+  landscapeTitleOnCover: boolean;
+  /** 全量播放队列与当前下标（横屏待播列表 / 三栏右栏使用） */
+  queue: Track[];
+  currentIndex: number;
+  /** 当前曲目来源标签（如「Bilibili 4.4.0」或「本地音乐」） */
+  sourceLabel: string;
+  /** 横屏抽屉是否展开（展开时禁用手势切歌） */
+  drawerOpen: boolean;
   lines: LyricLine[];
   activeLineIndex: number;
   lyricsLoading: boolean;
@@ -43,4 +55,9 @@ export interface PlayerLayoutProps {
   onCycleLayout: () => void;
   onOpenMore: () => void;
   onSearchLyrics: () => void;
+  onJumpTo: (index: number) => void;
+  onOpenQueue: () => void;
+  onToggleDrawer: () => void;
+  onCloseDrawer: () => void;
+  onSearchArtist: (artist: string) => void;
 }
