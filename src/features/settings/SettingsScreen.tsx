@@ -50,15 +50,6 @@ interface Option {
   label: string;
 }
 
-const LYRIC_PALETTE: { label: string; value: string | null }[] = [
-  { label: '自动', value: null },
-  { label: '白色', value: '#FFFFFF' },
-  { label: '樱粉', value: '#FF9BB8' },
-  { label: '青蓝', value: '#5CE1E6' },
-  { label: '暖金', value: '#F7C873' },
-  { label: '雾蓝', value: '#8AB4FF' },
-];
-
 export function SettingsScreen() {
   const { colors, mode } = useTheme();
   const cardTint = useCardTint();
@@ -247,44 +238,6 @@ export function SettingsScreen() {
       first,
     );
 
-  /** 步进器：− 值 ＋ */
-  const renderStepperRow = (
-    label: string,
-    value: string,
-    minusLabel: string,
-    plusLabel: string,
-    onMinus: () => void,
-    onPlus: () => void,
-    first = false,
-  ) =>
-    renderInlineRow(
-      label,
-      <View style={styles.stepper}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`减小${label}`}
-          onPress={onMinus}
-          style={[styles.stepButton, { backgroundColor: colors.surfaceAlt }]}
-        >
-          <Text style={[styles.stepButtonText, { color: colors.text }]}>
-            {minusLabel}
-          </Text>
-        </Pressable>
-        <Text style={[styles.stepValue, { color: colors.text }]}>{value}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`增大${label}`}
-          onPress={onPlus}
-          style={[styles.stepButton, { backgroundColor: colors.surfaceAlt }]}
-        >
-          <Text style={[styles.stepButtonText, { color: colors.text }]}>
-            {plusLabel}
-          </Text>
-        </Pressable>
-      </View>,
-      first,
-    );
-
   /** 文字操作行：图标 + 文案 */
   const renderActionRow = (
     icon: IconName,
@@ -403,44 +356,6 @@ export function SettingsScreen() {
       branding: { ...prev.branding, logo: kind },
     }));
   };
-
-  const patchDisplay = (
-    patch: Partial<typeof settings.playerDisplay>,
-  ) => {
-    updateSettings(prev => ({
-      ...prev,
-      playerDisplay: { ...prev.playerDisplay, ...patch },
-    }));
-  };
-
-  const resetDisplay = () => {
-    updateSettings(prev => ({
-      ...prev,
-      playerDisplay: {
-        lyricColor: null,
-        lyricScale: 1,
-        titleScale: 1,
-        ambientBlur: 14,
-        lyricDelayMs: 0,
-      },
-    }));
-    showNotice('已恢复默认显示设置');
-  };
-
-  const {
-    lyricColor,
-    lyricScale,
-    titleScale,
-    ambientBlur,
-    lyricDelayMs,
-  } = settings.playerDisplay;
-
-  const delayLabel =
-    lyricDelayMs === 0
-      ? '0.0s'
-      : `${lyricDelayMs > 0 ? '+' : '-'}${(
-          Math.abs(lyricDelayMs) / 1000
-        ).toFixed(1)}s`;
 
   return (
     <View
@@ -685,164 +600,6 @@ export function SettingsScreen() {
         )}
 
         {renderGroup(
-          'lyrics',
-          '显示',
-          <>
-            {renderInlineRow(
-              '歌词颜色',
-              <View style={styles.swatchRow}>
-                {LYRIC_PALETTE.map(item => {
-                  const selected = lyricColor === item.value;
-                  return (
-                    <Pressable
-                      key={item.label}
-                      accessibilityRole="button"
-                      accessibilityLabel={`歌词颜色 ${item.label}`}
-                      accessibilityState={{ selected }}
-                      onPress={() => patchDisplay({ lyricColor: item.value })}
-                      style={[
-                        styles.swatchOuter,
-                        {
-                          borderColor: selected
-                            ? cardTint.ink
-                            : colors.border,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.swatchInner,
-                          {
-                            backgroundColor: item.value ?? colors.textMuted,
-                          },
-                        ]}
-                      />
-                    </Pressable>
-                  );
-                })}
-              </View>,
-              true,
-            )}
-            {renderStepperRow(
-              '歌词字号',
-              `${Math.round(lyricScale * 100)}%`,
-              'A-',
-              'A+',
-              () =>
-                patchDisplay({
-                  lyricScale: Math.min(
-                    1.5,
-                    Math.max(0.8, Math.round((lyricScale - 0.1) * 10) / 10),
-                  ),
-                }),
-              () =>
-                patchDisplay({
-                  lyricScale: Math.min(
-                    1.5,
-                    Math.max(0.8, Math.round((lyricScale + 0.1) * 10) / 10),
-                  ),
-                }),
-            )}
-            {renderInlineRow(
-              '歌词延迟',
-              <View style={styles.delayControl}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="歌词提前半秒"
-                  onPress={() =>
-                    patchDisplay({
-                      lyricDelayMs: Math.max(-5000, lyricDelayMs - 500),
-                    })
-                  }
-                  style={[
-                    styles.stepButton,
-                    { backgroundColor: colors.surfaceAlt },
-                  ]}
-                >
-                  <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                    提前
-                  </Text>
-                </Pressable>
-                <Text style={[styles.stepValue, { color: colors.text }]}>
-                  {delayLabel}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="歌词延后半秒"
-                  onPress={() =>
-                    patchDisplay({
-                      lyricDelayMs: Math.min(5000, lyricDelayMs + 500),
-                    })
-                  }
-                  style={[
-                    styles.stepButton,
-                    { backgroundColor: colors.surfaceAlt },
-                  ]}
-                >
-                  <Text style={[styles.stepButtonText, { color: colors.text }]}>
-                    延后
-                  </Text>
-                </Pressable>
-                {lyricDelayMs !== 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="重置歌词延迟"
-                    onPress={() => patchDisplay({ lyricDelayMs: 0 })}
-                    style={styles.delayReset}
-                  >
-                    <Text
-                      style={[styles.delayResetText, { color: colors.accent }]}
-                    >
-                      归零
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>,
-            )}
-            {renderStepperRow(
-              '歌名字号',
-              `${Math.round(titleScale * 100)}%`,
-              'A-',
-              'A+',
-              () =>
-                patchDisplay({
-                  titleScale: Math.min(
-                    1.4,
-                    Math.max(0.8, Math.round((titleScale - 0.1) * 10) / 10),
-                  ),
-                }),
-              () =>
-                patchDisplay({
-                  titleScale: Math.min(
-                    1.4,
-                    Math.max(0.8, Math.round((titleScale + 0.1) * 10) / 10),
-                  ),
-                }),
-            )}
-            {renderStepperRow(
-              '背景朦胧',
-              ambientBlur === 0 ? '清晰' : `${ambientBlur}`,
-              '−',
-              '＋',
-              () =>
-                patchDisplay({
-                  ambientBlur: Math.min(48, Math.max(0, ambientBlur - 4)),
-                }),
-              () =>
-                patchDisplay({
-                  ambientBlur: Math.min(48, Math.max(0, ambientBlur + 4)),
-                }),
-            )}
-            {renderActionRow(
-              'refresh',
-              '恢复默认显示设置',
-              resetDisplay,
-              'accent',
-            )}
-          </>,
-        )}
-
-        {renderGroup(
           'trash',
           '数据',
           renderActionRow(
@@ -952,51 +709,6 @@ const styles = StyleSheet.create({
   segmentPad: { flex: 1 },
   segmentDot: { width: 6, height: 6, borderRadius: 3 },
   segmentText: { fontSize: 13, fontWeight: '600' },
-  swatchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[6],
-  },
-  swatchOuter: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  swatchInner: { width: 20, height: 20, borderRadius: 10 },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[8],
-  },
-  stepButton: {
-    minWidth: 46,
-    height: 34,
-    paddingHorizontal: space[8],
-    borderRadius: radius[16],
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepButtonText: { fontSize: 12.5, fontWeight: '600' },
-  stepValue: {
-    minWidth: 48,
-    textAlign: 'center',
-    fontSize: 13,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  delayControl: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[6],
-  },
-  delayReset: {
-    paddingHorizontal: space[6],
-    paddingVertical: space[6],
-  },
-  delayResetText: { fontSize: 12.5, fontWeight: '600' },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',

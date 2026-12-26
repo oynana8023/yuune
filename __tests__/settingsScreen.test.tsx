@@ -10,7 +10,7 @@ jest.mock('../src/native/bridge', () => ({
   storageGet: jest.fn(async () => null),
   storageSet: jest.fn(async () => {}),
   storageRemove: jest.fn(async () => {}),
-  getAppVersion: jest.fn(async () => ({ versionName: '0.45.0', versionCode: 45 })),
+  getAppVersion: jest.fn(async () => ({ versionName: '0.48.0', versionCode: 48 })),
   checkOverlayPermission: jest.fn(async () => true),
   requestOverlayPermission: jest.fn(async () => true),
   playerSetDesktopLyric: jest.fn(async () => true),
@@ -31,6 +31,7 @@ jest.mock('../src/design/theme', () => ({
       accentSoft: '#eef',
       onAccent: '#ffffff',
       danger: '#cc2222',
+      shadow: '#000000',
     },
   }),
 }));
@@ -81,6 +82,7 @@ jest.mock('../src/features/search/searchSession', () => ({
 
 import { SettingsProvider } from '../src/core/settings/SettingsProvider';
 import { SettingsScreen } from '../src/features/settings/SettingsScreen';
+import { LyricAppearanceSheet } from '../src/features/player/LyricAppearanceSheet';
 declare const __dirname: string;
 declare const require: (name: string) => any;
 const { readFileSync } = require('fs');
@@ -104,6 +106,13 @@ function textsOf(tree: ReactTestRenderer.ReactTestRenderer): string[] {
   return Array.from(set);
 }
 
+function press(tree: ReactTestRenderer.ReactTestRenderer, label: string) {
+  const node = tree.root.find(
+    item => item.props.accessibilityLabel === label && typeof item.props.onPress === 'function',
+  );
+  return node;
+}
+
 async function renderSettings() {
   let tree: ReactTestRenderer.ReactTestRenderer | undefined;
   await ReactTestRenderer.act(async () => {
@@ -117,20 +126,26 @@ async function renderSettings() {
   return tree!;
 }
 
-function press(tree: ReactTestRenderer.ReactTestRenderer, label: string) {
-  const node = tree.root.find(
-    item => item.props.accessibilityLabel === label && typeof item.props.onPress === 'function',
-  );
-  return node;
+async function renderAppearanceSheet() {
+  let tree: ReactTestRenderer.ReactTestRenderer | undefined;
+  await ReactTestRenderer.act(async () => {
+    tree = ReactTestRenderer.create(
+      <SettingsProvider>
+        <LyricAppearanceSheet visible onClose={() => {}} />
+      </SettingsProvider>,
+    );
+    await flush();
+  });
+  return tree!;
 }
 
 describe('设置页信息架构', () => {
-  it('四个分组与全部设置项齐全，且没有任何说明小字', async () => {
+  it('分组与设置项齐全，且没有任何说明小字', async () => {
     const tree = await renderSettings();
     const texts = textsOf(tree);
     const all = texts.join('|');
 
-    ['应用 Logo', '外观', '播放', '显示', '数据'].forEach(group => {
+    ['应用 Logo', '外观', '播放', '数据'].forEach(group => {
       expect(texts).toContain(group);
     });
     [
@@ -148,15 +163,21 @@ describe('设置页信息架构', () => {
       '默认播放模式',
       '随机播放',
       '桌面歌词',
+      '清空本地数据',
+    ].forEach(label => {
+      expect(all).toContain(label);
+    });
+
+    // 歌词显示配置已迁到播放页「功能」面板，设置页不再出现
+    [
       '歌词颜色',
       '歌词字号',
       '歌词延迟',
       '歌名字号',
       '背景朦胧',
       '恢复默认显示设置',
-      '清空本地数据',
     ].forEach(label => {
-      expect(all).toContain(label);
+      expect(all).not.toContain(label);
     });
 
     // 旧版辅助说明小字全部移除
@@ -182,8 +203,8 @@ describe('设置页信息架构', () => {
     });
   });
 
-  it('显示配置可在设置页调节并恢复默认', async () => {
-    const tree = await renderSettings();
+  it('歌词外观在播放页浮层里实时调节并恢复默认', async () => {
+    const tree = await renderAppearanceSheet();
 
     await ReactTestRenderer.act(async () => {
       press(tree, '增大歌词字号').props.onPress();
@@ -199,11 +220,18 @@ describe('设置页信息架构', () => {
     expect(swatch.props.accessibilityState).toEqual({ selected: true });
 
     await ReactTestRenderer.act(async () => {
+      press(tree, '歌词延后半秒').props.onPress();
+      await flush();
+    });
+    expect(textsOf(tree).join('|')).toContain('+0.5s');
+
+    await ReactTestRenderer.act(async () => {
       press(tree, '恢复默认显示设置').props.onPress();
       await flush();
     });
     const afterReset = textsOf(tree).join('|');
     expect(afterReset).toContain('100%');
+    expect(afterReset).toContain('0.0s');
     expect(press(tree, '歌词颜色 自动').props.accessibilityState).toEqual({
       selected: true,
     });
@@ -214,20 +242,23 @@ describe('设置页信息架构', () => {
     });
   });
 
-  it('播放页不再保留显示配置入口，配置只在设置页', () => {
-    const source = readFileSync(
+  it('歌词外观入口在播放页三个点里，设置页不再保留显示配置', () => {
+    const player = readFileSync(
       join(__dirname, '../src/features/player/PlayerScreen.tsx'),
       'utf8',
     );
-    [
-      'resetDisplay',
-      'adjustLyricScale',
-      'adjustTitleScale',
-      'adjustAmbientBlur',
-      'patchDisplay',
-      'lyricPalette',
-    ].forEach(name => {
-      expect(source).not.toContain(name);
-    });
+    // 功能面板提供入口，浮层挂载在播放页最上层
+    expect(player).toContain('LyricAppearanceSheet');
+    expect(player).toContain('歌词外观');
+
+    const settings = readFileSync(
+      join(__dirname, '../src/features/settings/SettingsScreen.tsx'),
+      'utf8',
+    );
+    ['patchDisplay', 'resetDisplay', '恢复默认显示设置', '歌词颜色'].forEach(
+      name => {
+        expect(settings).not.toContain(name);
+      },
+    );
   });
 });

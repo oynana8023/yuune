@@ -8,6 +8,59 @@ export const LYRIC_GOLDEN = 0.618;
 export const LYRIC_TILT_DEG = 60;
 /** 倾斜后水平投影按 cos 压缩，用 scaleX 反补偿，视觉字号不变小。 */
 export const LYRIC_TILT_SCALE = 1 / Math.cos((LYRIC_TILT_DEG * Math.PI) / 180);
+/**
+ * 透视距离：900 在 60° + scaleX(2) 下会让近端（右）放大、远端（左）压缩，
+ * 视觉重心明显右偏且右侧贴边/出界；提高到 2400 保留立体倾斜感的同时显著减弱畸变。
+ */
+export const LYRIC_TILT_PERSPECTIVE = 2400;
+
+export interface KineticTiltMetrics {
+  /** 倾斜块逻辑宽度（dp），文本字号按此宽度自适应。 */
+  contentWidth: number;
+  /** 屏幕空间的水平补偿（负值，向左），把倾斜后的视觉中心拉回正中。 */
+  offsetX: number;
+  /** 倾斜后的屏幕投影总宽（dp）。 */
+  projectedWidth: number;
+  /** 透视距离。 */
+  perspective: number;
+}
+
+/**
+ * 圆盘绕竖轴向左倾斜 60° 后的几何补偿。
+ *
+ * RN（Android）按 transform 数组顺序左乘矩阵：[perspective(D), rotateY(-θ), scaleX(S)]
+ * 等价于对点先 scaleX(S = 1/cosθ)，再 rotateY(-θ)，最后做透视除法：
+ *   x' = x,  z' = x·tanθ,  x_proj = x / (1 - a·x),  a = tanθ / D
+ * 右侧 x>0 被放大、左侧 x<0 被压缩，投影宽 = W / (1 - (aW/2)²)，
+ * 视觉中心偏右 = -offsetX。
+ *
+ * 按黄金比例反解内容宽度 W，使投影宽恰为 availableWidth × ratio，
+ * 左右自然各留 (1 - ratio)/2 的呼吸距，并给出精确居中平移量。
+ */
+export function computeKineticTilt(
+  availableWidth: number,
+  ratio = LYRIC_GOLDEN,
+): KineticTiltMetrics {
+  const available = Math.max(160, availableWidth);
+  const r = clampNumber(ratio, 0.4, 0.9);
+  const theta = (LYRIC_TILT_DEG * Math.PI) / 180;
+  const a = Math.tan(theta) / LYRIC_TILT_PERSPECTIVE;
+  const target = available * r;
+  // 解 (target·a²/4)·W² + W - target = 0 的正根
+  const q = (target * a * a) / 4;
+  const contentWidth =
+    q > 0 ? (Math.sqrt(1 + 4 * q * target) - 1) / (2 * q) : target;
+  const half = a * contentWidth / 2;
+  const denom = Math.max(0.2, 1 - half * half);
+  const projectedWidth = contentWidth / denom;
+  const centerShift = (a * contentWidth * contentWidth) / 4 / denom;
+  return {
+    contentWidth,
+    offsetX: -centerShift,
+    projectedWidth,
+    perspective: LYRIC_TILT_PERSPECTIVE,
+  };
+}
 
 export function clampNumber(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));

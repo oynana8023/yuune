@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.48.0（versionCode 48）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.49.0（versionCode 49）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 

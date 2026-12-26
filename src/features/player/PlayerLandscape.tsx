@@ -550,7 +550,11 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         ? 520
         : 620
       : 460;
-    const blockWidth = metrics
+    // 圆盘舞台自身按 60° 倾斜与透视反解黄金比例块宽与居中补偿，
+    // 需拿到完整可用宽，避免被外层块宽二次收窄导致字偏小或重心偏移。
+    const blockWidth = isDisc
+      ? Math.max(160, paneWidth)
+      : metrics
       ? metrics.blockWidth
       : Math.max(160, Math.min(paneWidth * (immersiveStyle ? 0.94 : 0.9), maxBlock));
     const scale = immersiveStyle ? 1 : props.lyricScale;

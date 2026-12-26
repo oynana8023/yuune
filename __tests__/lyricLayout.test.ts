@@ -1,8 +1,10 @@
 import {
+  computeImmersiveLyrics,
+  computeKineticTilt,
   LYRIC_GOLDEN,
   LYRIC_TILT_DEG,
+  LYRIC_TILT_PERSPECTIVE,
   LYRIC_TILT_SCALE,
-  computeImmersiveLyrics,
   lyricDistanceOpacity,
   lyricDistanceScale,
   lyricLineGap,
@@ -33,6 +35,42 @@ describe('歌词黄金比例排版', () => {
   it('圆盘舞台整块向左倾斜 60°，并用 scaleX 反补偿投影压缩', () => {
     expect(LYRIC_TILT_DEG).toBe(60);
     expect(LYRIC_TILT_SCALE).toBeCloseTo(2, 6);
+  });
+
+  it('倾斜后的投影宽恰为黄金比例，视觉中心被补偿拉回正中', () => {
+    for (const available of [560, 800, 1080, 1400]) {
+      const tilt = computeKineticTilt(available);
+      expect(tilt.perspective).toBe(LYRIC_TILT_PERSPECTIVE);
+      expect(tilt.projectedWidth).toBeCloseTo(available * LYRIC_GOLDEN, 0);
+      expect(tilt.contentWidth).toBeLessThan(available);
+      // 投影左右对称：左右各留 (1 - .618)/2 的呼吸距
+      const margin = (available - tilt.projectedWidth) / 2;
+      expect(margin).toBeCloseTo(available * 0.191, 0);
+      // 补偿方向向左且幅度为正
+      expect(tilt.offsetX).toBeLessThan(0);
+    }
+  });
+
+  it('透视距离足够大时近端放大被限制在黄金比例余量内，字不出界', () => {
+    // 手机横屏沉浸：可用宽约 800
+    const tilt = computeKineticTilt(800);
+    const a = Math.tan((LYRIC_TILT_DEG * Math.PI) / 180) / LYRIC_TILT_PERSPECTIVE;
+    const half = tilt.contentWidth / 2;
+    // 补偿后近端（右）最远点距容器中心不超过黄金比例半宽，绝不出界
+    const near = half / (1 - a * half); // 近端（右）最远点
+    expect(near + tilt.offsetX).toBeLessThanOrEqual((800 * 0.618) / 2 + 1);
+    // 近端放大被明显抑制（v0.46 的 perspective 900 会放大到 1.67 倍）
+    expect(near / half).toBeLessThan(1.3);
+    // 远端压缩有限，左右不会失衡到难看
+    const far = half / (1 + a * half);
+    expect(near / far).toBeLessThan(1.6);
+  });
+
+  it('竖屏窄宽度下同样居中且不越界', () => {
+    const tilt = computeKineticTilt(360);
+    expect(tilt.contentWidth).toBeGreaterThan(160);
+    expect(tilt.projectedWidth).toBeCloseTo(360 * LYRIC_GOLDEN, 0);
+    expect(tilt.offsetX).toBeLessThan(0);
   });
 
   it('沉浸模式按高度给 3 / 5 / 7 行，整块不超出安全区', () => {

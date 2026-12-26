@@ -30,6 +30,8 @@ import { useTheme } from '../../design/theme';
 import { getDominantColor } from '../../native/bridge';
 import type { PlayerLayoutProps } from './playerTypes';
 import {
+  computeImmersiveLyrics,
+  computeKineticTilt,
   LYRIC_TILT_DEG,
   LYRIC_TILT_SCALE,
   lyricDistanceOpacity,
@@ -905,48 +907,66 @@ export function KineticLyrics({
   const radiusCount = Math.floor((count - 1) / 2);
   const base = baseFontSize ?? (compact ? 24 : 28) * lyricScale;
   const items = buildLyricWindow(lines, safe, radiusCount);
+  // 圆盘向左倾斜 60° 后近端（右）放大、远端（左）压缩，视觉重心右偏。
+  // 按倾斜角度与透视距离反解内容宽度与居中补偿，保证左右留白对称、放大后不出界。
+  const tilt = computeKineticTilt(maxWidth);
   return (
-    <View style={[styles.lyricColumn, styles.lyricCentered, styles.kineticTilt]}>
-      {items.map(({ line, index }, position) => {
-        const distance = Math.abs(index - safe);
-        const gap = lyricRowGap(base, items, position, safe);
-        if (!line) {
+    <View style={[styles.lyricColumn, styles.lyricCentered, styles.kineticStage]}>
+      <View
+        style={[
+          styles.kineticTilt,
+          {
+            width: tilt.contentWidth,
+            transform: [
+              { translateX: tilt.offsetX },
+              { perspective: tilt.perspective },
+              { rotateY: `-${LYRIC_TILT_DEG}deg` },
+              { scaleX: LYRIC_TILT_SCALE },
+            ],
+          },
+        ]}
+      >
+        {items.map(({ line, index }, position) => {
+          const distance = Math.abs(index - safe);
+          const gap = lyricRowGap(base, items, position, safe);
+          if (!line) {
+            return (
+              <View
+                key={`gap-${index}`}
+                style={{
+                  height: lyricPlaceholderHeight(base, distance),
+                  marginTop: gap,
+                }}
+              />
+            );
+          }
+          const active = index === safe;
+          const fontSize = fitStageFont(
+            line.text,
+            base * lyricDistanceScale(distance),
+            tilt.contentWidth,
+          );
           return (
-            <View
-              key={`gap-${index}`}
-              style={{
-                height: lyricPlaceholderHeight(base, distance),
-                marginTop: gap,
-              }}
+            <StageLine
+              key={`${index}-${line.time}`}
+              text={line.text}
+              active={active}
+              fontSize={fontSize}
+              lineHeight={fontSize * lyricLineHeightFactor(distance)}
+              marginTop={gap}
+              activeColor="#6C1B2F"
+              idleColor="#C88D9C"
+              colorOverride={lyricColor}
+              idleOpacity={lyricDistanceOpacity(distance)}
+              idleWeight={position % 2 === 0 ? '500' : '700'}
+              italic={position % 3 === 1}
+              activeGlow
+              align="center"
+              onPress={() => onPressLine(line)}
             />
           );
-        }
-        const active = index === safe;
-        const fontSize = fitStageFont(
-          line.text,
-          base * lyricDistanceScale(distance),
-          maxWidth,
-        );
-        return (
-          <StageLine
-            key={`${index}-${line.time}`}
-            text={line.text}
-            active={active}
-            fontSize={fontSize}
-            lineHeight={fontSize * lyricLineHeightFactor(distance)}
-            marginTop={gap}
-            activeColor="#6C1B2F"
-            idleColor="#C88D9C"
-            colorOverride={lyricColor}
-            idleOpacity={lyricDistanceOpacity(distance)}
-            idleWeight={position % 2 === 0 ? '500' : '700'}
-            italic={position % 3 === 1}
-            activeGlow
-            align="center"
-            onPress={() => onPressLine(line)}
-          />
-        );
-      })}
+        })}
+      </View>
     </View>
   );
 }
@@ -1778,6 +1798,11 @@ function DiscTheme(props: PlayerLayoutProps) {
   const compact = height < 680;
   const discSize = Math.min(width * 0.84, 350);
   const titleScale = props.titleScale ?? 1;
+  const immersiveDiscMetrics = computeImmersiveLyrics({
+    width,
+    height: Math.max(160, height - props.insetTop - props.insetBottom - 96),
+    lyricScale: props.lyricScale,
+  });
 
   return (
     <View style={styles.flex}>
@@ -1849,17 +1874,23 @@ function DiscTheme(props: PlayerLayoutProps) {
           style={[
             styles.flex,
             styles.discLyricsWrap,
-            { paddingLeft: lyricsFocus ? 12 : width * 0.3 },
+            lyricsFocus
+              ? { paddingHorizontal: 0 }
+              : { paddingLeft: width * 0.26, paddingRight: width * 0.06 },
           ]}
         >
           {lines.length > 0 ? (
             <KineticLyrics
               lines={lines}
               activeIndex={activeLineIndex}
-              maxWidth={lyricsFocus ? width * 0.82 : width * 0.66}
+              maxWidth={lyricsFocus ? width : width * 0.68}
               compact={compact}
               lyricColor={props.lyricColor}
               lyricScale={props.lyricScale}
+              lineCount={lyricsFocus ? immersiveDiscMetrics.lineCount : undefined}
+              baseFontSize={
+                lyricsFocus ? immersiveDiscMetrics.fontSize : undefined
+              }
               onPressLine={line => props.onSeek(line.time)}
             />
           ) : (
@@ -2027,14 +2058,14 @@ const styles = StyleSheet.create({
   lyricRow: {
     alignSelf: 'stretch',
   },
+  /** 圆盘舞台外层：允许 3D 倾斜块自由投影，不裁切边缘。 */
+  kineticStage: {
+    overflow: 'visible',
+  },
   /** 圆盘舞台：整块歌词绕竖轴向左倾斜，scaleX 补偿投影压缩，字号不变小。 */
   kineticTilt: {
     overflow: 'visible',
-    transform: [
-      { perspective: 900 },
-      { rotateY: `-${LYRIC_TILT_DEG}deg` },
-      { scaleX: LYRIC_TILT_SCALE },
-    ],
+    alignSelf: 'center',
   },
 
   /* 空歌词 */

@@ -35,6 +35,7 @@ import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { startSearch } from '../search/searchSession';
 import { useTrackMenu } from '../track/TrackMenuProvider';
+import { LyricAppearanceSheet } from './LyricAppearanceSheet';
 import { PlayerLandscape } from './PlayerLandscape';
 import { PlayerPortrait } from './PlayerPortrait';
 import type { PlayerLayoutProps } from './playerTypes';
@@ -97,8 +98,9 @@ export function PlayerScreen() {
   const [customSleepVisible, setCustomSleepVisible] = useState(false);
   const [customSleepError, setCustomSleepError] = useState<string | null>(null);
   const [moreVisible, setMoreVisible] = useState(false);
-  // 显示配置（歌词颜色/字号/延迟、歌名字号、背景朦胧）统一收拢到设置页，
-  // 播放页只读取并应用，不再就地修改。
+  const [appearanceVisible, setAppearanceVisible] = useState(false);
+  // 显示配置（歌词颜色/字号/延迟、歌名字号、背景朦胧）在「功能」面板里实时调节，
+  // 此处读取并应用到当前舞台，边调边看结果。
   const {
     lyricColor,
     lyricScale,
@@ -206,7 +208,13 @@ export function PlayerScreen() {
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) => {
-          if (queueVisible || sleepVisible || moreVisible || drawerOpen) {
+          if (
+            queueVisible ||
+            sleepVisible ||
+            moreVisible ||
+            appearanceVisible ||
+            drawerOpen
+          ) {
             return false;
           }
           const absX = Math.abs(gesture.dx);
@@ -244,6 +252,7 @@ export function PlayerScreen() {
       queueVisible,
       sleepVisible,
       moreVisible,
+      appearanceVisible,
       drawerOpen,
       stageVisible,
       isLandscape,
@@ -732,6 +741,28 @@ export function PlayerScreen() {
             </Text>
           </Pressable>
 
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="歌词外观"
+            onPress={() => {
+              setMoreVisible(false);
+              setAppearanceVisible(true);
+            }}
+            style={({ pressed }) => [
+              styles.moreSearchRow,
+              {
+                backgroundColor: colors.surfaceAlt,
+                borderColor: colors.border,
+                opacity: pressed ? 0.65 : 1,
+              },
+            ]}
+          >
+            <Icon name="stage" size={17} color={colors.accent} />
+            <Text style={[styles.moreSearchText, { color: colors.text }]}>
+              歌词外观 · 颜色 / 字号 / 延迟
+            </Text>
+          </Pressable>
+
           <View style={styles.moreRow}>
             <Text style={[styles.moreLabel, { color: colors.textMuted }]}>
               跳转
@@ -781,6 +812,11 @@ export function PlayerScreen() {
         </View>
 
       </BottomSheet>
+
+      <LyricAppearanceSheet
+        visible={appearanceVisible}
+        onClose={() => setAppearanceVisible(false)}
+      />
     </View>
   );
 }
