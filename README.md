@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.40.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.41.3-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -46,7 +46,7 @@
 - **原生睡眠定时**：由播放服务以 `Handler + AlarmManager` 计时，息屏持有唤醒锁；**到点直接停播、清空队列、移除通知并结束后台服务**，不再需要回到 App 才生效
 - **末 30 秒渐弱**：入睡前温柔收尾；支持 10 / 15 / 30 / 60 分钟预设与 **1–600 分钟自定义**，并高亮当前生效档位
 - **系统媒体通知栏**：采用 `MediaStyle` 媒体模板 + MediaSession，交由 vivo / 小米等国产 ROM 渲染，左侧为专辑封面、播放信息铺满整行，不再多出应用图标方块；支持锁屏控制、耳机 / 蓝牙媒体键
-- **崩溃日志可查可传**：「我的 → 崩溃日志」等宽可滚动查看，**一键复制 / 一键清除**，不用再截图
+- **崩溃日志可查可传**：「我的 → 运行日志」等宽可滚动查看，**一键复制 / 一键清除**，不用再截图
 
 ### 曲库与播放核心
 
@@ -63,38 +63,43 @@
 
 | 层级 | 说明 |
 |---|---|
-| **内置第一方音源（YSP v1）** | 随 App 自动安装与升级，直接调用 `yuune.http` / `yuune.storage` / `yuune.crypto` 原生能力，无需 axios/fetch 兼容垫片。当前内置「B站免费音源」：作品 IP 定向召回主题曲/片尾曲/插曲/OST、多P合集展开、三源歌词融合、dash 直链 + Referer/UA 透传 |
+| **内置第一方音源（YSP v1）** | 随 App 自动安装与升级，直接调用 `yuune.http` / `yuune.storage` / `yuune.crypto` 原生能力。当前内置「B站免费音源」v4.4.0：作品 IP 定向召回主题曲/片尾曲/插曲/OST、多P合集展开、三源歌词融合、dash 直链 + Referer/UA 透传、WBI 签名搜索 + 自适应限速 |
 | **声明式 JSON 清单** | 用 `{{keyword}}` / `{{id}}` 占位符对接 HTTP 接口，适合轻量自定义音源 |
 | **MusicFree 兼容层** | 可选能力，用于导入社区第三方 `.js` 插件；隔离 WebView 沙箱运行，仅开放 HTTP 请求 |
 
-音源统一收在「我的 → 音源插件」，仅两个入口：**本地导入 / 网络导入**。内置音源可随时开关并随 App 更新；网络导入支持直链、GitHub / Gitee 仓库或目录链接，多音源仓库会弹出列表供选择。全链路采用同一套曲目契约——搜索 → 播放解析（含请求头透传）→ 歌词 → 同歌换源，地址过期自动重解析，能力缺失自动隐藏。
+音源统一收在「我的 → 音源插件」，仅两个入口：**本地导入 / 网络导入**。内置音源可随时开关并随 App 更新；全链路采用同一套曲目契约——搜索 → 播放解析（含请求头透传）→ 歌词 → 同歌换源，地址过期自动重解析，能力缺失自动隐藏。
 
-> 配套合规免费音源：[网易云免费正版音源](./docs/sources/netease-free-source.md) · [Audius 免费音源](./docs/sources/audius-free-source.md) · [B站音源](./docs/sources/bilibili-free-source.md)（只取平台公开免费内容，不含任何 VIP 破解 / 付费绕过）。
+### 引擎与稳定性
+
+- **播放引擎**：点歌先乐观切换到所选曲目并停旧音频，只解析起始曲后立刻交原生播放；后续曲目由后台窗口（当前 + 后 3 首）按 750ms 初始延迟、500ms 间隔逐首预解析追加，既保证点歌 1~2 秒出声，也不会一次打爆解析接口
+- **下标严格对齐**：原生队列只持有从起始曲开始的连续已解析窗口，状态回传带 `mediaId` 并在窗口内校准，切歌、跳转、移除、循环、随机都不会再显示成先前点的歌
+- **音源防风控**：搜索走 WBI 签名接口 + buvid 指纹；全部 B站请求（指纹、密钥、搜索、分P、播放地址）串行调度并自适应限速；命中 412/429 时更换指纹短退避重试并整体放慢，不做长时间封禁；播放地址与 cid 缓存可跨重启复用
+- **降级兜底**：风控/限额时直接提示并跳过「换源搜索 + 重试」链路，避免越失败越发请求；已缓存过的歌曲仍可秒播
+- **可观测**：「我的 → 运行日志」记录播放请求/解析/原生错误/卡顿探测，逐首标注耗时与原因
 
 ---
 
 ## 下载
 
-> 两版功能、架构完全一致，arm64 + x86_64 双架构，均支持 Android 12 ~ 16，与旧版同一签名，**可直接覆盖安装**（不会丢数据）。
+> 两版功能、架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**下载：** [下载页](https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U&v=400) · [精简版 19,333,521 B](https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.40.0-lite.apk?sharecode=ELQVZ65W4U&v=400)（MD5 `fa25a8251c909fb05a57dbee2dffa7aa`） · [完整版 38,337,089 B](https://a9531e3e679ab1439.app.workbuddy.host/yuune-v0.40.0.apk?sharecode=ELQVZ65W4U&v=400)（MD5 `e7f27d0d09d2c20d5c477404d517095f`）。可直接覆盖安装。
+**最新版本：** [GitHub Releases · v0.41.3](https://github.com/oynana8023/yuune/releases/latest)
 
-仓库内也附带安装包：[精简版 APK](./releases/yuune-v0.40.0-lite.apk) · [完整版 APK](./releases/yuune-v0.40.0.apk)。
+- `yuune-v0.41.3.apk`：完整版（约 38 MB）
+- `yuune-v0.41.3-lite.apk`：精简版（约 19 MB，推荐手机安装）
 
-| 版本 | 包名 / versionCode | 适合 |
-|------|--------------------|------|
-| `v0.40.0-lite` 精简版 19.33 MB | `com.yuune.app` · 33 | 手机推荐，安装更快、更省空间 |
-| `v0.40.0` 完整版 38.34 MB | `com.yuune.app` · 33 | 安装后启动略快 |
+仓库只保留最新版本，历史版本已清理；旧版因为播放窗口下标/风控问题不再提供下载。
 
 <details>
-<summary><b>v0.40.0 更新了什么</b></summary>
+<summary><b>v0.41.3 更新了什么</b></summary>
 
-- **自有音源体系 YSP v1 上线**：B站音源成为内置第一方音源（v4.0.0），开箱即用、随 App 自动更新，不再依赖 MusicFree 兼容层或手动导入
-- 原生音源运行时提供 `yuune.http / storage / crypto / env` 直连能力，搜索、播放解析、歌词、同歌换源自洽闭环；保留声明式 JSON 与 MusicFree 兼容层供外部导入
-- 作品/IP 定向召回主题曲/片尾曲/插曲/OST、多P合集展开、三源歌词融合、dash 直链 + Referer/UA 透传全部继承
-- 清理默认 UA 与界面里的第三方兼容残留文案
-- 往期：v0.39.0 播放页显示调节持久化与入口集中 · v0.38.8 自定义分钟数 · v0.38.7 原生层睡眠定时后台到点即停 · v0.38.6 系统媒体通知模板 · v0.38.5 播放器线程安全 · v0.38.4 崩溃日志一键复制/清除 · v0.38.3 全项目统一「雨中的猫」品牌 logo · v0.38.1 Android 16 闪退根因修复 · Android 12 ~ 16 兼容、HD 大屏宽度约束、低端机自动降载
+- 音源 v4.4.0：spi/nav 也纳入串行调度；请求头补齐浏览器特征；空结果不再重复换档位解析
+- 自适应限速（AIMD）：受限立刻放慢并轮换指纹，连续成功后逐步恢复；搜索会话缓存 10 分钟
+- 播放窗口：预解析改为 3 首、首响后 750ms 才启动、每首间隔 500ms，不再和点歌/搜索抢请求
+- 长时间无响应/卡顿看门狗、原生错误风控降级提示、cid 缓存落盘
+- 修复：迟到原生事件可能把播放页拉回旧曲目；点歌暂停未等待的竞态
+- 仓库清理：移除旧版安装包、过期旧音源文档与设计稿；重写开发文档
 
 </details>
 
@@ -118,9 +123,9 @@ src/
   features/    业务 UI（发现 / 搜索 / 我的 / 播放页 / 设置 / 插件 / 回顾）
   native/      原生桥接（权限、扫描、播放控制、取色、本地存储、崩溃日志）
 android/       原生工程（Media3 播放服务、通知栏、媒体库扫描、取色、品牌图标）
-docs/          真机截图、展示素材、音源文档
-plugins/       配套免费音源插件
-releases/      v0.40.0 安装包
+docs/          展示素材
+plugins/       内置音源源码（yuune-bilibili-source.js，同步生成 builtinSources.ts）
+__tests__/     单元测试（播放窗口、搜索聚合、音源运行时等）
 .github/       GitHub Actions 工作流（CI / Android Build）
 ```
 

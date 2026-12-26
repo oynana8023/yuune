@@ -49,9 +49,18 @@ const MAX_PERSISTED_QUEUE = 200;
  * 之前一次播放会把整个歌单（实测 122 首）全部解析，瞬间发出上百个 playurl 请求，
  * B站随即返回 HTTP 412 风控，之后搜索和解析全部失败——这是「所有歌都播不了」的根因。
  */
-const PREPARE_WINDOW = 4;
-/** 音源风控 / 限流类错误：命中后停止继续预解析，避免继续撞墙。 */
-const PLAY_RISK_ERROR_RE = /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit/i;
+const PREPARE_WINDOW = 3;
+/** 点歌出声后再开始后台预解析，避免和首响抢同一串行请求队列。 */
+const PREFETCH_INITIAL_DELAY_MS = 750;
+/** 每预解析并追加一首后的间隔，保证用户随时点歌/搜索都能快速插队。 */
+const PREFETCH_PACE_MS = 500;
+/** 音源风控 / 限流类错误：命中后停止继续预解析与换源，避免继续撞墙放大风控。 */
+const PLAY_RISK_ERROR_RE =
+  /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit|暂时繁忙|受限/i;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 /** 随机播放时挑下一首，尽量避开当前曲目。 */
 function pickShuffleIndex(length: number, current: number): number {
@@ -145,6 +154,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const nativeBaseRef = useRef(-1);
   const nativeCountRef = useRef(0);
   const extendingRef = useRef(false);
+  const extendTokenRef = useRef(0);
   const defaultsAppliedRef = useRef(false);
   const lastRecordedRef = useRef<string | null>(null);
   const listenEventRef = useRef<{ trackId: string; playedAt: number } | null>(
@@ -350,8 +360,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       extendingRef.current = true;
+      const token = extendTokenRef.current + 1;
+      extendTokenRef.current = token;
       try {
+        // 先让当前曲目真正出声，再慢慢往后预解析，避免点歌瞬间同时发出多组请求
+        await sleep(PREFETCH_INITIAL_DELAY_MS);
+        let first = true;
         while (playRequestRef.current === requestId && !shuffleRef.current) {
+          if (!first) {
+            await sleep(PREFETCH_PACE_MS);
+            if (playRequestRef.current !== requestId) {
+              break;
+            }
+          }
+          first = false;
           const base = nativeBaseRef.current;
           if (base < 0 || !nativeLoadedRef.current) {
             break;
@@ -418,7 +440,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           );
         }
       } finally {
-        extendingRef.current = false;
+        // 新一轮点歌会递增 token；旧任务收尾时不解除新任务的锁
+        if (extendTokenRef.current === token) {
+          extendingRef.current = false;
+        }
       }
     },
     [applyQueue, resolveTrack],
@@ -435,14 +460,31 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       const base = nativeBaseRef.current;
       const currentQueue = queueRef.current;
+      const windowEnd = Math.min(
+        currentQueue.length,
+        base + nativeCountRef.current,
+      );
       let appIndex = base + nativeIndex;
-      if (mediaId && currentQueue[appIndex]?.id !== mediaId) {
-        const found = currentQueue.findIndex(item => item.id === mediaId);
-        if (found >= 0) {
-          appIndex = found;
+      if (
+        mediaId &&
+        (appIndex < base ||
+          appIndex >= windowEnd ||
+          currentQueue[appIndex]?.id !== mediaId)
+      ) {
+        // 只在「当前原生连续窗口」里按 mediaId 校准；找不到说明是上一轮队列的迟到事件，直接丢弃
+        let found = -1;
+        for (let i = base; i < windowEnd; i++) {
+          if (currentQueue[i]?.id === mediaId) {
+            found = i;
+            break;
+          }
         }
+        if (found < 0) {
+          return;
+        }
+        appIndex = found;
       }
-      if (appIndex < 0 || appIndex >= currentQueue.length) {
+      if (appIndex < base || appIndex >= windowEnd) {
         return;
       }
       if (appIndex !== indexRef.current) {
@@ -480,12 +522,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       nativeLoadedRef.current = false;
       nativeBaseRef.current = -1;
       nativeCountRef.current = 0;
+      extendTokenRef.current += 1;
       extendingRef.current = false;
       applyQueue(tracks, safeStart);
       applyPosition(0);
       setDuration(startTrackForLog.duration || 0);
       applyStatus('loading');
-      void playerPause();
+      // 先停掉旧音频，避免解析期间继续出声与新歌叠加（原生队列即将被整体替换）
+      try {
+        await playerPause();
+      } catch {
+        // 暂停失败不阻塞后续解析
+      }
+      if (playRequestRef.current !== requestId) {
+        return;
+      }
       logInfo(
         'Play/request',
         `#${requestId} 播放请求 index=${safeStart}/${tracks.length} | ${describeTrack(startTrackForLog)}`,
@@ -872,6 +923,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     nativeLoadedRef.current = false;
     nativeBaseRef.current = -1;
     nativeCountRef.current = 0;
+    extendTokenRef.current += 1;
     extendingRef.current = false;
     lastRecordedRef.current = null;
     void playerSetSleepTimer(0);
@@ -941,11 +993,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           lastRetry &&
           lastRetry.trackId === failedTrack?.id &&
           Date.now() - lastRetry.at < 15000;
+        // 音源限额/风控时直接提示，不做「重解析 + 换源搜索」，否则会叠加请求进一步触发风控
+        const riskBlocked = PLAY_RISK_ERROR_RE.test(nativeReason);
         if (
           failedTrack &&
           failedTrack.source === 'plugin' &&
           failedTrack.pluginId &&
-          !inCooldown
+          !inCooldown &&
+          !riskBlocked
         ) {
           // 自动换源：先重解析原曲（临时地址过期场景），失败再依次尝试同歌其他音源。
           // 用 series 记录本轮已尝试的曲目 id，避免多个音源循环重试。
@@ -1009,12 +1064,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
                     return;
                   }
                 } catch (error) {
+                  const reason =
+                    error instanceof Error ? error.message : String(error);
                   logWarn(
                     'Play/recover',
-                    `候选音源解析失败 | ${describeTrack(candidate)} | ${
-                      error instanceof Error ? error.message : String(error)
-                    }`,
+                    `候选音源解析失败 | ${describeTrack(candidate)} | ${reason}`,
                   );
+                  if (PLAY_RISK_ERROR_RE.test(reason)) {
+                    showNotice('音源暂时繁忙，请稍后重试');
+                    return;
+                  }
                 }
               }
               logError(
@@ -1043,7 +1102,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             'Play/failed',
             `播放失败 reason=${nativeReason || '未知'} | ${describeTrack(failedTrack)}`,
           );
-          showNotice(failureNotice);
+          showNotice(
+            riskBlocked
+              ? '音源暂时繁忙，已自动限速，请稍后重试'
+              : failureNotice,
+          );
         }
       }
       if (event.status) {

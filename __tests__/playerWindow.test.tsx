@@ -101,6 +101,7 @@ describe('PlayerProvider 局部原生窗口对齐', () => {
   });
 
   test('点第 60 首立即切换显示，解析后原生只提交该曲，窗口下标映射回 60', async () => {
+    jest.useFakeTimers();
     const tracks = makeTracks(80);
     let releaseResolver: (() => void) | null = null;
     const resolverGate = new Promise<void>(resolve => {
@@ -157,17 +158,20 @@ describe('PlayerProvider 局部原生窗口对齐', () => {
     expect(queuedTracks[0].id).toBe(tracks[60].id);
     expect(startIndex).toBe(0);
 
-    // 后台顺序把 61~64 追加到原生窗口
-    await ReactTestRenderer.act(async () => {
-      for (let i = 0; i < 8; i++) {
+    // 后台先等首响再逐首预解析：750ms 初始延迟 + 每首 500ms 间隔，窗口 3 首
+    const advance = async (ms: number) => {
+      await ReactTestRenderer.act(async () => {
+        jest.advanceTimersByTime(ms);
         await flush();
-      }
-    });
+      });
+    };
+    await advance(800);
+    await advance(520);
+    await advance(520);
     expect(mockAppendQueueItem.mock.calls.map(call => call[0].id)).toEqual([
       tracks[61].id,
       tracks[62].id,
       tracks[63].id,
-      tracks[64].id,
     ]);
 
     // 原生 index=0 对应 App 第 60 首：不覆盖当前曲目
@@ -203,12 +207,12 @@ describe('PlayerProvider 局部原生窗口对齐', () => {
     expect(api!.currentIndex).toBe(62);
     expect(api!.currentTrack?.id).toBe(tracks[62].id);
 
-    // 即使原生下标偶发错位，mediaId 也能校准回正确曲目
+    // 原生下标偶发错位时，窗口内的 mediaId 仍能校准回正确曲目
     await ReactTestRenderer.act(async () => {
       mockPlaybackListener?.({
         status: 'playing',
         index: 0,
-        mediaId: tracks[65].id,
+        mediaId: tracks[63].id,
         position: 0,
         duration: 180000,
         playing: true,
@@ -216,12 +220,28 @@ describe('PlayerProvider 局部原生窗口对齐', () => {
       });
       await flush();
     });
-    expect(api!.currentIndex).toBe(65);
+    expect(api!.currentIndex).toBe(63);
+
+    // 上一轮队列的迟到事件（不在当前原生窗口内）直接忽略，不会把播放页拉回旧歌
+    await ReactTestRenderer.act(async () => {
+      mockPlaybackListener?.({
+        status: 'playing',
+        index: 0,
+        mediaId: tracks[59].id,
+        position: 0,
+        duration: 180000,
+        playing: true,
+        buffering: false,
+      });
+      await flush();
+    });
+    expect(api!.currentIndex).toBe(63);
 
     await ReactTestRenderer.act(async () => {
       tree?.unmount();
       await flush();
     });
+    jest.useRealTimers();
   });
 
   test('解析失败时停留在用户点的曲目并标记 error', async () => {

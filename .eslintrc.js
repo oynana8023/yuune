@@ -1,13 +1,7 @@
 module.exports = {
   root: true,
   extends: '@react-native',
-  ignorePatterns: [
-    'android/',
-    // 兼容层第三方音源脚本独立运行在沙箱，不参与 App 源码 lint
-    'plugins/bilibili-free-source.js',
-    'plugins/netease-free-source.js',
-    'plugins/audius-free-source.js',
-  ],
+  ignorePatterns: ['android/'],
   rules: {
     // 主题色随场景动态计算，样式必须内联传入；静态内联样式规则不适用。
     'react-native/no-inline-styles': 'off',

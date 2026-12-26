@@ -58,7 +58,7 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(bili!.source).not.toMatch(/require\(['"]axios['"]\)/);
     expect(bili!.source).toContain('yuune.http(');
     // v4.3：WBI 签名搜索 + 详情页足量分页，不再有长时间风控熔断
-    expect(bili!.version).toBe('4.3.0');
+    expect(bili!.version).toBe('4.4.0');
     expect(bili!.source).toContain('wbi/search/type');
     expect(bili!.source).toContain('PAGE_SIZE = 50');
     expect(bili!.source).toContain('signWbiQuery');
@@ -73,7 +73,7 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(mockLoad).toHaveBeenCalledWith(
       'yuune.bilibili',
       plugin.yuuneSource,
-      expect.stringContaining('0.41.2'),
+      expect.stringContaining('0.41.3'),
     );
   });
 

@@ -9,7 +9,7 @@
  *    正向音乐体裁过滤 + 体裁加权排序 + 多P合集展开 + 歌名去重。
  *  - 播放：dash 纯音频直链 + Referer / User-Agent 透传，30min 地址缓存。
  *  - 歌词：网易云 → 酷狗 → LRCLIB 三源融合 + 标题相似度校验 + LRU 缓存。
- *  - 网络：直接调用 yuune.http 原生桥接；WBI 签名搜索 + 串行节流调度，避免触发 412。
+ *  - 网络：直接调用 yuune.http 原生桥接；WBI 签名搜索 + 全链路串行调度 + 自适应限速，降低 412 风险。
  *
  * 合规：只聚合公开可播放的 UGC 内容，不破解任何 VIP / 付费原唱。
  */
@@ -67,9 +67,13 @@ var API = {
   lrclib: 'https://lrclib.net/api/search',
 };
 
+var H_COMMON = { Accept: 'application/json, text/plain, */*', 'Accept-Language': 'zh-CN,zh;q=0.9' };
 var H = {
-  search: { 'User-Agent': UA, Referer: 'https://search.bilibili.com/', Origin: 'https://www.bilibili.com' },
-  play: { 'User-Agent': UA, Referer: 'https://www.bilibili.com/' },
+  // 站点接口（spi / nav）：与官网首页的 XHR 请求头一致
+  site: { 'User-Agent': UA, Accept: H_COMMON.Accept, 'Accept-Language': H_COMMON['Accept-Language'], Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com' },
+  // 搜索：与网页端 search.bilibili.com 发起的同源搜索请求一致
+  search: { 'User-Agent': UA, Accept: H_COMMON.Accept, 'Accept-Language': H_COMMON['Accept-Language'], Referer: 'https://search.bilibili.com/', Origin: 'https://search.bilibili.com' },
+  play: { 'User-Agent': UA, Accept: H_COMMON.Accept, 'Accept-Language': H_COMMON['Accept-Language'], Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com' },
   netease: { 'User-Agent': UA, Referer: 'https://music.163.com/' },
   kugou: { 'User-Agent': UA, Referer: 'https://www.kugou.com/' },
   kugouLyric: { 'User-Agent': UA_KUGOU_LYRIC, Referer: 'https://m.kugou.com/' },
@@ -83,20 +87,19 @@ var CID_CACHE_MAX = 200;
 var MEDIA_TTL = 30 * 60 * 1000; // 播放地址缓存 30 分钟（B站 dash 链接约 2 小时有效）
 var MEDIA_CACHE_MAX = 200;
 
-// ===== 请求节流与风控恢复（v4.3）=====
-// 复盘 v0.41 的 412：单次搜索会并发 5 路召回 + 最多 6 个合集展开 + 首屏循环抓多页，
-// 1~2 秒内打出十几个请求；限速 110ms 仍过密，触发风控后又把整个音源锁 60s~30min。
-// v4.3 的处理：
-//  1) 搜索 page_size=50，一次请求给满首屏，不再循环预取多页；下滑时才懒加载下一页；
-//  2) 所有 B站 API 串行调度并保留间隔（搜索 260ms / 播放 160ms），召回与展开都排队；
-//  3) 搜索改走 WBI 签名接口（wts + w_rid），贴近网页端正常请求；
-//  4) 命中 412 不再长时间封禁：立即换 buvid3 指纹并短退避自动重试，恢复不了才提示。
-var GAP_SEARCH_MS = 260;         // 搜索 / 分P 等接口的最小间隔（约 3.8 请求/秒）
-var GAP_PLAY_MS = 160;           // 播放地址 / cid 解析（点歌要快，可稍密）
+// ===== 请求节奏与风控恢复（v4.4）=====
+// 风控是服务端按「请求量 × 频率 × 请求特征 × 指纹」综合判定的，任何客户端都无法保证永不触发。
+// 工程上能做且有效的是：把请求量压到接近正常用户、特征贴近网页端、被限流时立刻降速而不是硬撞。
+//  1) 搜索 page_size=50 一次填满首屏，下滑才懒加载下一页；WBI 签名（wts + w_rid）+ buvid 指纹；
+//  2) 所有 B站请求（含 spi / nav / 搜索 / 分P / 播放地址）走同一串行调度器 + 自适应间隔；
+//  3) 命中 412/429：换新指纹 + 退避重试（最多 2 次），同时整体放慢节奏；连续成功后逐步恢复；
+//  4) 不做长时间全局熔断，避免「一次风控导致几分钟不能用」。
+var GAP_SEARCH_MS = 280;         // 搜索 / 分P 等接口的基础最小间隔（约 3.5 请求/秒）
+var GAP_PLAY_MS = 170;           // 播放地址 / cid 解析（点歌要快，可稍密）
 var RETRY_BASE_MS = 800;         // 网络抖动退避基数
 var COOKIE_TTL = 6 * 60 * 60 * 1000; // buvid3 指纹复用 6 小时
 var WBI_TTL = 12 * 60 * 60 * 1000;   // WBI 密钥缓存 12 小时
-var RISK_RETRY_DELAYS = [700, 1500]; // 412 后换指纹 + 重新签名的重试间隔（最多 2 次）
+var RISK_RETRY_DELAYS = [900, 1800]; // 412 后换指纹 + 重新签名的退避间隔（最多 2 次）
 
 // ==================== 净化正则（预编译）====================
 var RE = {
@@ -198,6 +201,29 @@ function removeStore(key) {
     }
   } catch (e) { /* 忽略损坏数据 */ }
 })();
+var _cidSaveAt = 0;
+function saveCidCache() {
+  if (Date.now() - _cidSaveAt < 1200) return;
+  _cidSaveAt = Date.now();
+  try {
+    writeStore('bili_cid_v1', JSON.stringify(cidCache.entries().slice(-120)));
+  } catch (e) { /* 忽略 */ }
+}
+(function restoreCidCache() {
+  var raw = readStore('bili_cid_v1');
+  if (!raw) return;
+  try {
+    var arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return;
+    for (var i = 0; i < arr.length; i++) {
+      var row = arr[i];
+      if (!row || !row.key || !row.val) continue;
+      if (Date.now() - (row.t || 0) >= CACHE_TTL) continue;
+      cidCache.set(String(row.key), String(row.val));
+    }
+  } catch (e) { /* 忽略 */ }
+})();
+
 var _mediaSaveAt = 0;
 function saveMediaCache() {
   if (Date.now() - _mediaSaveAt < 800) return; // 批量解析时最多每 0.8s 落盘一次
@@ -225,7 +251,7 @@ var ENTITY_RETURN_MAX = 120;               // 实体模式结果上限，避免�
 // App 首屏只展示 45 条，下滑再取下一页。同一关键词的原始结果/召回结果池缓存 5 分钟，
 // 翻页与重搜直接切片复用，不再重复打 B站接口（既快又省请求，降低 412 风控概率）。
 var SEARCH_PAGE_OUT = 45;                  // 每页返回条数
-var SEARCH_SESSION_TTL = 5 * 60 * 1000;    // 搜索会话缓存时长
+var SEARCH_SESSION_TTL = 10 * 60 * 1000;   // 搜索会话缓存时长
 var SEARCH_MAX_RAW_PAGES = 4;              // 单关键词最多向后取几页原始结果
 
 
@@ -375,8 +401,8 @@ function scoreItem(rawTitle, tags, songName, play, query, mode) {
 }
 
 // ==================== 请求入口 ====================
-// 所有请求统一经 biliGet → scheduleRequest 串行排队并保持最小间隔；
-// 同一资源的在途请求合并复用，避免重复打接口。
+// 所有请求（spi / nav / 搜索 / 分P / 播放地址）统一经过同一串行调度器：
+// 单条在途链路 + 自适应最小间隔，避免瞬时并发触发 B站 412。
 function sleep(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
@@ -394,14 +420,23 @@ function throttledGet(url, config) {
   return task;
 }
 
-// ==================== 风控识别与自动恢复（v4.3）====================
+// ==================== 风控识别与自适应恢复（v4.4）====================
 // B站风控有两种形态：HTTP 412/429，或 HTTP 200 + body code 为负。
 var RISK_CODES = { '-412': 1, '-403': 1, '-352': 1, '-509': 1, '-799': 1 };
-var _riskBackoffUntil = 0;   // 仅做秒级退避，不再锁死音源几十秒
 var _riskHits = 0;
+var _riskBackoffUntil = 0;
+// 自适应限速（AIMD）：受限就整体放慢，连续成功再逐步恢复。
+// 固定间隔在风控期会持续撞墙；自适应间隔能尽快把请求压到平台容忍的速率之下。
+var GAP_MAX_SCALE = 6;
+var _gapScale = 1;
+var _successStreak = 0;
 
-// 旧版本可能把 60s~30min 的冷静期落盘了，升级后直接清掉，避免继续误伤
-try { removeStore('bili_circuit_v1'); removeStore('bili_cookie_v1'); } catch (e) { /* 忽略 */ }
+// 升级清理旧版本遗留的冷却/旧指纹缓存，避免误伤
+try {
+  removeStore('bili_circuit_v1');
+  removeStore('bili_cookie_v1');
+  removeStore('bili_cookie_v2');
+} catch (e) { /* 忽略 */ }
 
 function isRiskResponse(res) {
   if (!res) return false;
@@ -427,15 +462,24 @@ function riskError(status) {
 }
 function noteRisk() {
   _riskHits++;
+  _successStreak = 0;
+  _gapScale = Math.min(GAP_MAX_SCALE, Math.round(_gapScale * 1.8 * 100) / 100);
   _riskBackoffUntil = Date.now() + Math.min(3200, 800 + 800 * _riskHits);
-  // 旧指纹可能已被标记：丢弃它，下次请求自动换新的 buvid3/buvid4 和 WBI 签名
+  // 旧指纹可能已被标记：下次请求换新 buvid3/buvid4 与 WBI 密钥
   dropCookie();
   dropWbiKey();
-  console.warn('[yuune.bilibili] 请求受限，已更换指纹并退避重试（第 ' + _riskHits + ' 次）');
+  console.warn('[yuune.bilibili] 请求受限，已放慢节奏并更换指纹（第 ' + _riskHits + ' 次，间隔 x' + _gapScale.toFixed(1) + '）');
 }
 function noteSuccess() {
   _riskHits = 0;
   _riskBackoffUntil = 0;
+  _successStreak++;
+  if (_successStreak >= 6) {
+    _successStreak = 0;
+    if (_gapScale > 1) {
+      _gapScale = Math.max(1, Math.round(_gapScale * 0.88 * 100) / 100);
+    }
+  }
 }
 function waitRiskGate() {
   var wait = _riskBackoffUntil - Date.now();
@@ -443,17 +487,16 @@ function waitRiskGate() {
   return Promise.resolve();
 }
 
-// ==================== 请求调度（串行 + 最小间隔）====================
+// ==================== 请求调度（串行 + 自适应最小间隔）====================
 var _reqChain = Promise.resolve();
 var _lastReqAt = 0;
 function scheduleRequest(gap) {
-  var g = Math.max(60, Number(gap) || GAP_SEARCH_MS);
+  var base = Math.max(60, Number(gap) || GAP_SEARCH_MS);
+  var g = Math.round(base * _gapScale);
   var task = _reqChain.then(function () {
     var wait = _lastReqAt + g - Date.now();
     if (wait > 0) {
-      return sleep(wait).then(function () {
-        _lastReqAt = Date.now();
-      });
+      return sleep(wait).then(function () { _lastReqAt = Date.now(); });
     }
     _lastReqAt = Date.now();
   });
@@ -461,14 +504,15 @@ function scheduleRequest(gap) {
   return task;
 }
 
-// ==================== Cookie（buvid3 长期复用并落盘）====================
+// ==================== Cookie（buvid3/buvid4 指纹，落盘复用）====================
+var COOKIE_KEY = 'bili_cookie_v3';
 var cookieString = '';
 var cookieReady = null;
 var cookieFetchedAt = 0;
 var cookieFailAt = 0;
 
 (function restoreCookie() {
-  var raw = readStore('bili_cookie_v2');
+  var raw = readStore(COOKIE_KEY);
   if (!raw) return;
   try {
     var saved = JSON.parse(raw);
@@ -482,14 +526,26 @@ function dropCookie() {
   cookieString = '';
   cookieReady = null;
   cookieFetchedAt = 0;
-  removeStore('bili_cookie_v2');
+  removeStore(COOKIE_KEY);
+}
+function randomHex(len) {
+  var out = '';
+  for (var i = 0; i < len; i++) out += Math.floor(Math.random() * 16).toString(16);
+  return out;
+}
+function makeBlsid() {
+  return Date.now().toString(16).toUpperCase().slice(-8) + '_' + randomHex(8).toUpperCase();
 }
 
 function fetchCookie() {
-  return throttledGet(API.cookie, {
-    headers: { 'User-Agent': UA, Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com' },
-    validateStatus: function () { return true; },
-  })
+  // spi 同样走串行调度，避免冷启动时 spi/nav/search 三个请求并发发出
+  return scheduleRequest(GAP_SEARCH_MS)
+    .then(function () {
+      return throttledGet(API.cookie, {
+        headers: H.site,
+        validateStatus: function () { return true; },
+      });
+    })
     .then(function (res) {
       if (res && (res.status === 412 || res.status === 429)) {
         cookieFailAt = Date.now();
@@ -501,16 +557,16 @@ function fetchCookie() {
       if (d.b_3) parts.push('buvid3=' + d.b_3);
       if (d.b_4) parts.push('buvid4=' + d.b_4);
       if (!parts.length) {
-        // spi 返回异常：不缓存空结果，但短期不再重复探测
         cookieFailAt = Date.now();
         cookieReady = null;
         return cookieString;
       }
       parts.push('b_nut=' + Math.floor(Date.now() / 1000));
+      parts.push('b_lsid=' + makeBlsid());
       cookieString = parts.join('; ');
       cookieFetchedAt = Date.now();
       cookieFailAt = 0;
-      writeStore('bili_cookie_v2', JSON.stringify({ cookie: cookieString, at: cookieFetchedAt }));
+      writeStore(COOKIE_KEY, JSON.stringify({ cookie: cookieString, at: cookieFetchedAt }));
       return cookieString;
     })
     .catch(function () {
@@ -520,9 +576,8 @@ function fetchCookie() {
     });
 }
 function ensureCookie() {
-  // 指纹约 1 年有效，6 小时内复用，不做无谓请求
   if (cookieString && Date.now() - cookieFetchedAt < COOKIE_TTL) return Promise.resolve(cookieString);
-  // 探测失败后 60s 内不再重复探测，避免 spi 接口也进入风控
+  // 探测失败后 60s 内不重复探测，避免 spi 接口也被频繁命中
   if (cookieFailAt && Date.now() - cookieFailAt < 60 * 1000) return Promise.resolve(cookieString);
   if (!cookieReady) {
     cookieReady = fetchCookie().then(function (c) {
@@ -539,14 +594,15 @@ function withCookie(base) {
 }
 
 // ==================== WBI 签名（搜索走 wbi/search/type）====================
-// 网页端搜索请求带 wts + w_rid 签名；匿名请求补齐签名后更不容易被判成爬虫。
+// 网页端搜索请求带 wts + w_rid 签名；补齐签名与指纹后更接近正常浏览器流量。
+var WBI_KEY = 'bili_wbi_v2';
 var WBI_MIXIN_TABLE = [46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13, 37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52];
 var _wbiMixinKey = '';
 var _wbiAt = 0;
 var _wbiReady = null;
 
 (function restoreWbiKey() {
-  var raw = readStore('bili_wbi_v1');
+  var raw = readStore(WBI_KEY);
   if (!raw) return;
   try {
     var saved = JSON.parse(raw);
@@ -560,7 +616,7 @@ function dropWbiKey() {
   _wbiMixinKey = '';
   _wbiAt = 0;
   _wbiReady = null;
-  removeStore('bili_wbi_v1');
+  removeStore(WBI_KEY);
 }
 function md5Hex(text) {
   try {
@@ -571,36 +627,41 @@ function md5Hex(text) {
   return '';
 }
 function fetchWbiKey() {
-  return throttledGet(API.nav, {
-    headers: { 'User-Agent': UA, Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com' },
-    validateStatus: function () { return true; },
-  }).then(function (res) {
-    var img = (res && res.data && res.data.data && res.data.data.wbi_img) || {};
-    var imgKey = String(img.img_url || '').split('/').pop().split('.')[0];
-    var subKey = String(img.sub_url || '').split('/').pop().split('.')[0];
-    if (!imgKey || !subKey) {
+  return scheduleRequest(GAP_SEARCH_MS)
+    .then(function () {
+      return throttledGet(API.nav, {
+        headers: withCookie(H.site),
+        validateStatus: function () { return true; },
+      });
+    })
+    .then(function (res) {
+      var img = (res && res.data && res.data.data && res.data.data.wbi_img) || {};
+      var imgKey = String(img.img_url || '').split('/').pop().split('.')[0];
+      var subKey = String(img.sub_url || '').split('/').pop().split('.')[0];
+      if (!imgKey || !subKey) {
+        _wbiReady = null;
+        return '';
+      }
+      var raw = imgKey + subKey;
+      var chars = [];
+      for (var i = 0; i < WBI_MIXIN_TABLE.length; i++) {
+        var ch = raw.charAt(WBI_MIXIN_TABLE[i]);
+        if (ch) chars.push(ch);
+      }
+      var mixin = chars.join('').slice(0, 32);
+      if (mixin.length < 32) {
+        _wbiReady = null;
+        return '';
+      }
+      _wbiMixinKey = mixin;
+      _wbiAt = Date.now();
+      writeStore(WBI_KEY, JSON.stringify({ mixin: mixin, at: _wbiAt }));
+      return mixin;
+    })
+    .catch(function () {
       _wbiReady = null;
       return '';
-    }
-    var raw = imgKey + subKey;
-    var chars = [];
-    for (var i = 0; i < WBI_MIXIN_TABLE.length; i++) {
-      var ch = raw.charAt(WBI_MIXIN_TABLE[i]);
-      if (ch) chars.push(ch);
-    }
-    var mixin = chars.join('').slice(0, 32);
-    if (mixin.length < 32) {
-      _wbiReady = null;
-      return '';
-    }
-    _wbiMixinKey = mixin;
-    _wbiAt = Date.now();
-    writeStore('bili_wbi_v1', JSON.stringify({ mixin: mixin, at: _wbiAt }));
-    return mixin;
-  }).catch(function () {
-    _wbiReady = null;
-    return '';
-  });
+    });
 }
 function ensureWbiKey() {
   if (_wbiMixinKey && Date.now() - _wbiAt < WBI_TTL) return Promise.resolve(_wbiMixinKey);
@@ -632,8 +693,8 @@ function signWbiQuery(params) {
 }
 
 // ==================== 统一 B站请求入口 ====================
-// options: { gap?: 最小间隔ms, retries?: 网络抖动重试次数(默认1) }
-// 412/429：换指纹 + 短退避自动重试（最多 2 次）；失败抛出友好错误，不再全局封禁。
+// options: { gap?: 最小间隔ms, retries?: 网络抖动重试次数(默认1), prepare?: 每次尝试前的异步准备, sign?: 生成当次请求 }
+// 412/429：换指纹 + 短退避自动重试（最多 2 次），重试前重新准备指纹并重新签名；失败才抛出友好错误。
 async function biliGet(url, params, baseHeaders, options) {
   var opts = options || {};
   var gap = opts.gap || GAP_SEARCH_MS;
@@ -643,17 +704,28 @@ async function biliGet(url, params, baseHeaders, options) {
   var lastErr = null;
   while (true) {
     await waitRiskGate();
-    await ensureCookie();
+    if (opts.prepare) {
+      await opts.prepare();
+    } else {
+      await ensureCookie();
+    }
     await scheduleRequest(gap);
+    var requestUrl = url;
+    var requestParams = params || {};
+    if (opts.sign) {
+      var signed = opts.sign();
+      requestUrl = signed.url;
+      requestParams = signed.params || {};
+    }
     var config = {
       headers: withCookie(baseHeaders),
-      params: params || {},
+      params: requestParams,
       validateStatus: function () { return true; },
     };
     var res = null;
     var caught = null;
     try {
-      res = await throttledGet(url, config);
+      res = await throttledGet(requestUrl, config);
     } catch (e) {
       caught = e;
     }
@@ -689,7 +761,7 @@ async function biliGet(url, params, baseHeaders, options) {
   }
 }
 
-// 搜索原始请求：优先 WBI 签名接口，密钥不可用时回退未签名接口
+// 搜索原始请求：优先 WBI 签名接口，密钥不可用时才回退未签名接口
 async function biliSearchRaw(keyword, rawPage, gap) {
   var params = {
     search_type: 'video',
@@ -701,12 +773,22 @@ async function biliSearchRaw(keyword, rawPage, gap) {
     highlight: 0,
     web_location: '1430654',
   };
-  await ensureWbiKey();
-  var query = signWbiQuery(params);
-  if (query) {
-    return biliGet(API.wbiSearch + '?' + query, null, H.search, { gap: gap || GAP_SEARCH_MS });
-  }
-  return biliGet(API.search, params, H.search, { gap: gap || GAP_SEARCH_MS });
+  var prepare = async function () {
+    await ensureCookie();
+    await ensureWbiKey();
+  };
+  await prepare();
+  return biliGet(API.wbiSearch, params, H.search, {
+    gap: gap || GAP_SEARCH_MS,
+    prepare: prepare,
+    // 每次尝试（包括风控后换指纹）都重新签名，避免旧 w_rid 与旧 wts 被重复使用
+    sign: function () {
+      var query = signWbiQuery(params);
+      return query
+        ? { url: API.wbiSearch + '?' + query, params: null }
+        : { url: API.search, params: params };
+    },
+  });
 }
 
 // ==================== 搜索 ====================
@@ -1057,7 +1139,10 @@ async function getCid(item) {
     var p2 = (res2 && res2.data && res2.data.data) || [];
     if (p2.length) cid = p2[0].cid;
   }
-  if (cid) cidCache.set(key, cid);
+  if (cid) {
+    cidCache.set(key, cid);
+    saveCidCache();
+  }
   return cid;
 }
 
@@ -1213,9 +1298,9 @@ async function getLyric(musicItem) {
   yuune.defineSource({
     id: 'yuune.bilibili',
     name: 'B站免费音源',
-    version: '4.3.0',
+    version: '4.4.0',
     author: '予音原生音源',
-    description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 多P合集展开 · 三源歌词 · WBI签名防风控 · 点击即播',
+    description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 多P合集展开 · 三源歌词 · WBI签名/自适应限速 · 点击即播',
     search: search,
     resolve: function (musicItem, quality) {
       return getMediaSource(musicItem, quality);

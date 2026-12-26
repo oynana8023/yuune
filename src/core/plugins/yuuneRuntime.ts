@@ -18,7 +18,7 @@ import type {
 
 /** 予音原生音源协议 YSP v1 · 环境信息 */
 const YSP_ENV = JSON.stringify({
-  appVersion: '0.41.2',
+  appVersion: '0.41.3',
   os: 'android',
   lang: 'zh-CN',
   language: 'zh-CN',
@@ -420,6 +420,8 @@ export async function resolveYuuneTrack(
         failures.push(`${quality}: 返回结果缺少 url (${JSON.stringify(result).slice(0, 120)})`);
       } else if (result == null) {
         failures.push(`${quality}: 返回空(null)`);
+        // 音源明确返回空表示这首歌没有可用地址；继续换档位重试只会重复发请求放大风控
+        break;
       } else {
         failures.push(`${quality}: 返回类型异常(${typeof result})`);
       }
