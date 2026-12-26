@@ -9,7 +9,7 @@
  *    正向音乐体裁过滤 + 体裁加权排序 + 多P合集展开 + 歌名去重。
  *  - 播放：dash 纯音频直链 + Referer / User-Agent 透传，30min 地址缓存。
  *  - 歌词：网易云 → 酷狗 → LRCLIB 三源融合 + 标题相似度校验 + LRU 缓存。
- *  - 网络：直接调用 yuune.http 原生并发桥接，无 axios/fetch 兼容垫片。
+ *  - 网络：直接调用 yuune.http 原生桥接；WBI 签名搜索 + 串行节流调度，避免触发 412。
  *
  * 合规：只聚合公开可播放的 UGC 内容，不破解任何 VIP / 付费原唱。
  */
@@ -55,7 +55,9 @@ var UA_KUGOU_LYRIC = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0) AppleWebKit/605.1
 
 var API = {
   cookie: 'https://api.bilibili.com/x/frontend/finger/spi',
+  nav: 'https://api.bilibili.com/x/web-interface/nav',
   search: 'https://api.bilibili.com/x/web-interface/search/type',
+  wbiSearch: 'https://api.bilibili.com/x/web-interface/wbi/search/type',
   pagelist: 'https://api.bilibili.com/x/player/pagelist',
   playurl: 'https://api.bilibili.com/x/player/playurl',
   neteaseSearch: 'https://music.163.com/api/search/get/web',
@@ -74,24 +76,27 @@ var H = {
   lrclib: { 'User-Agent': UA },
 };
 
-var PAGE_SIZE = 20;
+var PAGE_SIZE = 50;              // B站搜索支持 page_size=50，一次请求即可填满首屏
 var CACHE_TTL = 10 * 60 * 1000; // 通用缓存 10 分钟
 var LYRIC_CACHE_MAX = 60;
 var CID_CACHE_MAX = 200;
 var MEDIA_TTL = 30 * 60 * 1000; // 播放地址缓存 30 分钟（B站 dash 链接约 2 小时有效）
 var MEDIA_CACHE_MAX = 200;
 
-// ===== 风控兜底参数（v4.1）=====
-// 线上日志复盘：一次播放会并发解析整个队列（上百首），瞬时请求量过大后
-// B站开始对 api.bilibili.com 返回 HTTP 412，之后连搜索、解析全部被拦。
-// 处理原则：412 绝不重试（重试只会加深风控）；熔断冷却按次数指数递增并落盘，
-// 重启 App 也保持冷静期；所有 B站 API 请求做轻量限速，避免再次撞墙。
-var MAX_RETRY = 1;               // 网络抖动类错误最多重试 1 次（412 风控不重试）
-var RETRY_BASE_MS = 800;         // 退避基数
-var CIRCUIT_FAILS = 2;           // 连续风控 N 次后熔断（412 一次即停，连撞两次进冷却）
-var CIRCUIT_LEVELS = [60 * 1000, 3 * 60 * 1000, 8 * 60 * 1000, 15 * 60 * 1000, 30 * 60 * 1000];
-var COOKIE_TTL = 6 * 60 * 60 * 1000; // buvid3 指纹复用 6 小时（约 1 年有效，无需频繁换）
-var MIN_REQUEST_GAP_MS = 110;    // B站 API 请求最小间隔，避免瞬时并发触发风控
+// ===== 请求节流与风控恢复（v4.3）=====
+// 复盘 v0.41 的 412：单次搜索会并发 5 路召回 + 最多 6 个合集展开 + 首屏循环抓多页，
+// 1~2 秒内打出十几个请求；限速 110ms 仍过密，触发风控后又把整个音源锁 60s~30min。
+// v4.3 的处理：
+//  1) 搜索 page_size=50，一次请求给满首屏，不再循环预取多页；下滑时才懒加载下一页；
+//  2) 所有 B站 API 串行调度并保留间隔（搜索 260ms / 播放 160ms），召回与展开都排队；
+//  3) 搜索改走 WBI 签名接口（wts + w_rid），贴近网页端正常请求；
+//  4) 命中 412 不再长时间封禁：立即换 buvid3 指纹并短退避自动重试，恢复不了才提示。
+var GAP_SEARCH_MS = 260;         // 搜索 / 分P 等接口的最小间隔（约 3.8 请求/秒）
+var GAP_PLAY_MS = 160;           // 播放地址 / cid 解析（点歌要快，可稍密）
+var RETRY_BASE_MS = 800;         // 网络抖动退避基数
+var COOKIE_TTL = 6 * 60 * 60 * 1000; // buvid3 指纹复用 6 小时
+var WBI_TTL = 12 * 60 * 60 * 1000;   // WBI 密钥缓存 12 小时
+var RISK_RETRY_DELAYS = [700, 1500]; // 412 后换指纹 + 重新签名的重试间隔（最多 2 次）
 
 // ==================== 净化正则（预编译）====================
 var RE = {
@@ -205,15 +210,15 @@ function saveMediaCache() {
 // 合集展开：时长超过该阈值（秒）的搜索结果才去请求 pagelist 判断是否为多P合集
 var COLLECTION_EXPAND_MIN_SEC = 15 * 60;   // 15 分钟
 var COLLECTION_EXPAND_MAX = 30;            // 单个合集最多展开的分P数（防止刷屏）
-var COLLECTION_EXPAND_TOP = 3;             // 每次搜索最多展开几个合集（控制请求数与速度）
+var COLLECTION_EXPAND_TOP = 2;             // 每次搜索最多展开几个合集（控制请求数与速度）
 
 // v3.5 实体(IP/作品)定向召回：
 // 搜「熊出没」这类作品名时，B站默认排序几乎全是动画正片/鬼畜/配音，音乐占比极低。
 // 当原始结果音乐占比低于阈值时，并发追加「关键词 + 音乐体裁词」多路检索，
 // 把主题曲/片头曲/片尾曲/插曲/OST/原声带捞回来，再统一按强体裁过滤与加权排序。
 var ENTITY_SINGLE_HITS_MIN = 8;            // 原始结果可用单曲少于此数 → 触发定向多路召回
-var ENTITY_SUFFIXES = ['主题曲', '片尾曲', '插曲', 'OST', '歌曲']; // 定向召回体裁词（并发请求）
-var ENTITY_EXPAND_TOP = 6;                 // 实体模式允许展开更多高分音乐合集（召回更多单曲）
+var ENTITY_SUFFIXES = ['主题曲', '片尾曲', '插曲', 'OST']; // 定向召回体裁词（串行排队，不并发）
+var ENTITY_EXPAND_TOP = 2;                 // 实体模式允许展开更多高分音乐合集（召回更多单曲）
 var ENTITY_RETURN_MAX = 120;               // 实体模式结果上限，避免合集展开刷屏
 
 // v4.2 搜索分页 + 会话缓存：
@@ -369,25 +374,16 @@ function scoreItem(rawTitle, tags, songName, play, query, mode) {
   return score;
 }
 
-// ==================== 请求入口（立即发出，无串行节流）====================
-// v3.4 关键修复：移除 v3.2/v3.3 的串行节流队列。
-// 原因：APP 点一首歌会等待"整个队列"解析完才开始播放（PlayerProvider.prepareQueue），
-// 而串行节流把每个请求强制间隔 450ms，导致点一首歌要排队十几秒才响——
-// 这正是"点了没反应、第一首最后才突然播"的根因。
-// 实测（2026-12-21）：带正确 buvid3 cookie + 桌面 UA 时，40 个并发请求零风控、0.3s 完成，
-// 证明 B站 playurl 并不按请求频率拦截（真正的风控因素是 UA，已在 APP 侧修复）。
-// 因此这里直接发请求，恢复"点击即播"；风控识别/退避重试/熔断仍保留作为兜底。
+// ==================== 请求入口 ====================
+// 所有请求统一经 biliGet → scheduleRequest 串行排队并保持最小间隔；
+// 同一资源的在途请求合并复用，避免重复打接口。
 function sleep(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
 
-// 直接发请求，不做任何排队/等待（恢复点击即播）。
-// 在途去重：APP 并发解析整队列时，多首歌可能指向同一 bvid+cid，
-// 合并为同一个 Promise，既减少冗余请求又不引入延迟（命中者立即拿到同一个结果）。
 var _inflight = {};
 function throttledGet(url, config) {
   var params = (config && config.params) || {};
-  // 用稳定的关键参数拼 key（headers 每次新建，不入 key）
   var key = url + '|' + (params.bvid || '') + '|' + (params.cid || '') + '|' + (params.keyword || '') + '|' + (params.page || '');
   var hit = _inflight[key];
   if (hit) return hit;
@@ -398,32 +394,14 @@ function throttledGet(url, config) {
   return task;
 }
 
-// ==================== 风控识别 + 熔断（v4.1）====================
-// B站风控有两种形态：HTTP 412 或 HTTP 200 + body code 为负。
+// ==================== 风控识别与自动恢复（v4.3）====================
+// B站风控有两种形态：HTTP 412/429，或 HTTP 200 + body code 为负。
 var RISK_CODES = { '-412': 1, '-403': 1, '-352': 1, '-509': 1, '-799': 1 };
-var _riskStreak = 0;        // 连续风控计数
-var _circuitUntil = 0;      // 熔断截止时间（时间戳）
-var _circuitLevel = 0;      // 熔断档位（决定冷却时长）
+var _riskBackoffUntil = 0;   // 仅做秒级退避，不再锁死音源几十秒
+var _riskHits = 0;
 
-// 恢复上次的冷静期：风控期间重启 App 不应该重新撞墙
-(function restoreCircuit() {
-  var raw = readStore('bili_circuit_v1');
-  if (!raw) return;
-  try {
-    var saved = JSON.parse(raw);
-    if (saved && Number(saved.until) > Date.now()) {
-      _circuitUntil = Number(saved.until);
-      _circuitLevel = Number(saved.level) || 1;
-    }
-  } catch (e) { /* 忽略 */ }
-})();
-function persistCircuit() {
-  if (_circuitUntil > Date.now()) {
-    writeStore('bili_circuit_v1', JSON.stringify({ until: _circuitUntil, level: _circuitLevel }));
-  } else {
-    removeStore('bili_circuit_v1');
-  }
-}
+// 旧版本可能把 60s~30min 的冷静期落盘了，升级后直接清掉，避免继续误伤
+try { removeStore('bili_circuit_v1'); removeStore('bili_cookie_v1'); } catch (e) { /* 忽略 */ }
 
 function isRiskResponse(res) {
   if (!res) return false;
@@ -438,51 +416,48 @@ function isRiskError(err) {
   var code = (err.response && err.response.data && err.response.data.code);
   return RISK_CODES[String(code)] === 1;
 }
-function circuitOpen() { return Date.now() < _circuitUntil; }
-function circuitWaitSec() { return Math.max(1, Math.ceil((_circuitUntil - Date.now()) / 1000)); }
-function circuitError() {
-  var err = new Error('B站风控冷却中，请 ' + circuitWaitSec() + ' 秒后再试');
-  err.code = 'CIRCUIT';
-  return err;
+function isRiskFailure(err) {
+  return Boolean(err && (err.code === 'RISK' || /风控|受限|412|429|冷却/.test(String(err.message || err))));
 }
 function riskError(status) {
-  var err = new Error('B站风控拦截(' + (status || 412) + ')，请稍后再试');
+  var err = new Error('B站接口暂时繁忙，已自动重试，请稍后再试');
   err.code = 'RISK';
+  err.status = status || 412;
   return err;
 }
 function noteRisk() {
-  _riskStreak++;
-  if (_riskStreak >= CIRCUIT_FAILS) {
-    _riskStreak = 0;
-    var ms = CIRCUIT_LEVELS[Math.min(_circuitLevel, CIRCUIT_LEVELS.length - 1)];
-    _circuitUntil = Date.now() + ms;
-    _circuitLevel++;
-    persistCircuit();
-    // 风控后旧指纹已被标记，丢弃它，等冷静期结束用新的 buvid3 重试
-    dropCookie();
-    console.warn('[yuune.bilibili] 触发 B站风控，进入冷却 ' + Math.round(ms / 1000) + 's（第 ' + _circuitLevel + ' 档）');
-  }
+  _riskHits++;
+  _riskBackoffUntil = Date.now() + Math.min(3200, 800 + 800 * _riskHits);
+  // 旧指纹可能已被标记：丢弃它，下次请求自动换新的 buvid3/buvid4 和 WBI 签名
+  dropCookie();
+  dropWbiKey();
+  console.warn('[yuune.bilibili] 请求受限，已更换指纹并退避重试（第 ' + _riskHits + ' 次）');
 }
 function noteSuccess() {
-  _riskStreak = 0;
-  if (_circuitLevel !== 0 || _circuitUntil !== 0) {
-    _circuitLevel = 0;
-    _circuitUntil = 0;
-    persistCircuit();
-  }
+  _riskHits = 0;
+  _riskBackoffUntil = 0;
+}
+function waitRiskGate() {
+  var wait = _riskBackoffUntil - Date.now();
+  if (wait > 0) return sleep(wait);
+  return Promise.resolve();
 }
 
-// ==================== 请求限速（最小间隔，避免瞬时并发撞风控）====================
-var _lastRequestAt = 0;
-var _rateChain = Promise.resolve();
-function rateLimit() {
-  var task = _rateChain.then(function () {
-    var wait = _lastRequestAt + MIN_REQUEST_GAP_MS - Date.now();
-    if (wait < 0) wait = 0;
-    _lastRequestAt = Date.now() + wait;
-    return wait > 0 ? sleep(wait) : null;
+// ==================== 请求调度（串行 + 最小间隔）====================
+var _reqChain = Promise.resolve();
+var _lastReqAt = 0;
+function scheduleRequest(gap) {
+  var g = Math.max(60, Number(gap) || GAP_SEARCH_MS);
+  var task = _reqChain.then(function () {
+    var wait = _lastReqAt + g - Date.now();
+    if (wait > 0) {
+      return sleep(wait).then(function () {
+        _lastReqAt = Date.now();
+      });
+    }
+    _lastReqAt = Date.now();
   });
-  _rateChain = task.then(function () {}, function () {});
+  _reqChain = task.then(function () {}, function () {});
   return task;
 }
 
@@ -493,7 +468,7 @@ var cookieFetchedAt = 0;
 var cookieFailAt = 0;
 
 (function restoreCookie() {
-  var raw = readStore('bili_cookie_v1');
+  var raw = readStore('bili_cookie_v2');
   if (!raw) return;
   try {
     var saved = JSON.parse(raw);
@@ -507,22 +482,26 @@ function dropCookie() {
   cookieString = '';
   cookieReady = null;
   cookieFetchedAt = 0;
-  removeStore('bili_cookie_v1');
+  removeStore('bili_cookie_v2');
 }
 
 function fetchCookie() {
-  // 走统一请求入口（含在途去重），避免 cookie 探测重复发请求
   return throttledGet(API.cookie, {
     headers: { 'User-Agent': UA, Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com' },
     validateStatus: function () { return true; },
   })
     .then(function (res) {
+      if (res && (res.status === 412 || res.status === 429)) {
+        cookieFailAt = Date.now();
+        cookieReady = null;
+        return cookieString;
+      }
       var d = (res && res.data && res.data.data) || {};
       var parts = [];
       if (d.b_3) parts.push('buvid3=' + d.b_3);
       if (d.b_4) parts.push('buvid4=' + d.b_4);
       if (!parts.length) {
-        // spi 被风控或返回异常：不缓存空结果，但短期不再重复探测
+        // spi 返回异常：不缓存空结果，但短期不再重复探测
         cookieFailAt = Date.now();
         cookieReady = null;
         return cookieString;
@@ -531,7 +510,7 @@ function fetchCookie() {
       cookieString = parts.join('; ');
       cookieFetchedAt = Date.now();
       cookieFailAt = 0;
-      writeStore('bili_cookie_v1', JSON.stringify({ cookie: cookieString, at: cookieFetchedAt }));
+      writeStore('bili_cookie_v2', JSON.stringify({ cookie: cookieString, at: cookieFetchedAt }));
       return cookieString;
     })
     .catch(function () {
@@ -559,47 +538,175 @@ function withCookie(base) {
   return h;
 }
 
-// 统一 B站请求入口：validateStatus 放行 + 412 立即失败 + 熔断 + 最小间隔限速
-// retry=false 用于 cookie 探测等轻量请求，避免自我递归。
-async function biliGet(url, params, baseHeaders, retry) {
-  if (circuitOpen()) throw circuitError();
-  // 确保指纹 cookie 就绪（直接点歌、未先搜索的场景）
-  await ensureCookie();
-  var config = {
-    headers: withCookie(baseHeaders),
-    params: params,
-    // 放行所有 HTTP 状态码，让 412 也能被识别为风控信号
+// ==================== WBI 签名（搜索走 wbi/search/type）====================
+// 网页端搜索请求带 wts + w_rid 签名；匿名请求补齐签名后更不容易被判成爬虫。
+var WBI_MIXIN_TABLE = [46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13, 37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52];
+var _wbiMixinKey = '';
+var _wbiAt = 0;
+var _wbiReady = null;
+
+(function restoreWbiKey() {
+  var raw = readStore('bili_wbi_v1');
+  if (!raw) return;
+  try {
+    var saved = JSON.parse(raw);
+    if (saved && saved.mixin && saved.at && Date.now() - saved.at < WBI_TTL) {
+      _wbiMixinKey = String(saved.mixin);
+      _wbiAt = Number(saved.at);
+    }
+  } catch (e) { /* 忽略 */ }
+})();
+function dropWbiKey() {
+  _wbiMixinKey = '';
+  _wbiAt = 0;
+  _wbiReady = null;
+  removeStore('bili_wbi_v1');
+}
+function md5Hex(text) {
+  try {
+    if (yuune.crypto && typeof yuune.crypto.md5 === 'function') {
+      return String(yuune.crypto.md5(String(text)) || '').toLowerCase();
+    }
+  } catch (e) { /* 忽略 */ }
+  return '';
+}
+function fetchWbiKey() {
+  return throttledGet(API.nav, {
+    headers: { 'User-Agent': UA, Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com' },
     validateStatus: function () { return true; },
-  };
-  var attempts = retry === false ? 1 : (MAX_RETRY + 1);
+  }).then(function (res) {
+    var img = (res && res.data && res.data.data && res.data.data.wbi_img) || {};
+    var imgKey = String(img.img_url || '').split('/').pop().split('.')[0];
+    var subKey = String(img.sub_url || '').split('/').pop().split('.')[0];
+    if (!imgKey || !subKey) {
+      _wbiReady = null;
+      return '';
+    }
+    var raw = imgKey + subKey;
+    var chars = [];
+    for (var i = 0; i < WBI_MIXIN_TABLE.length; i++) {
+      var ch = raw.charAt(WBI_MIXIN_TABLE[i]);
+      if (ch) chars.push(ch);
+    }
+    var mixin = chars.join('').slice(0, 32);
+    if (mixin.length < 32) {
+      _wbiReady = null;
+      return '';
+    }
+    _wbiMixinKey = mixin;
+    _wbiAt = Date.now();
+    writeStore('bili_wbi_v1', JSON.stringify({ mixin: mixin, at: _wbiAt }));
+    return mixin;
+  }).catch(function () {
+    _wbiReady = null;
+    return '';
+  });
+}
+function ensureWbiKey() {
+  if (_wbiMixinKey && Date.now() - _wbiAt < WBI_TTL) return Promise.resolve(_wbiMixinKey);
+  if (!_wbiReady) {
+    _wbiReady = fetchWbiKey().then(function (key) {
+      if (!key) _wbiReady = null;
+      return key;
+    });
+  }
+  return _wbiReady;
+}
+function signWbiQuery(params) {
+  if (!_wbiMixinKey || !md5Hex('x')) return '';
+  var withTs = copyHeaders(params);
+  withTs.wts = Math.floor(Date.now() / 1000);
+  var keys = Object.keys(withTs).sort();
+  var parts = [];
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    var v = withTs[k];
+    if (v == null) continue;
+    var cleaned = String(v).replace(/[!'()*]/g, '');
+    parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(cleaned));
+  }
+  var query = parts.join('&');
+  var rid = md5Hex(query + _wbiMixinKey);
+  if (!rid) return '';
+  return query + '&w_rid=' + rid;
+}
+
+// ==================== 统一 B站请求入口 ====================
+// options: { gap?: 最小间隔ms, retries?: 网络抖动重试次数(默认1) }
+// 412/429：换指纹 + 短退避自动重试（最多 2 次）；失败抛出友好错误，不再全局封禁。
+async function biliGet(url, params, baseHeaders, options) {
+  var opts = options || {};
+  var gap = opts.gap || GAP_SEARCH_MS;
+  var netLeft = opts.retries != null ? opts.retries : 1;
+  var riskLeft = RISK_RETRY_DELAYS.length;
+  var riskIndex = 0;
   var lastErr = null;
-  for (var i = 0; i < attempts; i++) {
-    if (circuitOpen()) throw circuitError();
-    await rateLimit();
+  while (true) {
+    await waitRiskGate();
+    await ensureCookie();
+    await scheduleRequest(gap);
+    var config = {
+      headers: withCookie(baseHeaders),
+      params: params || {},
+      validateStatus: function () { return true; },
+    };
+    var res = null;
+    var caught = null;
     try {
-      var res = await throttledGet(url, config);
-      if (isRiskResponse(res)) {
-        noteRisk();
-        // 412/429 风控：直接失败，不重试不等待（继续打只会加重风控）
-        throw riskError(res.status || (res.data && res.data.code));
-      }
+      res = await throttledGet(url, config);
+    } catch (e) {
+      caught = e;
+    }
+    if (!caught && res && (res.status === 0 || res.status >= 500)) {
+      caught = new Error('HTTP ' + res.status);
+      res = null;
+    }
+    if (!caught && res && !isRiskResponse(res)) {
       noteSuccess();
       return res;
-    } catch (e) {
-      if (e && (e.code === 'CIRCUIT' || e.code === 'RISK')) throw e;
-      if (isRiskError(e) || isRiskResponse(e && e.response)) {
-        noteRisk();
-        throw riskError(412);
+    }
+    var risk = caught
+      ? (isRiskError(caught) || isRiskResponse(caught.response))
+      : true;
+    if (risk) {
+      noteRisk();
+      if (riskLeft > 0) {
+        var delay = RISK_RETRY_DELAYS[Math.min(riskIndex, RISK_RETRY_DELAYS.length - 1)];
+        riskIndex++;
+        riskLeft--;
+        await sleep(delay);
+        continue;
       }
-      lastErr = e;
+      throw riskError(res ? (res.status || (res.data && res.data.code)) : (caught && caught.status) || 412);
     }
-    if (i < attempts - 1) {
-      await sleep(RETRY_BASE_MS * (1 << i));
-    } else {
-      throw lastErr || new Error('请求失败');
+    lastErr = caught;
+    if (netLeft > 0) {
+      netLeft--;
+      await sleep(RETRY_BASE_MS);
+      continue;
     }
+    throw lastErr || new Error('网络请求失败');
   }
-  throw lastErr || new Error('请求失败');
+}
+
+// 搜索原始请求：优先 WBI 签名接口，密钥不可用时回退未签名接口
+async function biliSearchRaw(keyword, rawPage, gap) {
+  var params = {
+    search_type: 'video',
+    keyword: keyword,
+    page: rawPage,
+    page_size: PAGE_SIZE,
+    order: 'totalrank',
+    platform: 'pc',
+    highlight: 0,
+    web_location: '1430654',
+  };
+  await ensureWbiKey();
+  var query = signWbiQuery(params);
+  if (query) {
+    return biliGet(API.wbiSearch + '?' + query, null, H.search, { gap: gap || GAP_SEARCH_MS });
+  }
+  return biliGet(API.search, params, H.search, { gap: gap || GAP_SEARCH_MS });
 }
 
 // ==================== 搜索 ====================
@@ -721,40 +828,37 @@ function countExactSongHits(list, q) {
 
 // 并发发起「关键词 + 体裁词」定向检索，汇总原始条目（失败路静默忽略）
 async function entitySupplement(q, p) {
-  var tasks = ENTITY_SUFFIXES.map(function (suffix) {
-    return biliGet(API.search, {
-      search_type: 'video', keyword: q + ' ' + suffix, page: p,
-      page_size: PAGE_SIZE, order: 'totalrank', platform: 'pc', highlight: 0,
-    }, H.search, true).then(function (r) {
-      return ((r && r.data && r.data.data) || {}).result || [];
-    }).catch(function () { return []; });
-  });
-  var groups = await Promise.all(tasks);
   var merged = [];
-  for (var i = 0; i < groups.length; i++) merged = merged.concat(groups[i]);
+  // 顺序排队请求：不再 5 路并发打 search/type，每个后缀之间由调度器保留间隔
+  for (var i = 0; i < ENTITY_SUFFIXES.length; i++) {
+    try {
+      var res = await biliSearchRaw(q + ' ' + ENTITY_SUFFIXES[i], p, GAP_SEARCH_MS);
+      var list = ((res && res.data && res.data.data) || {}).result || [];
+      merged = merged.concat(list);
+    } catch (e) {
+      if (isRiskFailure(e)) break; // 已经受限就不再继续尝试，保留已拿到的主结果
+    }
+  }
   return merged;
 }
 
-async function fetchSearchPool(query, page, type) {
-  await ensureCookie();
+// 取一页原始搜索结果并整理成音乐条目（allowEntity：仅首屏做作品/IP 定向召回）
+async function fetchSearchPool(query, rawPage, type, allowEntity) {
   var q = String(query || '').trim();
-  var p = page || 1;
   var mode = isCollectionQuery(q) ? 'collection' : 'single';
-  var res = await biliGet(API.search, {
-    search_type: 'video', keyword: query, page: p,
-    page_size: PAGE_SIZE, order: 'totalrank', platform: 'pc', highlight: 0,
-  }, H.search, true);
+  var res = await biliSearchRaw(q, rawPage, GAP_SEARCH_MS);
   var list = ((res && res.data && res.data.data) || {}).result || [];
 
   // v3.5 自适应定向召回：单曲模式下若原始结果可用音乐过少，
-  // 说明搜的是"作品/IP 名"而非具体歌名，并发追加主题曲/片尾曲/插曲/OST/歌曲多路检索。
+  // 说明搜的是"作品/IP 名"而非具体歌名，追加主题曲/片尾曲/插曲/OST 检索（串行节流）。
   var entityMode = false;
   var rawPool = list;
-  if (mode === 'single' &&
+  if (allowEntity !== false &&
+      mode === 'single' &&
       countExactSongHits(list, q) < 2 &&
       countSingleHits(list, q) < ENTITY_SINGLE_HITS_MIN) {
     entityMode = true;
-    rawPool = list.concat(await entitySupplement(q, p));
+    rawPool = list.concat(await entitySupplement(q, rawPage));
   }
   var activeMode = entityMode ? 'entity' : mode;
 
@@ -774,9 +878,7 @@ async function fetchSearchPool(query, page, type) {
     candidates = candidates.slice(0, ENTITY_RETURN_MAX);
   }
 
-  // 第二遍：只对评分最高的前 N 个"疑似多P合集"展开，把整张主题曲/原声带歌单拆成单曲。
-  // 展开失败的合集回退为原条目。v4.2 起合集展开 2 路并发（仍受请求限速约束），
-  // 把多轮串行 RTT 压缩为并行等待，首屏搜索更快。
+  // 第二遍：只对评分最高的前 N 个"疑似多P合集"展开（顺序请求，受调度器节流约束）
   var expandTop = entityMode ? ENTITY_EXPAND_TOP : COLLECTION_EXPAND_TOP;
   var expandTargets = [];
   for (var e0 = 0; e0 < candidates.length && expandTargets.length < expandTop; e0++) {
@@ -786,21 +888,16 @@ async function fetchSearchPool(query, page, type) {
     }
   }
   var expandMap = {};
-  if (expandTargets.length) {
-    var expandCursor = 0;
-    var expandWorker = async function () {
-      while (expandCursor < expandTargets.length) {
-        var targetIndex = expandTargets[expandCursor++];
-        var target = candidates[targetIndex];
-        try {
-          var expandedList = await expandCollection(target, target.bvid, activeMode, q);
-          if (expandedList && expandedList.length) expandMap[targetIndex] = expandedList;
-        } catch (e) {
-          // 展开失败（风控/网络）则回退为原条目，不影响搜索
-        }
-      }
-    };
-    await Promise.all([expandWorker(), expandWorker()]);
+  for (var et = 0; et < expandTargets.length; et++) {
+    var targetIndex = expandTargets[et];
+    var target = candidates[targetIndex];
+    try {
+      var expandedList = await expandCollection(target, target.bvid, activeMode, q);
+      if (expandedList && expandedList.length) expandMap[targetIndex] = expandedList;
+    } catch (e) {
+      // 展开失败（风控/网络）回退为原条目；若已受限则停止后续展开
+      if (isRiskFailure(e)) break;
+    }
   }
   var out = [];
   var seenId = {};
@@ -835,60 +932,106 @@ async function fetchSearchPool(query, page, type) {
   return { items: out, rawCount: rawPool.length };
 }
 
-// 对外搜索入口：按页返回（每页 45 条），内部按关键词缓存结果池。
-// App 首屏只拉第 1 页，用户下滑时再取第 2、3… 页；池子里已有时直接切片零请求。
+// 对外搜索入口：分页返回（每页 45 条）。
+// 关键改动（v4.3）：
+//  - 首屏只发 1 次 page_size=50 的搜索请求，不再为了凑满 45 条循环抓多页；
+//  - 后续页优先消费上一页的溢出结果（多路召回/合集展开产出），不足才懒加载下一页 B站结果；
+//  - 结果池/分页缓存 5 分钟，翻页与重复搜索直接命中零请求。
 async function search(query, page, type) {
-  await ensureCookie();
   var q = String(query || '').trim();
+  if (!q) return [];
   var p = Math.max(1, parseInt(page, 10) || 1);
   var key = q.toLowerCase() + '|' + (type || 'music');
   var session = searchSessions.get(key);
   if (!session) {
-    session = { pool: [], seen: {}, nextRawPage: 1, exhausted: false };
+    session = {
+      pool: [],
+      seen: {},
+      served: 0,
+      pages: {},
+      nextRawPage: 1,
+      exhausted: false,
+      page1Fetched: false,
+    };
     searchSessions.set(key, session);
   }
-  var need = p * SEARCH_PAGE_OUT;
-  var loops = 0;
-  while (
-    session.pool.length < need &&
-    !session.exhausted &&
-    session.nextRawPage <= SEARCH_MAX_RAW_PAGES &&
-    loops < SEARCH_MAX_RAW_PAGES
-  ) {
-    loops++;
-    var rawPage = session.nextRawPage;
-    var pack;
+  if (session.pages[p] !== undefined) {
+    return session.pages[p];
+  }
+  if (p === 1) {
+    if (!session.page1Fetched) {
+      var pack = await fetchSearchPool(q, 1, type, true);
+      session.page1Fetched = true;
+      session.nextRawPage = 2;
+      var items0 = (pack && pack.items) || [];
+      for (var i0 = 0; i0 < items0.length; i0++) {
+        var it0 = items0[i0];
+        if (!it0 || session.seen[it0.id]) continue;
+        session.seen[it0.id] = 1;
+        session.pool.push(it0);
+      }
+      if (!pack || !pack.rawCount) session.exhausted = true;
+    }
+    var first = session.pool.slice(0, SEARCH_PAGE_OUT);
+    session.served = Math.max(session.served, first.length);
+    session.pages[1] = first;
+    return first;
+  }
+  var out = [];
+  if (session.served < session.pool.length) {
+    out = session.pool.slice(session.served, session.served + SEARCH_PAGE_OUT);
+    session.served += out.length;
+  }
+  if (out.length > 0) {
+    session.pages[p] = out;
+    return out;
+  }
+  // 溢出结果已用完：按需取下一页原始结果（单页 50 条原始结果 → 过滤后通常 30~45 条），
+  // 一次只取一页，取到即返回；极端情况下整页被过滤空才再补取一页。
+  var tries = 0;
+  while (out.length === 0 && tries < 2) {
+    if (session.exhausted || session.nextRawPage > SEARCH_MAX_RAW_PAGES) {
+      session.exhausted = true;
+      break;
+    }
+    tries++;
+    var nextRaw = session.nextRawPage;
+    var pack2;
     try {
-      pack = await fetchSearchPool(q, rawPage, type);
+      pack2 = await fetchSearchPool(q, nextRaw, type, false);
     } catch (e) {
-      // 请求失败不推进页码：用户重试/加载更多时重新取这一页
-      session.nextRawPage = rawPage;
+      // 失败不推进页码，用户重试/继续加载时重新取这一页
       throw e;
     }
-    session.nextRawPage = rawPage + 1;
-    var chunk = (pack && pack.items) || [];
-    if (!pack || !pack.rawCount) {
+    session.nextRawPage = nextRaw + 1;
+    if (!pack2 || !pack2.rawCount) {
       session.exhausted = true;
+      break;
     }
-    for (var i = 0; i < chunk.length; i++) {
-      var item = chunk[i];
-      if (!item || session.seen[item.id]) continue;
-      session.seen[item.id] = 1;
-      session.pool.push(item);
+    var items2 = pack2.items || [];
+    for (var i2 = 0; i2 < items2.length; i2++) {
+      var it2 = items2[i2];
+      if (!it2 || session.seen[it2.id]) continue;
+      session.seen[it2.id] = 1;
+      session.pool.push(it2);
     }
-    // 结果池达到上限后停止继续取页；剩余需求下次翻页再算
     if (session.nextRawPage > SEARCH_MAX_RAW_PAGES) session.exhausted = true;
+    if (session.served < session.pool.length) {
+      out = session.pool.slice(session.served, session.served + SEARCH_PAGE_OUT);
+      session.served += out.length;
+    }
   }
-  return session.pool.slice((p - 1) * SEARCH_PAGE_OUT, p * SEARCH_PAGE_OUT);
+  session.pages[p] = out;
+  return out;
 }
 
 // ==================== 分P列表（合集展开用）====================
 // 返回 bvid 的分P数组（element: {cid, page, part, duration}），带缓存。
-async function getPages(bvid) {
+async function getPages(bvid, gap) {
   if (!bvid) return [];
   var cached = pageCache.get(bvid);
   if (cached) return cached;
-  var res = await biliGet(API.pagelist, { bvid: bvid, jsonp: 'jsonp' }, H.play);
+  var res = await biliGet(API.pagelist, { bvid: bvid, jsonp: 'jsonp' }, H.play, { gap: gap || GAP_SEARCH_MS });
   var pages = (res && res.data && res.data.data) || [];
   if (pages.length) pageCache.set(bvid, pages);
   return pages;
@@ -905,12 +1048,12 @@ async function getCid(item) {
   var bvid = item.bvid || (String(item.id || '').indexOf('BV') === 0 ? item.id : '');
   var cid = '';
   if (bvid) {
-    var res = await biliGet(API.pagelist, { bvid: bvid, jsonp: 'jsonp' }, H.play);
+    var res = await biliGet(API.pagelist, { bvid: bvid, jsonp: 'jsonp' }, H.play, { gap: GAP_PLAY_MS });
     var pages = (res && res.data && res.data.data) || [];
     if (pages.length) cid = pages[0].cid;
   }
   if (!cid && item.aid) {
-    var res2 = await biliGet(API.pagelist, { aid: item.aid, jsonp: 'jsonp' }, H.play);
+    var res2 = await biliGet(API.pagelist, { aid: item.aid, jsonp: 'jsonp' }, H.play, { gap: GAP_PLAY_MS });
     var p2 = (res2 && res2.data && res2.data.data) || [];
     if (p2.length) cid = p2[0].cid;
   }
@@ -930,7 +1073,7 @@ async function getMediaSource(musicItem, quality) {
 
   var res = await biliGet(API.playurl, {
     bvid: bvid, cid: cid, qn: 16, fnval: 16, fnver: 0, fourk: 0,
-  }, H.play, true);
+  }, H.play, { gap: GAP_PLAY_MS });
   var data = (res && res.data && res.data.data) || {};
   var url = '';
 
@@ -1070,9 +1213,9 @@ async function getLyric(musicItem) {
   yuune.defineSource({
     id: 'yuune.bilibili',
     name: 'B站免费音源',
-    version: '4.2.0',
+    version: '4.3.0',
     author: '予音原生音源',
-    description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 多P合集展开 · 三源歌词 · 原生并发点击即播',
+    description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 多P合集展开 · 三源歌词 · WBI签名防风控 · 点击即播',
     search: search,
     resolve: function (musicItem, quality) {
       return getMediaSource(musicItem, quality);
