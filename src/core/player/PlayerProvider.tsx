@@ -57,6 +57,9 @@ const PREFETCH_PACE_MS = 500;
 /** 音源风控 / 限流类错误：命中后停止继续预解析与换源，避免继续撞墙放大风控。 */
 const PLAY_RISK_ERROR_RE =
   /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit|暂时繁忙|受限/i;
+/** 本地音频容器不被 ExoPlayer 识别（APE / WMA / 加密封装 / 损坏文件等）。 */
+const LOCAL_UNSUPPORTED_RE =
+  /ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED|UnrecognizedInputFormatException/i;
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -988,6 +991,29 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const failureNotice = nativeReason
           ? `播放失败：${nativeReason.slice(0, 40)}`
           : '播放失败，请检查网络或音源';
+        // 本地文件容器不受支持时，重解析/换源都无效，直接自动跳到下一首，
+        // 不让整条队列卡死在一首播不了的歌上。
+        if (failedTrack?.source === 'local' && LOCAL_UNSUPPORTED_RE.test(nativeReason)) {
+          const currentQueue = queueRef.current;
+          const idx = indexRef.current;
+          let target = -1;
+          if (shuffleRef.current) {
+            target = pickShuffleIndex(currentQueue.length, idx);
+          } else if (idx + 1 < currentQueue.length) {
+            target = idx + 1;
+          } else if (repeatRef.current === 'all' && currentQueue.length > 1) {
+            target = 0;
+          }
+          if (target >= 0) {
+            logWarn(
+              'Play/recover',
+              `本地音频格式不支持，自动跳过 index=${idx} -> ${target} | ${describeTrack(failedTrack)}`,
+            );
+            showNotice('本地音频格式不支持，已自动跳过');
+            void playTracks(currentQueue, target);
+            return;
+          }
+        }
         const lastRetry = errorRetryRef.current;
         const inCooldown =
           lastRetry &&
@@ -1132,6 +1158,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     replaceCurrentTrack,
     syncNativeIndex,
     handlePlaybackEnded,
+    playTracks,
   ]);
 
   // 播放中轮询进度

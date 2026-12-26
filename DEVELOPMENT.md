@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.46.0（versionCode 46）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.47.0（versionCode 47）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -82,7 +82,15 @@ docs/          展示素材
 - 应用内所有 Logo 统一走 `BrandLogo`（`Image` + 23% 圆角，读取 `settings.branding`）：启动页、宽屏侧栏、音乐页顶栏、设置页预览与页脚；启动页在设置加载后立即反映当前选择。
 - `RootNavigator` 在设置加载与切换时调用 `applyBrandLogo(kind, path)` 同步原生 `Branding`：State 存在同名 SharedPreferences；读取内置图或自定义图（裁方 512 PNG，存 `filesDir/brand/custom-logo.png`），生成通知栏小图标剪影（内置用预生成的猫蝶剪影，自定义按透明底 alpha / 背景色差提取）、圆角徽章（192px）；切换后 `PlaybackService.refreshBranding()` 刷新通知。
 - 通知栏小图标改为 `Icon.createWithBitmap(smallBitmap)`，大图标 / 空封面占位 / 封面右下角标（新增 `notif_brand_badge`）改用徽章位图；布局里的静态兜底也换成新 Logo 资源。
-- Android 图标资源全部重生成：`mipmap-*` 桌面圆角/圆形图标、`mipmap-anydpi-v26` 自适应图标前景（108dp 画布中 76dp 图片）与 monochrome 剪影、`drawable-*` 通知小图标剪影；删除旧「雨中的猫」矢量与 `BrandLogo` SVG。桌面图标在安装时由启动器缓存、Android 不允许运行时替换（未做会破坏覆盖升级的 activity-alias 方案），统一固定为新 Logo 白底版；系统启动画面同步使用该图标。
+- Android 图标资源全部重生成：`mipmap-*` 桌面圆角/圆形图标、`mipmap-anydpi-v26` 自适应图标前景（108dp 画布中 76dp 图片）与 monochrome 剪影、`drawable-*` 通知小图标剪影；删除旧「雨中的猫」矢量与 `BrandLogo` SVG；系统启动画面同步使用该图标。
+
+### 3.8 通知栏崩溃修复与 Logo 全场景同步（v0.47.0）
+
+- **闪退根因**：`PlaybackService.buildPlaceholderNotification()` 调用 `setShowActionsInCompactView(0)` 却一条 `Action` 都没添加；Android 16 / vivo OriginOS 在 SystemUI inflate 通知时校验紧凑视图索引，抛 `IllegalArgumentException: setShowActionsInCompactView: action 0 out of bounds (max -1)`，以 `RemoteServiceException$BadForegroundServiceNotificationException` 杀掉进程。表现为「一播放本地音乐就闪退」（占位通知在 `handlePlayQueue` 之前进入前台，异步 inflate 时刚好落在 READY 之后）。修复：占位通知移除 `setShowActionsInCompactView`；完整通知的 compact 索引改为 `(0 until minOf(3, actions.size))` 动态生成，杜绝越界。
+- **本地播放失败**：Media3 1.5.1 对 APE / WMA / 加密或异常封装的本地文件报 `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`；`PlayerProvider` 识别本地文件的容器不支持错误后自动跳到下一首并提示，避免整条队列卡死。
+- **桌面图标随 Logo 切换**：Manifest 预置 `.LauncherLight` / `.LauncherDark` 两个 `activity-alias`，各自绑定 `mipmap-ic_launcher_*` 两版图标；`Branding.syncLauncherIcon()` 通过 `PackageManager.setComponentEnabledSetting(..., DONT_KILL_APP)` 启用目标别名（自定义图片按明暗选最接近的内置别名兜底），`MainApplication.onCreate()` 也会按持久化选择校正，覆盖桌面、通知栏媒体卡片右下角应用角标、锁屏等系统绘制的图标。
+- **自定义图片同步到桌面**：Android 不允许把运行时 Bitmap 直接设为 launcher 图标，改用 `ShortcutManager.requestPinShortcut` / `updateShortcuts` 把当前 Logo 徽章固定为桌面快捷方式，首次选择自定义图片时弹一次系统确认。
+- **通知栏 / 锁屏封面角标跟随当前 Logo**：`Branding.coverWithBadge()` 把当前圆角徽章（含自定义图片）合成到专辑封面右下角，作为系统媒体模板的 `largeIcon`；通知栏小图标剪影、空封面占位、自定义 RemoteViews 的 `notif_brand_badge` 同样读取 `Branding` 同一份缓存。
 
 ## 4. 音源引擎（YSP v1）
 

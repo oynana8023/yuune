@@ -24,6 +24,8 @@ class MainApplication : Application(), ReactApplication {
     // 崩溃捕获必须早于 React Native 初始化，
     // 否则 RN 初始化阶段的崩溃就抓不到了。
     CrashReporter.install(this)
+    // 按用户已保存的 Logo 选择校正桌面图标别名（重启/升级后保持一致）
+    Branding.syncLauncherIcon(this)
     loadReactNative(this)
   }
 }

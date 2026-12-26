@@ -1,6 +1,11 @@
 package com.yuune.app
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -14,9 +19,12 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.Icon
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.yuune.app.playback.PlaybackService
 import java.io.File
 import java.io.FileOutputStream
@@ -45,6 +53,9 @@ object Branding {
     private const val KEY_PATH = "brand_logo_path"
     private const val CORNER_RADIUS_RATIO = 0.23f
     private const val BRAND_DIR = "brand"
+    private const val ALIAS_LIGHT = "com.yuune.app.LauncherLight"
+    private const val ALIAS_DARK = "com.yuune.app.LauncherDark"
+    private const val SHORTCUT_ID = "yuune_brand_logo"
 
     private val lock = Any()
     private var cacheKey: String? = null
@@ -74,8 +85,142 @@ object Branding {
             .apply()
         invalidate()
         ensureLoaded(app)
+        syncLauncherIcon(app)
+        syncCustomShortcut(app)
         PlaybackService.refreshBranding()
         return true
+    }
+
+    /** 进程启动时按持久化选择校正桌面图标别名（不弹快捷方式确认框）。 */
+    fun syncLauncherIcon(context: Context) {
+        val app = context.applicationContext
+        updateLauncherIcon(app, currentKind(app), currentPath(app))
+    }
+
+    /**
+     * 切换桌面 launcher 图标（activity-alias）。
+     *
+     * Android 不允许运行时替换 APK 内已编译的图标资源，唯一标准做法就是
+     * 在 Manifest 里预置多个 activity-alias，各自绑定不同图标，再通过
+     * PackageManager.setComponentEnabledSetting 启用目标别名。
+     * 这样桌面图标、系统媒体通知卡片封面右下角的应用角标、锁屏都会一起刷新。
+     * 自定义图片按明暗自动选用最接近的内置别名作为系统层兜底。
+     */
+    private fun updateLauncherIcon(context: Context, kind: String, customPath: String?) {
+        val preferDark = kind == KIND_DARK ||
+            (kind == KIND_CUSTOM && customPath != null && isDarkImage(customPath))
+        val target = if (preferDark) ALIAS_DARK else ALIAS_LIGHT
+        val pm = context.packageManager
+        val seen = HashSet<String>()
+        // 先启用目标，再禁用其余，避免切换瞬间桌面出现图标空档
+        for (alias in arrayOf(target, ALIAS_LIGHT, ALIAS_DARK)) {
+            if (!seen.add(alias)) continue
+            val state = if (alias == target) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            try {
+                pm.setComponentEnabledSetting(
+                    ComponentName(context.packageName, alias),
+                    state,
+                    PackageManager.DONT_KILL_APP,
+                )
+            } catch (_: Exception) {
+                // 个别 ROM 限制别名切换时，不影响应用内与通知栏 Logo
+            }
+        }
+    }
+
+    private fun isDarkImage(path: String): Boolean {
+        return try {
+            val decoded = BitmapFactory.decodeFile(path) ?: return false
+            val small = Bitmap.createScaledBitmap(decoded, 24, 24, true)
+            if (small !== decoded) decoded.recycle()
+            var sum = 0f
+            var count = 0
+            for (y in 0 until small.height) {
+                for (x in 0 until small.width) {
+                    val c = small.getPixel(x, y)
+                    if (Color.alpha(c) < 64) continue
+                    sum += 0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)
+                    count += 1
+                }
+            }
+            small.recycle()
+            count > 0 && sum / count < 110f
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * 自定义图片时把当前 Logo 徽章固定成桌面快捷方式；若已固定则静默更新图标。
+     * 系统桌面主图标不能用运行时 Bitmap 直接替换，这是让用户自定义图片
+     * 真正出现在桌面的唯一官方途径。
+     */
+    private fun syncCustomShortcut(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val manager = context.getSystemService(ShortcutManager::class.java) ?: return@post
+                val badge = badgeBitmap(context) ?: return@post
+                val intent = Intent(Intent.ACTION_MAIN).apply {
+                    setClass(context, MainActivity::class.java)
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val shortcut = ShortcutInfo.Builder(context, SHORTCUT_ID)
+                    .setShortLabel("予音")
+                    .setLongLabel("予音")
+                    .setIcon(Icon.createWithBitmap(badge))
+                    .setIntent(intent)
+                    .build()
+                val pinned = manager.pinnedShortcuts.any { it.id == SHORTCUT_ID }
+                if (pinned) {
+                    manager.updateShortcuts(listOf(shortcut))
+                } else if (currentKind(context) == KIND_CUSTOM && manager.isRequestPinShortcutSupported) {
+                    manager.requestPinShortcut(shortcut, null)
+                }
+            } catch (_: Exception) {
+                // 桌面不支持固定快捷方式时，应用内与通知栏 Logo 仍然生效
+            }
+        }
+    }
+
+    /**
+     * 把当前 Logo 徽章合成到专辑封面右下角，供走「系统媒体模板」的通知使用。
+     * 这样即便系统媒体卡片右下角叠加的是应用图标，也能保证显示的始终是
+     * 当前所选 Logo（含自定义图片），而不是写死的旧图标。
+     */
+    fun coverWithBadge(context: Context, cover: Bitmap): Bitmap? {
+        val badge = badgeBitmap(context) ?: return null
+        return try {
+            val out = cover.copy(Bitmap.Config.ARGB_8888, true)
+            val canvas = Canvas(out)
+            val side = minOf(out.width, out.height)
+            val badgeSize = (side * 0.30f).toInt().coerceAtLeast(1)
+            val padding = (side * 0.04f).toInt()
+            val left = out.width - badgeSize - padding
+            val top = out.height - badgeSize - padding
+            val radius = badgeSize * CORNER_RADIUS_RATIO
+            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            canvas.drawRoundRect(
+                RectF(left - 2f, top - 2f, left + badgeSize + 2f, top + badgeSize + 2f),
+                radius,
+                radius,
+                ringPaint,
+            )
+            canvas.drawBitmap(
+                badge,
+                Rect(0, 0, badge.width, badge.height),
+                RectF(left.toFloat(), top.toFloat(), (left + badgeSize).toFloat(), (top + badgeSize).toFloat()),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+            )
+            out
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /** 当前 Logo 原图（512 方图）。 */

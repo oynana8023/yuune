@@ -424,14 +424,32 @@ class PlaybackService : MediaSessionService() {
         enterForeground(notification)
     }
 
-    /** 占位用的系统标准媒体通知，不含任何自定义 RemoteViews。 */
+    /**
+     * 占位用的系统标准媒体通知，不含任何自定义 RemoteViews，也不含 Action。
+     *
+     * 【崩溃根因】此前这里调用了 setShowActionsInCompactView(0)，但一条 Action 都没 addAction。
+     * Android 16 / vivo OriginOS 在 SystemUI inflate 通知时会校验紧凑视图索引，
+     * 抛出 IllegalArgumentException: setShowActionsInCompactView: action 0 out of bounds (max -1)，
+     * 进而以 RemoteServiceException$BadForegroundServiceNotificationException 杀掉整个进程 ——
+     * 表现就是「一播放本地音乐就闪退」。占位通知没有任何按钮，绝不能声明 compact action 索引。
+     */
     private fun buildPlaceholderNotification(): Notification {
-        val style = Notification.MediaStyle().setShowActionsInCompactView(0)
+        val style = Notification.MediaStyle()
         mediaSession?.let { style.setMediaSession(it.platformToken) }
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(brandingSmallIcon())
             .setContentTitle("予音")
             .setContentText("准备播放")
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java).apply {
+                        setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setShowWhen(false)
@@ -1370,8 +1388,11 @@ class PlaybackService : MediaSessionService() {
             ).build(),
         )
 
+        // 紧凑视图索引必须与 addAction 的数量严格一致；否则 Android 16 在 SystemUI
+        // inflate 时抛 "setShowActionsInCompactView: action N out of bounds"，直接杀进程。
+        val compactIndices = (0 until minOf(3, actions.size)).toList().toIntArray()
         val style = Notification.MediaStyle()
-            .setShowActionsInCompactView(0, 1, 2)
+            .setShowActionsInCompactView(*compactIndices)
         mediaSession?.let { session ->
             style.setMediaSession(session.platformToken)
         }
@@ -1413,7 +1434,14 @@ class PlaybackService : MediaSessionService() {
             // 走系统媒体模板：不设 customContentView，系统才会把通知当成「媒体通知」渲染。
             // 左侧的封面位用 largeIcon 填上（有封面用封面，没有用品牌徽章兜底），
             // 这样左侧显示的是封面而不是应用图标。
-            val large = bitmap ?: Branding.badgeBitmap(this)
+            // 专辑封面右下角直接合成当前 Logo 徽章：系统媒体模板下系统自己叠加的
+            // 应用图标读的是 launcher 资源（无法运行时改任意图片），合成徽章能保证
+            // 通知栏与锁屏播放卡片上显示的始终是用户当前选中的 Logo（含自定义图片）。
+            val large = if (bitmap != null) {
+                Branding.coverWithBadge(this, bitmap) ?: bitmap
+            } else {
+                Branding.badgeBitmap(this)
+            }
             if (large != null) {
                 builder.setLargeIcon(Icon.createWithBitmap(large))
             } else {

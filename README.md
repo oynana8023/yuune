@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.46.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.47.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -84,21 +84,24 @@
 > 两版功能、架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**最新版本：** [GitHub Releases · v0.46.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.47.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.46.0.apk`：完整版（约 38 MB）
-- `yuune-v0.46.0-lite.apk`：精简版（约 19 MB，推荐手机安装）
+- `yuune-v0.47.0.apk`：完整版（约 38 MB）
+- `yuune-v0.47.0-lite.apk`：精简版（约 19 MB，推荐手机安装）
 
 仓库只保留最新版本，历史版本已清理；旧版因为播放窗口下标/风控问题不再提供下载。
 
 <details>
-<summary><b>v0.46.0 更新了什么</b></summary>
+<summary><b>v0.47.0 更新了什么</b></summary>
 
 - 品牌 Logo 全面换新为「黑猫扑蝶」：桌面图标、系统启动画面、应用内启动页 / 侧栏 / 音乐页 / 设置页、通知栏小图标剪影、大图标、封面占位与角标全部换成新 Logo
 - 设置页新增「应用 Logo」分组：可在内置的「白底黑猫」「暗夜白猫」之间切换，也可上传自己的图片作为 Logo，带实时预览
 - 只需在设置里改这一处：应用内 Logo 与通知栏（状态栏小图标、通知大图标、封面角标）立即同步更新；自定义图片保存在应用内，重启后继续生效
 - 通知栏小图标改用基于当前 Logo 的剪影，角标与空封面占位使用当前 Logo 的圆角徽章
-- 修复/清理旧「雨中的猫」品牌图形与图标资源；桌面图标由系统安装时固定为新 Logo 白底版
+- 修复/清理旧「雨中的猫」品牌图形与图标资源
+- 修复 Android 16 / vivo 上一播放本地音乐就闪退的问题（前台服务占位通知的紧凑视图越界）
+- 桌面图标、系统启动画面、通知栏媒体卡片封面右下角角标、锁屏全部跟随「应用 Logo」设置：内置两版可实时切换桌面图标，自定义图片会生成带当前 Logo 的桌面快捷方式并同步到通知栏 / 锁屏
+- 本地音乐遇到不支持的封装格式时自动跳过并提示，不再卡死在播放失败
 
 </details>
 
