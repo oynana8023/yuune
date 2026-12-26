@@ -6,6 +6,7 @@ import { PerformanceTierProvider } from './src/core/performance/PerformanceTier'
 import { PlayerProvider } from './src/core/player/PlayerProvider';
 import { PluginProvider } from './src/core/plugins/PluginProvider';
 import { SettingsProvider } from './src/core/settings/SettingsProvider';
+import { ErrorBoundary } from './src/design/components/ErrorBoundary';
 import { ThemeProvider, useTheme } from './src/design/theme';
 import { NavigationProvider } from './src/features/navigation/NavigationProvider';
 import { RootNavigator } from './src/features/navigation/RootNavigator';
@@ -35,11 +36,13 @@ function AppShell() {
 function App() {
   return (
     <SafeAreaProvider>
-      <SettingsProvider>
-        <ThemeProvider>
-          <AppShell />
-        </ThemeProvider>
-      </SettingsProvider>
+      <ErrorBoundary>
+        <SettingsProvider>
+          <ThemeProvider>
+            <AppShell />
+          </ThemeProvider>
+        </SettingsProvider>
+      </ErrorBoundary>
     </SafeAreaProvider>
   );
 }

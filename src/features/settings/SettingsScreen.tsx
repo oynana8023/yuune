@@ -35,6 +35,7 @@ import { contentMaxWidth, radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import {
   checkOverlayPermission,
+  clearBrandLogo,
   getAppVersion,
   pickBrandLogo,
   playerSetDesktopLyric,
@@ -354,14 +355,19 @@ export function SettingsScreen() {
   const handleClearData = () => {
     setClearVisible(false);
     void (async () => {
-      await resetUserData();
-      clearSearchCache();
-      await clearLyricBindings();
-      resetPlugins();
-      resetSettings();
-      await resetPlayer();
-      void playerSetDesktopLyric(null, false);
-      showNotice('本地数据已清空');
+      try {
+        await resetUserData();
+        clearSearchCache();
+        await clearLyricBindings();
+        resetPlugins();
+        resetSettings();
+        await resetPlayer();
+        await clearBrandLogo();
+        await playerSetDesktopLyric(null, false);
+        showNotice('本地数据已清空');
+      } catch {
+        showNotice('清空本地数据未完全完成，请重试');
+      }
     })();
   };
 

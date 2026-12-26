@@ -10,6 +10,12 @@ import com.yuune.app.playback.PlaybackService
 class MainActivity : ReactActivity() {
 
   override fun onCreate(savedInstanceState: android.os.Bundle?) {
+    // 必须在 super.onCreate（ReactActivityDelegate 创建窗口/内容视图）之前设置主题，
+    // 让冷启动窗口的 Logo 与用户当前选择一致。
+    setTheme(
+      if (Branding.prefersDark(this)) R.style.AppTheme_SplashDark
+      else R.style.AppTheme_SplashLight,
+    )
     super.onCreate(savedInstanceState)
     handleOpenLyrics(intent)
   }

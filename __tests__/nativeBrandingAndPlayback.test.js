@@ -26,12 +26,12 @@ describe('前台服务通知崩溃修复（setShowActionsInCompactView 越界）
     // 完整播放通知的 compact 索引必须由 actions.size 推导，防止写死越界
     expect(playback).toContain('minOf(3, actions.size)');
     expect(playback).not.toMatch(/setShowActionsInCompactView\(\s*0,\s*1,\s*2\s*\)/);
-    // 兜底通知只声明 1 个 compact action，且确实 addAction 了 1 个
+    // 兜底通知的 compact 索引同样由 actions.size 推导，且确实 addAction 了对应数量
     const start = playback.indexOf('private fun buildFallbackNotification(');
     const end = playback.indexOf('private fun servicePendingIntent(', start);
     const fallback = playback.slice(start, end);
-    expect(fallback).toContain('setShowActionsInCompactView(0)');
-    expect(fallback).toContain('.addAction(');
+    expect(fallback).toContain('minOf(3, actions.size)');
+    expect(fallback).toContain('actions.forEach { builder.addAction(it) }');
   });
 });
 
@@ -78,5 +78,65 @@ describe('Logo 全局统一（桌面 / 通知栏 / 锁屏 / 应用内）', () =>
 
   it('设置加载与切换时把同一份选择同步到原生层', () => {
     expect(rootNavigator).toContain('applyBrandLogo(brandLogo, brandLogoPath)');
+  });
+
+  it('冷启动窗口按当前 Logo 显示对应启动画面', () => {
+    const mainActivity = read('android/app/src/main/java/com/yuune/app/MainActivity.kt');
+    const styles = read('android/app/src/main/res/values/styles.xml');
+    const light = read('android/app/src/main/res/drawable/splash_logo_light.xml');
+    const dark = read('android/app/src/main/res/drawable/splash_logo_dark.xml');
+    expect(branding).toContain('fun prefersDark(');
+    expect(mainActivity).toContain('Branding.prefersDark(this)');
+    expect(styles).toContain('@drawable/splash_logo_light');
+    expect(styles).toContain('@drawable/splash_logo_dark');
+    expect(light).toContain('@drawable/brand_logo_light');
+    expect(dark).toContain('@drawable/brand_logo_dark');
+  });
+
+  it('清空本地数据时恢复默认 Logo 并清理自定义图片', () => {
+    const bridge = read('src/native/bridge.ts');
+    const settings = read('src/features/settings/SettingsScreen.tsx');
+    expect(branding).toContain('fun clearCustom(');
+    expect(bridge).toContain('clearBrandLogo()');
+    expect(settings).toContain('await clearBrandLogo()');
+    expect(settings).toContain('catch {');
+  });
+});
+
+describe('稳定性加固（崩溃同类隐患预防）', () => {
+  it('RN 渲染错误有全局错误边界兜底', () => {
+    const appTsx = read('App.tsx');
+    const boundary = read('src/design/components/ErrorBoundary.tsx');
+    expect(appTsx).toContain('<ErrorBoundary>');
+    expect(boundary).toContain('getDerivedStateFromError');
+    expect(boundary).toContain('componentDidCatch');
+    expect(boundary).toContain('recordJsError');
+  });
+
+  it('桌面歌词悬浮窗强制主线程访问，避免跨线程崩溃', () => {
+    const desktop = read('android/app/src/main/java/com/yuune/app/playback/DesktopLyricService.kt');
+    expect(desktop).toContain('Looper.myLooper() != Looper.getMainLooper()');
+    expect(desktop.match(/mainHandler\.post/g).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('本地曲库扫描对缺失列容错，不会整库失败', () => {
+    const module = read('android/app/src/main/java/com/yuune/app/YuuneNativeModule.kt');
+    expect(module).not.toMatch(/c\.getColumnIndexOrThrow\(/);
+    expect(module).toContain('fun textAt(');
+  });
+
+  it('自定义 Logo 剪影异常时回退内置剪影，封面解码预采样并释放连接', () => {
+    expect(branding).toContain('fun silhouetteUsable(');
+    expect(branding).toContain('loadBuiltinSilhouette(app)');
+    expect(playback).toContain('inJustDecodeBounds');
+    expect(playback).toContain('connection?.disconnect()');
+  });
+
+  it('本地音乐任意原生错误都自动跳过，且提示已中文化', () => {
+    expect(playerProvider).toContain("if (failedTrack?.source === 'local')");
+    expect(playerProvider).toContain('friendlyPlayError(nativeReason)');
+    const playError = read('src/core/player/playError.ts');
+    expect(playError).toContain('音频格式不支持');
+    expect(playError).toContain('音频解码失败');
   });
 });

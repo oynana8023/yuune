@@ -378,23 +378,34 @@ class YuuneNativeModule(
                     null
                 }
                 cursor?.use { c ->
-                    val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                    val titleCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                    val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                    val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                    val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-                    val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-                    val dateAddedCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
-                    val trackCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+                    // 个别 ROM 的 MediaStore 投影可能缺少可选列，用 getColumnIndex 兜底，
+                    // 避免单列缺失导致整个本地曲库扫描失败（getColumnIndexOrThrow 会直接抛异常）。
+                    val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                    val titleCol = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                    val artistCol = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                    val albumCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                    val albumIdCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
+                    val durationCol = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                    val dateAddedCol = c.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+                    val trackCol = c.getColumnIndex(MediaStore.Audio.Media.TRACK)
                     val displayNameCol = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                    if (idCol < 0 || durationCol < 0) {
+                        return@use
+                    }
+                    fun textAt(index: Int): String =
+                        if (index >= 0) clean(c.getString(index)) else ""
+                    fun longAt(index: Int, fallback: Long = 0L): Long =
+                        if (index >= 0) c.getLong(index) else fallback
+                    fun intAt(index: Int, fallback: Int = 0): Int =
+                        if (index >= 0) c.getInt(index) else fallback
                     val coverCache = HashMap<Long, String>()
                     while (c.moveToNext()) {
-                        val id = c.getLong(idCol)
-                        val duration = c.getLong(durationCol)
+                        val id = longAt(idCol)
+                        val duration = longAt(durationCol)
                         if (duration <= 0) {
                             continue
                         }
-                        val albumId = c.getLong(albumIdCol)
+                        val albumId = longAt(albumIdCol)
                         val contentUri = ContentUris.withAppendedId(
                             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                             id,
@@ -417,17 +428,17 @@ class YuuneNativeModule(
                         }
                         val item = Arguments.createMap().apply {
                             putString("id", id.toString())
-                            putString("title", clean(c.getString(titleCol)))
-                            putString("artist", clean(c.getString(artistCol)))
-                            putString("album", clean(c.getString(albumCol)))
+                            putString("title", textAt(titleCol))
+                            putString("artist", textAt(artistCol))
+                            putString("album", textAt(albumCol))
                             putString("albumId", albumId.toString())
                             putDouble("duration", duration.toDouble())
-                            putDouble("dateAdded", c.getLong(dateAddedCol) * 1000.0)
-                            putInt("trackNumber", c.getInt(trackCol))
+                            putDouble("dateAdded", longAt(dateAddedCol) * 1000.0)
+                            putInt("trackNumber", intAt(trackCol))
                             putString("uri", contentUri.toString())
                             putString("albumArtUri", artUri)
                             if (displayNameCol >= 0) {
-                                putString("fileName", clean(c.getString(displayNameCol)))
+                                putString("fileName", textAt(displayNameCol))
                             }
                         }
                         result.pushMap(item)
@@ -563,6 +574,19 @@ class YuuneNativeModule(
                 promise.resolve(true)
             } catch (e: Exception) {
                 promise.reject("E_BRAND_LOGO", e.message ?: "应用 Logo 失败", e)
+            }
+        }
+    }
+
+    /** 清空本地数据时恢复默认 Logo 并删除自定义图片文件。 */
+    @ReactMethod
+    fun clearBrandLogo(promise: Promise) {
+        executor.execute {
+            try {
+                Branding.clearCustom(reactContext)
+                promise.resolve(true)
+            } catch (e: Exception) {
+                promise.reject("E_BRAND_LOGO", e.message ?: "恢复默认 Logo 失败", e)
             }
         }
     }

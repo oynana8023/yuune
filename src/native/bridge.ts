@@ -52,6 +52,7 @@ interface YuuneNativeModule {
   pickPluginFile(): Promise<NativePickedFile | null>;
   pickBrandLogo(): Promise<string | null>;
   applyBrandLogo(kind: string, path: string | null): Promise<boolean>;
+  clearBrandLogo(): Promise<boolean>;
   yuuneLoad(
     pluginId: string,
     source: string,
@@ -241,6 +242,18 @@ export async function applyBrandLogo(
   }
   try {
     return await native.applyBrandLogo(kind, path);
+  } catch {
+    return false;
+  }
+}
+
+/** 清空本地数据时恢复默认 Logo 并删除自定义图片文件。 */
+export async function clearBrandLogo(): Promise<boolean> {
+  if (!native || Platform.OS !== 'android') {
+    return true;
+  }
+  try {
+    return await native.clearBrandLogo();
   } catch {
     return false;
   }

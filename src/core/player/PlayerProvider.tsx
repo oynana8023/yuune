@@ -30,6 +30,7 @@ import {
   subscribePlaybackState,
   subscribeUiEvent,
 } from '../../native/bridge';
+import { friendlyPlayError } from './playError';
 import { useLibrary } from '../library/LibraryProvider';
 import { usePlugins } from '../plugins/PluginProvider';
 import { useSettings } from '../settings/SettingsProvider';
@@ -989,16 +990,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           `原生播放器报错 reason=${nativeReason || '未知'} index=${event.index} | ${describeTrack(failedTrack)}`,
         );
         const failureNotice = nativeReason
-          ? `播放失败：${nativeReason.slice(0, 40)}`
+          ? `播放失败：${friendlyPlayError(nativeReason)}`
           : '播放失败，请检查网络或音源';
-        // 本地文件容器不受支持时，重解析/换源都无效，直接自动跳到下一首，
-        // 不让整条队列卡死在一首播不了的歌上。
-        if (failedTrack?.source === 'local' && LOCAL_UNSUPPORTED_RE.test(nativeReason)) {
+        // 本地文件没有「重解析 / 换源」概念，任何原生播放失败（封装不支持、文件损坏、
+        // 路径失效、解码失败等）重试都无意义，直接自动跳到下一首，避免队列卡死。
+        if (failedTrack?.source === 'local') {
+          const unsupported = LOCAL_UNSUPPORTED_RE.test(nativeReason);
           const currentQueue = queueRef.current;
           const idx = indexRef.current;
           let target = -1;
           if (shuffleRef.current) {
-            target = pickShuffleIndex(currentQueue.length, idx);
+            const candidate = pickShuffleIndex(currentQueue.length, idx);
+            if (candidate !== idx) {
+              target = candidate;
+            }
           } else if (idx + 1 < currentQueue.length) {
             target = idx + 1;
           } else if (repeatRef.current === 'all' && currentQueue.length > 1) {
@@ -1007,9 +1012,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           if (target >= 0) {
             logWarn(
               'Play/recover',
-              `本地音频格式不支持，自动跳过 index=${idx} -> ${target} | ${describeTrack(failedTrack)}`,
+              `本地音频无法播放(${unsupported ? '格式不支持' : '解码/读取失败'})，自动跳过 index=${idx} -> ${target} | ${describeTrack(failedTrack)}`,
             );
-            showNotice('本地音频格式不支持，已自动跳过');
+            showNotice(
+              unsupported
+                ? '本地音频格式不支持，已自动跳过'
+                : '本地音频无法播放，已自动跳过',
+            );
             void playTracks(currentQueue, target);
             return;
           }

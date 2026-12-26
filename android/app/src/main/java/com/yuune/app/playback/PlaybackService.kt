@@ -1182,8 +1182,8 @@ class PlaybackService : MediaSessionService() {
     /** 自定义通知视图不可用时的系统标准媒体通知兜底。 */
     private fun buildFallbackNotification(exo: ExoPlayer, error: Exception): Notification {
         val meta = exo.mediaMetadata
-        val title = meta?.title?.toString().orEmpty().ifBlank { "予音" }
-        val artist = meta?.artist?.toString().orEmpty().ifBlank { "未知歌手" }
+        val title = meta.title?.toString().orEmpty().ifBlank { "予音" }
+        val artist = meta.artist?.toString().orEmpty().ifBlank { "未知歌手" }
         val playing = exo.isPlaying || exo.playWhenReady
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val contentIntent = PendingIntent.getActivity(
@@ -1196,9 +1196,19 @@ class PlaybackService : MediaSessionService() {
         )
         val toggleIntent = servicePendingIntent(ACTION_TOGGLE, 2)
         val toggleIcon = if (playing) R.drawable.ic_notif_pause else R.drawable.ic_notif_play
-        val style = Notification.MediaStyle().setShowActionsInCompactView(0)
+        val actions = arrayOf(
+            Notification.Action.Builder(
+                Icon.createWithResource(this, toggleIcon),
+                if (playing) "暂停" else "播放",
+                toggleIntent,
+            ).build(),
+        )
+        // 紧凑视图索引必须与实际 addAction 数量一致；与 v0.47 修复的越界崩溃同源，
+        // 这里统一按数量动态生成，避免后续增删按钮时再次踩坑。
+        val style = Notification.MediaStyle()
+            .setShowActionsInCompactView(*(0 until minOf(3, actions.size)).toList().toIntArray())
         mediaSession?.let { style.setMediaSession(it.platformToken) }
-        return Notification.Builder(this, CHANNEL_ID)
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(brandingSmallIcon())
             .setContentTitle(title)
             .setContentText(artist)
@@ -1211,14 +1221,8 @@ class PlaybackService : MediaSessionService() {
             .setOngoing(playing)
             .setColor(themeAccent)
             .setStyle(style)
-            .addAction(
-                Notification.Action.Builder(
-                    Icon.createWithResource(this, toggleIcon),
-                    if (playing) "暂停" else "播放",
-                    toggleIntent,
-                ).build(),
-            )
-            .build()
+        actions.forEach { builder.addAction(it) }
+        return builder.build()
     }
 
     /**
@@ -1296,9 +1300,9 @@ class PlaybackService : MediaSessionService() {
     private fun buildNotification(exo: ExoPlayer): Notification {
         ensureNotificationChannel()
         val meta = exo.mediaMetadata
-        val title = meta?.title?.toString().orEmpty().ifBlank { "予音" }
-        val artist = meta?.artist?.toString().orEmpty().ifBlank { "未知歌手" }
-        val artworkUri = meta?.artworkUri?.toString()
+        val title = meta.title?.toString().orEmpty().ifBlank { "予音" }
+        val artist = meta.artist?.toString().orEmpty().ifBlank { "未知歌手" }
+        val artworkUri = meta.artworkUri?.toString()
         val bitmap = artworkFor(artworkUri)
         val playing = exo.isPlaying || exo.playWhenReady
 
@@ -1490,21 +1494,39 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun loadArtwork(uri: String): Bitmap? {
+        var connection: HttpURLConnection? = null
         return try {
-            val input: InputStream? = when {
-                uri.startsWith("content://") ->
-                    contentResolver.openInputStream(Uri.parse(uri))
-                uri.startsWith("file://") || uri.startsWith("/") ->
-                    contentResolver.openInputStream(Uri.fromFile(File(uri.removePrefix("file://"))))
-                else -> {
-                    val connection = URL(uri).openConnection() as HttpURLConnection
-                    connection.connectTimeout = 5000
-                    connection.readTimeout = 5000
-                    connection.instanceFollowRedirects = true
-                    connection.inputStream
+            val isRemote = !(uri.startsWith("content://") ||
+                uri.startsWith("file://") || uri.startsWith("/"))
+            val decodeOptions = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            // 本地封面先做一次 bounds 探测，按 256 上限计算 inSampleSize，
+            // 避免个别超高分辨率专辑封面在解码瞬间 OOM；远程封面只开一次连接，不重复请求。
+            if (!isRemote) {
+                openLocalArtwork(uri)?.use { stream ->
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                    if (longest > 256) {
+                        var sample = 1
+                        while (longest / sample > 512) {
+                            sample *= 2
+                        }
+                        decodeOptions.inSampleSize = sample
+                    }
                 }
             }
-            val raw = input?.use { stream -> BitmapFactory.decodeStream(stream) }
+            val raw = if (isRemote) {
+                val conn = URL(uri).openConnection() as HttpURLConnection
+                connection = conn
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                conn.instanceFollowRedirects = true
+                conn.inputStream.use { BitmapFactory.decodeStream(it, null, decodeOptions) }
+            } else {
+                openLocalArtwork(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOptions) }
+            }
             if (raw == null) {
                 null
             } else {
@@ -1527,6 +1549,20 @@ class PlaybackService : MediaSessionService() {
             }
         } catch (_: Exception) {
             null
+        } finally {
+            try {
+                connection?.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun openLocalArtwork(uri: String): InputStream? {
+        return when {
+            uri.startsWith("content://") -> contentResolver.openInputStream(Uri.parse(uri))
+            uri.startsWith("file://") || uri.startsWith("/") ->
+                contentResolver.openInputStream(Uri.fromFile(File(uri.removePrefix("file://"))))
+            else -> null
         }
     }
 

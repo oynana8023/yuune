@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.47.0（versionCode 47）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.48.0（versionCode 48）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -91,6 +91,14 @@ docs/          展示素材
 - **桌面图标随 Logo 切换**：Manifest 预置 `.LauncherLight` / `.LauncherDark` 两个 `activity-alias`，各自绑定 `mipmap-ic_launcher_*` 两版图标；`Branding.syncLauncherIcon()` 通过 `PackageManager.setComponentEnabledSetting(..., DONT_KILL_APP)` 启用目标别名（自定义图片按明暗选最接近的内置别名兜底），`MainApplication.onCreate()` 也会按持久化选择校正，覆盖桌面、通知栏媒体卡片右下角应用角标、锁屏等系统绘制的图标。
 - **自定义图片同步到桌面**：Android 不允许把运行时 Bitmap 直接设为 launcher 图标，改用 `ShortcutManager.requestPinShortcut` / `updateShortcuts` 把当前 Logo 徽章固定为桌面快捷方式，首次选择自定义图片时弹一次系统确认。
 - **通知栏 / 锁屏封面角标跟随当前 Logo**：`Branding.coverWithBadge()` 把当前圆角徽章（含自定义图片）合成到专辑封面右下角，作为系统媒体模板的 `largeIcon`；通知栏小图标剪影、空封面占位、自定义 RemoteViews 的 `notif_brand_badge` 同样读取 `Branding` 同一份缓存。
+
+### 3.9 全面稳定性与体验打磨（v0.48.0）
+
+- **渲染错误边界**：新增 `src/design/components/ErrorBoundary.tsx`，在 `App.tsx` 最外层兜住渲染期异常，写入 `CrashReporter` 并提供「重试」按钮，避免单个组件异常导致整页白屏；`index.js` 的 `ErrorUtils` 仍负责记录未捕获 JS 异常。
+- **同类崩溃预防**：`buildFallbackNotification()` 的 compact 索引改为按 `actions.size` 动态生成，与占位通知、完整通知统一，杜绝再次出现 `setShowActionsInCompactView` 越界；所有 `PendingIntent` 均带 `FLAG_IMMUTABLE`，`registerReceiver` 显式声明导出标志。
+- **本地音乐健壮性**：本地曲目发生任意原生错误（容器不支持 / 解码失败 / 文件丢失 / 权限异常）都自动跳过并给出中文提示；新增 `src/core/player/playError.ts` 把 ExoPlayer 错误码翻译为中文，日志仍保留原始 reason。
+- **原生容错**：`loadArtwork` 预采样本地封面、释放 HTTP 连接；`scanAudio` 用 `getColumnIndex` 替代 `getColumnIndexOrThrow` 避免单列缺失导致整库扫描失败；`DesktopLyricService` 强制主线程操作 WindowManager/TextView；`Branding.silhouetteUsable` 校验自定义剪影有效像素占比，异常时回退内置剪影。
+- **启动页与数据清理**：`drawable/splash_logo_light|dark.xml` + `AppTheme.SplashLight|SplashDark` + `MainActivity` 在 `super.onCreate` 前按 `Branding.prefersDark` 设置主题，补齐 RN 首帧前的冷启动窗口 Logo；「清空本地数据」增加异常兜底并调用 `Branding.clearCustom` 恢复默认 Logo、删除用户上传图片。
 
 ## 4. 音源引擎（YSP v1）
 

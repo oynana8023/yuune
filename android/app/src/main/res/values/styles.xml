@@ -6,4 +6,13 @@
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
     </style>
 
+    <!-- 冷启动窗口按用户当前 Logo 选择显示对应启动画面，避免 RN 首帧前出现空白。 -->
+    <style name="AppTheme.SplashLight" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/splash_logo_light</item>
+    </style>
+
+    <style name="AppTheme.SplashDark" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/splash_logo_dark</item>
+    </style>
+
 </resources>

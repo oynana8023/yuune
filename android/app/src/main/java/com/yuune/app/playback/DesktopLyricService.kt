@@ -7,7 +7,9 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -61,6 +63,7 @@ class DesktopLyricService : Service() {
         }
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var lyricView: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
@@ -107,6 +110,11 @@ class DesktopLyricService : Service() {
         (value * resources.displayMetrics.density).toInt()
 
     private fun showOverlay(text: String, playing: Boolean) {
+        // WindowManager 与 TextView 只允许主线程访问，桥接层/未来扩展可能从子线程调用。
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { showOverlay(text, playing) }
+            return
+        }
         val wm = windowManager
             ?: (getSystemService(Context.WINDOW_SERVICE) as WindowManager).also {
                 windowManager = it
@@ -218,6 +226,10 @@ class DesktopLyricService : Service() {
     }
 
     private fun removeOverlay() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { removeOverlay() }
+            return
+        }
         val view = lyricView
         if (view != null) {
             try {

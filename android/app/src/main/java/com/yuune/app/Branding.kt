@@ -91,10 +91,20 @@ object Branding {
         return true
     }
 
+    /** 清空本地数据时恢复默认 Logo 并删除自行上传的图片，避免隐私残留。 */
+    fun clearCustom(context: Context) {
+        apply(context, KIND_LIGHT, null)
+        val dir = File(context.applicationContext.filesDir, BRAND_DIR)
+        dir.listFiles()?.forEach { file ->
+            if (file.name.startsWith("custom-logo.")) {
+                file.delete()
+            }
+        }
+    }
+
     /** 进程启动时按持久化选择校正桌面图标别名（不弹快捷方式确认框）。 */
     fun syncLauncherIcon(context: Context) {
-        val app = context.applicationContext
-        updateLauncherIcon(app, currentKind(app), currentPath(app))
+        updateLauncherIcon(context.applicationContext)
     }
 
     /**
@@ -106,9 +116,8 @@ object Branding {
      * 这样桌面图标、系统媒体通知卡片封面右下角的应用角标、锁屏都会一起刷新。
      * 自定义图片按明暗自动选用最接近的内置别名作为系统层兜底。
      */
-    private fun updateLauncherIcon(context: Context, kind: String, customPath: String?) {
-        val preferDark = kind == KIND_DARK ||
-            (kind == KIND_CUSTOM && customPath != null && isDarkImage(customPath))
+    private fun updateLauncherIcon(context: Context) {
+        val preferDark = prefersDark(context)
         val target = if (preferDark) ALIAS_DARK else ALIAS_LIGHT
         val pm = context.packageManager
         val seen = HashSet<String>()
@@ -130,6 +139,15 @@ object Branding {
                 // 个别 ROM 限制别名切换时，不影响应用内与通知栏 Logo
             }
         }
+    }
+
+    /** 当前 Logo 是否偏暗色，供启动画面与桌面图标别名共用同一判断。 */
+    fun prefersDark(context: Context): Boolean {
+        val app = context.applicationContext
+        val kind = currentKind(app)
+        val path = currentPath(app)
+        return kind == KIND_DARK ||
+            (kind == KIND_CUSTOM && path != null && isDarkImage(path))
     }
 
     private fun isDarkImage(path: String): Boolean {
@@ -270,8 +288,15 @@ object Branding {
             cacheKey = key
             source = loaded
             badge = loaded?.let { roundedBadge(it, BADGE_SIZE) }
-            small = if (kind == KIND_CUSTOM && loaded != null) {
+            // 自定义复杂照片提取的剪影可能近乎全透明或全白（通知栏变成空白块/白块），
+            // 只在有效像素比例合理时采用，否则回退内置剪影保证状态栏图标始终可见。
+            val customSmall = if (kind == KIND_CUSTOM && loaded != null) {
                 silhouetteFromBitmap(loaded, SMALL_SIZE)
+            } else {
+                null
+            }
+            small = if (customSmall != null && silhouetteUsable(customSmall)) {
+                customSmall
             } else {
                 loadBuiltinSilhouette(app)
             }
@@ -487,6 +512,22 @@ object Branding {
             result
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    /** 剪影有效像素占比需在 2%~85% 之间，避免状态栏出现全透明或全白块。 */
+    private fun silhouetteUsable(bitmap: Bitmap): Boolean {
+        return try {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            var visible = 0
+            for (color in pixels) {
+                if (Color.alpha(color) > 32) visible += 1
+            }
+            val ratio = visible.toFloat() / max(1, pixels.size)
+            ratio >= 0.02f && ratio <= 0.85f
+        } catch (_: Throwable) {
+            false
         }
     }
 
