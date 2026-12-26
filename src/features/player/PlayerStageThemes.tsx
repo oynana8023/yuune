@@ -29,6 +29,14 @@ import { motionEnabled } from '../../design/motion';
 import { useTheme } from '../../design/theme';
 import { getDominantColor } from '../../native/bridge';
 import type { PlayerLayoutProps } from './playerTypes';
+import {
+  LYRIC_TILT_DEG,
+  LYRIC_TILT_SCALE,
+  lyricDistanceOpacity,
+  lyricDistanceScale,
+  lyricLineGap,
+  lyricLineHeightFactor,
+} from './lyricLayout';
 import { Slider } from './Slider';
 
 /* ------------------------------------------------------------------ */
@@ -502,6 +510,49 @@ function fitStageFont(text: string, base: number, maxWidth: number): number {
   );
 }
 
+interface LyricWindowItem {
+  line: LyricLine | null;
+  index: number;
+}
+
+/** 以当前行为中心取对称窗口，越界处补空行，保证当前行始终落在视觉中心。 */
+function buildLyricWindow(
+  lines: LyricLine[],
+  safe: number,
+  radius: number,
+): LyricWindowItem[] {
+  const items: LyricWindowItem[] = [];
+  for (let index = safe - radius; index <= safe + radius; index += 1) {
+    items.push({
+      line: index >= 0 && index < lines.length ? lines[index] : null,
+      index,
+    });
+  }
+  return items;
+}
+
+/** 该行与上一行之间的黄金比例间距。 */
+function lyricRowGap(
+  base: number,
+  items: LyricWindowItem[],
+  position: number,
+  safe: number,
+): number {
+  if (position === 0) {
+    return 0;
+  }
+  const distance = Math.min(
+    Math.abs(items[position].index - safe),
+    Math.abs(items[position - 1].index - safe),
+  );
+  return lyricLineGap(base, distance);
+}
+
+/** 越界空行占位高度，与真实行保持相同节奏。 */
+function lyricPlaceholderHeight(base: number, distance: number): number {
+  return base * lyricDistanceScale(distance) * lyricLineHeightFactor(distance);
+}
+
 interface StageLineProps {
   text: string;
   active: boolean;
@@ -518,6 +569,7 @@ interface StageLineProps {
   colorOverride?: string | null;
   rowStyle?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
+  marginTop?: number;
   onPress?: () => void;
 }
 
@@ -537,6 +589,7 @@ function StageLine({
   colorOverride = null,
   rowStyle,
   textStyle,
+  marginTop = 0,
   onPress,
 }: StageLineProps) {
   const activeTextColor = colorOverride ?? activeColor;
@@ -572,7 +625,7 @@ function StageLine({
       accessibilityLabel={text}
       disabled={!onPress}
       onPress={onPress}
-      style={[styles.lyricRow, rowStyle]}
+      style={[styles.lyricRow, rowStyle, marginTop ? { marginTop } : null]}
     >
       <Animated.View
         style={{
@@ -622,6 +675,8 @@ export function MintLyrics({
   lyricColor = null,
   lyricScale = 1,
   lineCount,
+  baseFontSize,
+  immersive = false,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -631,52 +686,50 @@ export function MintLyrics({
   lyricColor?: string | null;
   lyricScale?: number;
   lineCount?: number;
+  baseFontSize?: number;
+  immersive?: boolean;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const radiusCount = lineCount != null ? Math.floor(lineCount / 2) : compact ? 1 : 4;
-  const start = Math.max(0, safe - radiusCount);
-  const end = Math.min(lines.length - 1, safe + radiusCount);
-  const items: { line: LyricLine; index: number }[] = [];
-  for (let index = start; index <= end; index += 1) {
-    items.push({ line: lines[index], index });
-  }
+  const radiusCount =
+    lineCount != null ? Math.floor((lineCount - 1) / 2) : compact ? 1 : 4;
+  const base = baseFontSize ?? (compact ? 26 : 30) * lyricScale;
+  const items = buildLyricWindow(lines, safe, radiusCount);
   return (
-    <View style={styles.lyricColumn}>
-      {items.map(({ line, index }) => {
-        const active = index === safe;
+    <View style={[styles.lyricColumn, immersive ? styles.lyricCentered : null]}>
+      {items.map(({ line, index }, position) => {
         const distance = Math.abs(index - safe);
-        const base =
-          (active ? (compact ? 26 : 30) : compact ? 18 : 21) * lyricScale;
-        const fontSize = fitStageFont(line.text, base, maxWidth);
+        const gap = lyricRowGap(base, items, position, safe);
+        if (!line) {
+          return (
+            <View
+              key={`gap-${index}`}
+              style={{
+                height: lyricPlaceholderHeight(base, distance),
+                marginTop: gap,
+              }}
+            />
+          );
+        }
+        const active = index === safe;
+        const fontSize = fitStageFont(
+          line.text,
+          base * lyricDistanceScale(distance),
+          maxWidth,
+        );
         return (
           <StageLine
             key={`${index}-${line.time}`}
             text={line.text}
             active={active}
             fontSize={fontSize}
-            lineHeight={fontSize * (active ? 1.26 : 1.46)}
+            lineHeight={fontSize * lyricLineHeightFactor(distance)}
+            marginTop={gap}
             activeColor="#08766F"
             idleColor="#3E9B94"
             colorOverride={lyricColor}
-            idleOpacity={
-              distance === 1
-                ? 0.46
-                : distance === 2
-                ? 0.28
-                : distance === 3
-                ? 0.14
-                : 0.06
-            }
-            rowStyle={
-              compact
-                ? active
-                  ? styles.rowCompactActive
-                  : styles.rowCompactIdle
-                : active
-                ? styles.rowActive
-                : styles.rowIdle
-            }
+            idleOpacity={lyricDistanceOpacity(distance)}
+            align={immersive ? 'center' : 'left'}
             onPress={() => onPressLine(line)}
           />
         );
@@ -693,6 +746,8 @@ export function EditorialLyrics({
   lyricColor = null,
   lyricScale = 1,
   lineCount,
+  baseFontSize,
+  immersive = false,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -702,53 +757,51 @@ export function EditorialLyrics({
   lyricColor?: string | null;
   lyricScale?: number;
   lineCount?: number;
+  baseFontSize?: number;
+  immersive?: boolean;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
   const count = lineCount != null ? lineCount : compact ? 3 : 6;
-  const start = Math.min(safe, Math.max(0, lines.length - count));
-  const end = Math.min(lines.length - 1, start + count - 1);
-  const items: { line: LyricLine; index: number }[] = [];
-  for (let index = start; index <= end; index += 1) {
-    items.push({ line: lines[index], index });
-  }
+  const radiusCount = Math.floor((count - 1) / 2);
+  const base = baseFontSize ?? (compact ? 27 : 32) * lyricScale;
+  const items = buildLyricWindow(lines, safe, radiusCount);
   return (
-    <View style={styles.lyricColumn}>
-      {items.map(({ line, index }) => {
+    <View style={[styles.lyricColumn, immersive ? styles.lyricCentered : null]}>
+      {items.map(({ line, index }, position) => {
+        const distance = Math.abs(index - safe);
+        const gap = lyricRowGap(base, items, position, safe);
+        if (!line) {
+          return (
+            <View
+              key={`gap-${index}`}
+              style={{
+                height: lyricPlaceholderHeight(base, distance),
+                marginTop: gap,
+              }}
+            />
+          );
+        }
         const active = index === safe;
-        const distance = index - safe;
-        const base =
-          (active ? (compact ? 27 : 32) : compact ? 19 : 24) * lyricScale;
-        const fontSize = fitStageFont(line.text, base, maxWidth);
+        const fontSize = fitStageFont(
+          line.text,
+          base * lyricDistanceScale(distance),
+          maxWidth,
+        );
         return (
           <StageLine
             key={`${index}-${line.time}`}
             text={line.text}
             active={active}
             fontSize={fontSize}
-            lineHeight={fontSize * (active ? 1.24 : 1.38)}
+            lineHeight={fontSize * lyricLineHeightFactor(distance)}
+            marginTop={gap}
             activeColor="#FFFFFF"
             idleColor="#FFFFFF"
             colorOverride={lyricColor}
-            idleOpacity={
-              distance === 1
-                ? 0.44
-                : distance === 2
-                ? 0.28
-                : distance === 3
-                ? 0.16
-                : 0.09
-            }
+            idleOpacity={lyricDistanceOpacity(distance)}
             activeGlow
-            rowStyle={
-              compact
-                ? active
-                  ? styles.editorialRowCompactActive
-                  : styles.editorialRowCompactIdle
-                : active
-                ? styles.editorialRowActive
-                : styles.editorialRowIdle
-            }
+            align={immersive ? 'center' : 'left'}
             onPress={() => onPressLine(line)}
           />
         );
@@ -765,6 +818,7 @@ export function GlassLyrics({
   lyricColor = null,
   lyricScale = 1,
   radiusCount: radiusOverride,
+  baseFontSize,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -774,54 +828,49 @@ export function GlassLyrics({
   lyricColor?: string | null;
   lyricScale?: number;
   radiusCount?: number;
+  baseFontSize?: number;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
   const radiusCount = radiusOverride ?? (compact ? 1 : 4);
-  const start = Math.max(0, safe - radiusCount);
-  const end = Math.min(lines.length - 1, safe + radiusCount);
-  const items: { line: LyricLine; index: number }[] = [];
-  for (let index = start; index <= end; index += 1) {
-    items.push({ line: lines[index], index });
-  }
+  const base = baseFontSize ?? (compact ? 20 : 27) * lyricScale;
+  const items = buildLyricWindow(lines, safe, radiusCount);
   return (
     <View style={[styles.lyricColumn, styles.lyricCentered]}>
-      {items.map(({ line, index }) => {
-        const active = index === safe;
+      {items.map(({ line, index }, position) => {
         const distance = Math.abs(index - safe);
-        const base =
-          (active ? (compact ? 20 : 27) : compact ? 14 : 18) * lyricScale;
-        const fontSize = fitStageFont(line.text, base, maxWidth);
+        const gap = lyricRowGap(base, items, position, safe);
+        if (!line) {
+          return (
+            <View
+              key={`gap-${index}`}
+              style={{
+                height: lyricPlaceholderHeight(base, distance),
+                marginTop: gap,
+              }}
+            />
+          );
+        }
+        const active = index === safe;
+        const fontSize = fitStageFont(
+          line.text,
+          base * lyricDistanceScale(distance),
+          maxWidth,
+        );
         return (
           <StageLine
             key={`${index}-${line.time}`}
             text={line.text}
             active={active}
             fontSize={fontSize}
-            lineHeight={fontSize * (active ? 1.28 : 1.5)}
+            lineHeight={fontSize * lyricLineHeightFactor(distance)}
+            marginTop={gap}
             activeColor="#FFFFFF"
             idleColor="rgba(255,255,255,0.82)"
             colorOverride={lyricColor}
-            idleOpacity={
-              distance === 1
-                ? 0.62
-                : distance === 2
-                ? 0.4
-                : distance === 3
-                ? 0.24
-                : 0.12
-            }
+            idleOpacity={lyricDistanceOpacity(distance)}
             align="center"
             activeGlow
-            rowStyle={
-              compact
-                ? active
-                  ? styles.glassRowCompactActive
-                  : styles.glassRowCompactIdle
-                : active
-                ? styles.glassRowActive
-                : styles.glassRowIdle
-            }
             onPress={() => onPressLine(line)}
           />
         );
@@ -835,44 +884,48 @@ export function KineticLyrics({
   activeIndex,
   maxWidth,
   compact,
-  width,
   lyricColor = null,
   lyricScale = 1,
   lineCount,
+  baseFontSize,
   onPressLine,
 }: {
   lines: LyricLine[];
   activeIndex: number;
   maxWidth: number;
   compact: boolean;
-  width: number;
   lyricColor?: string | null;
   lyricScale?: number;
   lineCount?: number;
+  baseFontSize?: number;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const count = lineCount != null ? lineCount : compact ? 3 : 8;
-  const start = Math.min(safe, Math.max(0, lines.length - count));
-  const end = Math.min(lines.length - 1, start + count - 1);
-  const items: { line: LyricLine; index: number }[] = [];
-  for (let index = start; index <= end; index += 1) {
-    items.push({ line: lines[index], index });
-  }
-  const offsets = [0.04, 0, 0.09, 0.02];
-  const offsetBase = Math.min(width, 460);
+  const count = lineCount != null ? lineCount : compact ? 3 : 7;
+  const radiusCount = Math.floor((count - 1) / 2);
+  const base = baseFontSize ?? (compact ? 24 : 28) * lyricScale;
+  const items = buildLyricWindow(lines, safe, radiusCount);
   return (
-    <View style={[styles.lyricColumn, styles.kinetic3d]}>
+    <View style={[styles.lyricColumn, styles.lyricCentered, styles.kineticTilt]}>
       {items.map(({ line, index }, position) => {
-        const active = index === safe;
         const distance = Math.abs(index - safe);
-        const base =
-          (active ? (compact ? 24 : 28) : compact ? 19 : 22) * lyricScale;
-        const offset = offsets[position % offsets.length] * offsetBase;
+        const gap = lyricRowGap(base, items, position, safe);
+        if (!line) {
+          return (
+            <View
+              key={`gap-${index}`}
+              style={{
+                height: lyricPlaceholderHeight(base, distance),
+                marginTop: gap,
+              }}
+            />
+          );
+        }
+        const active = index === safe;
         const fontSize = fitStageFont(
           line.text,
-          base,
-          Math.max(120, maxWidth - offset - 10),
+          base * lyricDistanceScale(distance),
+          maxWidth,
         );
         return (
           <StageLine
@@ -880,23 +933,16 @@ export function KineticLyrics({
             text={line.text}
             active={active}
             fontSize={fontSize}
-            lineHeight={fontSize * 1.32}
+            lineHeight={fontSize * lyricLineHeightFactor(distance)}
+            marginTop={gap}
             activeColor="#6C1B2F"
             idleColor="#C88D9C"
             colorOverride={lyricColor}
-            idleOpacity={
-              distance === 1
-                ? 0.84
-                : distance === 2
-                ? 0.58
-                : distance === 3
-                ? 0.4
-                : 0.24
-            }
+            idleOpacity={lyricDistanceOpacity(distance)}
             idleWeight={position % 2 === 0 ? '500' : '700'}
             italic={position % 3 === 1}
             activeGlow
-            rowStyle={[styles.kineticRow, { marginLeft: offset }]}
+            align="center"
             onPress={() => onPressLine(line)}
           />
         );
@@ -1812,7 +1858,6 @@ function DiscTheme(props: PlayerLayoutProps) {
               activeIndex={activeLineIndex}
               maxWidth={lyricsFocus ? width * 0.82 : width * 0.66}
               compact={compact}
-              width={width}
               lyricColor={props.lyricColor}
               lyricScale={props.lyricScale}
               onPressLine={line => props.onSeek(line.time)}
@@ -1981,53 +2026,14 @@ const styles = StyleSheet.create({
   },
   lyricRow: {
     alignSelf: 'stretch',
-    paddingVertical: 3,
   },
-  rowActive: {
-    paddingVertical: 8,
-  },
-  rowIdle: {
-    paddingVertical: 5,
-  },
-  rowCompactActive: {
-    paddingVertical: 4,
-  },
-  rowCompactIdle: {
-    paddingVertical: 2,
-  },
-  editorialRowActive: {
-    paddingVertical: 9,
-  },
-  editorialRowIdle: {
-    paddingVertical: 4,
-  },
-  editorialRowCompactActive: {
-    paddingVertical: 5,
-  },
-  editorialRowCompactIdle: {
-    paddingVertical: 2,
-  },
-  glassRowActive: {
-    paddingVertical: 8,
-  },
-  glassRowIdle: {
-    paddingVertical: 4,
-  },
-  glassRowCompactActive: {
-    paddingVertical: 4,
-  },
-  glassRowCompactIdle: {
-    paddingVertical: 2,
-  },
-  kineticRow: {
-    paddingVertical: 4,
-  },
-  kinetic3d: {
-    paddingRight: 14,
+  /** 圆盘舞台：整块歌词绕竖轴向左倾斜，scaleX 补偿投影压缩，字号不变小。 */
+  kineticTilt: {
+    overflow: 'visible',
     transform: [
       { perspective: 900 },
-      { rotateZ: '-4deg' },
-      { rotateY: '-6deg' },
+      { rotateY: `-${LYRIC_TILT_DEG}deg` },
+      { scaleX: LYRIC_TILT_SCALE },
     ],
   },
 
@@ -2296,6 +2302,7 @@ const styles = StyleSheet.create({
     paddingRight: 20,
     paddingTop: 18,
     paddingBottom: 6,
+    overflow: 'visible',
     zIndex: 2,
   },
   discFooter: {

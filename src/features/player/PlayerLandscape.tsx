@@ -22,6 +22,10 @@ import {
 } from './LandscapePanels';
 import type { PlayerLayoutProps } from './playerTypes';
 import {
+  computeImmersiveLyrics,
+  type ImmersiveLyricMetrics,
+} from './lyricLayout';
+import {
   AlphaFade,
   EditorialLyrics,
   GlassLyrics,
@@ -122,6 +126,15 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   const padLeft = pad + props.insetLeft;
   const padRight = pad + props.insetRight;
   const usableWidth = Math.max(240, width - padLeft - padRight);
+
+  // 沉浸模式：以安全区高度为基准，按黄金比例反推字号、可见行数与上下呼吸区
+  const immersiveMetrics = immersive
+    ? computeImmersiveLyrics({
+        width: usableWidth,
+        height: Math.max(120, height - props.insetTop - props.insetBottom),
+        lyricScale: props.lyricScale,
+      })
+    : null;
 
   // 分栏宽度：三栏 38.2/38.2/23.6，双栏 38.2/61.8
   const columnsWidth = usableWidth - gap * 2;
@@ -412,6 +425,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     areaWidth: number,
     scale: number,
     immersiveStyle: boolean,
+    metrics: ImmersiveLyricMetrics | null = null,
   ) => {
     if (lines.length === 0) {
       return (
@@ -428,7 +442,14 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         />
       );
     }
-    const landscapeLineCount = immersiveStyle ? (compact ? 5 : 9) : compact ? 5 : 7;
+    const landscapeLineCount =
+      immersiveStyle && metrics
+        ? metrics.lineCount
+        : compact
+        ? 5
+        : 9;
+    const baseFontSize =
+      immersiveStyle && metrics ? metrics.fontSize : undefined;
     const common = {
       lines,
       activeIndex: activeLineIndex,
@@ -436,6 +457,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       compact: lyricsCompact,
       lyricColor: props.lyricColor,
       lyricScale: scale,
+      baseFontSize,
       onPressLine: (line: LyricLine) => {
         props.onSeek(line.time);
         if (immersive) {
@@ -444,7 +466,13 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       },
     };
     if (isMint) {
-      return <MintLyrics {...common} lineCount={landscapeLineCount} />;
+      return (
+        <MintLyrics
+          {...common}
+          lineCount={landscapeLineCount}
+          immersive={immersiveStyle}
+        />
+      );
     }
     if (isGlass) {
       return (
@@ -459,11 +487,16 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
         <KineticLyrics
           {...common}
           lineCount={landscapeLineCount}
-          width={Math.min(areaWidth, 560)}
         />
       );
     }
-    return <EditorialLyrics {...common} lineCount={landscapeLineCount} />;
+    return (
+      <EditorialLyrics
+        {...common}
+        lineCount={landscapeLineCount}
+        immersive={immersiveStyle}
+      />
+    );
   };
 
   const glassPanel = (
@@ -505,22 +538,24 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     </View>
   );
 
-  /** 按可用列宽生成居中的歌词块；玻璃舞台额外套材质面板。 */
+  /** 按可用列宽生成居中的歌词块；玻璃舞台额外套材质面板（沉浸模式不套）。 */
   const lyricsArea = (paneWidth: number, immersiveStyle = false) => {
-    const maxBlock = immersiveStyle
+    const metrics = immersiveStyle ? immersiveMetrics : null;
+    const maxBlock = metrics
+      ? metrics.blockWidth
+      : immersiveStyle
       ? wide
         ? 720
         : compact
         ? 520
         : 620
       : 460;
-    const blockWidth = Math.max(
-      160,
-      Math.min(paneWidth * (immersiveStyle ? 0.94 : 0.9), maxBlock),
-    );
-    const scale = props.lyricScale * (immersiveStyle ? 1.12 : 1);
-    const node = renderLyrics(blockWidth, scale, immersiveStyle);
-    if (isGlass) {
+    const blockWidth = metrics
+      ? metrics.blockWidth
+      : Math.max(160, Math.min(paneWidth * (immersiveStyle ? 0.94 : 0.9), maxBlock));
+    const scale = immersiveStyle ? 1 : props.lyricScale;
+    const node = renderLyrics(blockWidth, scale, immersiveStyle, metrics);
+    if (isGlass && !immersiveStyle) {
       return glassPanel(blockWidth, node, compact);
     }
     return (
@@ -847,8 +882,9 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           style={[
             styles.flex,
             {
-              paddingTop: props.insetTop + (compact ? 8 : 14),
-              paddingBottom: props.insetBottom + (compact ? 8 : 14),
+              paddingTop: props.insetTop + (immersiveMetrics?.breathing ?? (compact ? 8 : 14)),
+              paddingBottom:
+                props.insetBottom + (immersiveMetrics?.breathing ?? (compact ? 8 : 14)),
               paddingLeft: padLeft,
               paddingRight: padRight,
             },
@@ -1186,6 +1222,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'visible',
   },
   midColumn: {
     borderLeftWidth: StyleSheet.hairlineWidth,

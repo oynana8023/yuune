@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.43.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.44.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -84,23 +84,21 @@
 > 两版功能、架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**最新版本：** [GitHub Releases · v0.43.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.44.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.43.0.apk`：完整版（约 38 MB）
-- `yuune-v0.43.0-lite.apk`：精简版（约 19 MB，推荐手机安装）
+- `yuune-v0.44.0.apk`：完整版（约 38 MB）
+- `yuune-v0.44.0-lite.apk`：精简版（约 19 MB，推荐手机安装）
 
 仓库只保留最新版本，历史版本已清理；旧版因为播放窗口下标/风控问题不再提供下载。
 
 <details>
-<summary><b>v0.43.0 更新了什么</b></summary>
+<summary><b>v0.44.0 更新了什么</b></summary>
 
-- 搜索结果里的合集 / 长视频（10 分钟以上）不再展开成一长串分P，只占一行并带「合集」徽标，不挤占其他结果
-- 点击合集进入**合集二级页**：展示封面、UP 主、曲目数与总时长，列出该合集内的全部歌曲，支持「播放全部」与点选播放
-- 点合集里任意一首，以整个合集作为播放队列（下一首、循环都按合集顺序走），合集页底部常驻迷你播放条
-- 从播放页点歌手进入搜索、再进入合集时，选歌后直接回到正在播放
-- 合集条目的「更多」菜单改为「查看合集曲目」，不再出现只播第一首的「下一首播放」
-- 合集分P沿用音源串行调度与缓存，读取失败可一键重试
-- 保留：横屏四套布局（双栏 / 抽屉 / 三栏 / 沉浸）、歌名叠封面与歌手搜索、横屏安全区适配等
+- 沉浸模式歌词重做：逐行居中，不再偏左；字号按黄金比例梯度（1 / .618 / .382 / .236）自适应屏幕高度，当前行在 380dp 高手机横屏上从约 30dp 提升到约 45dp
+- 上下留白按屏幕高度自动算呼吸区（约一行高），可见行数随高度取 3 / 5 / 7 行，不再裁切或空一大块
+- 当前行始终落在安全区中心，首尾歌词自动补空行；玻璃舞台沉浸模式去掉面板，只留歌词
+- 圆盘舞台歌词去掉逐行错位，改为整块绕竖轴向左倾斜 60° 的真 3D 倾斜，并补偿投影压缩，倾斜后字号不变小；竖版、普通横版与沉浸模式同步生效
+- 四个舞台的竖版与横版歌词统一行距、字号、透明度的黄金比例梯度
 
 </details>
 

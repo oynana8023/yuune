@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Dimensions, Text, View } from 'react-native';
+import { Dimensions, StyleSheet, Text, View } from 'react-native';
 import type { Track } from '../src/core/types';
 
 let mockStoredSettings: string | null = null;
@@ -280,6 +280,7 @@ describe('横屏四套布局的实际渲染', () => {
       .mockReturnValue({ width: 800, height: 360, scale: 2, fontScale: 1 } as never);
   });
   afterEach(() => {
+    jest.clearAllTimers();
     jest.restoreAllMocks();
     jest.useRealTimers();
   });
@@ -406,5 +407,77 @@ describe('横屏四套布局的实际渲染', () => {
     expect(labelsOf(tree)).toContain('隐藏播放控制');
     expect(labelsOf(tree)).toContain('收起播放页');
     expect(chromePointerEvents().every(value => value === 'box-none')).toBe(true);
+  });
+
+  it('沉浸模式歌词逐行居中，圆盘舞台整块向左倾斜且没有逐行错位', () => {
+    jest.useFakeTimers();
+    const tree = renderLandscape({
+      landscapeLayout: 'immersive',
+      layout: 'disc',
+    });
+    const lyricTexts = tree.root.findAllByType(Text).filter(node => {
+      const children = node.props.children;
+      const text = Array.isArray(children)
+        ? children.join('')
+        : String(children);
+      return text.includes('歌词');
+    });
+    expect(lyricTexts.length).toBeGreaterThan(0);
+    lyricTexts.forEach(node => {
+      const style = StyleSheet.flatten(node.props.style) as {
+        textAlign?: string;
+      };
+      expect(style.textAlign).toBe('center');
+    });
+
+    const tilted = tree.root.findAll(node => {
+      const style = StyleSheet.flatten(node.props.style) as {
+        transform?: { rotateY?: string; scaleX?: number }[];
+      } | null;
+      return (
+        style != null &&
+        Array.isArray(style.transform) &&
+        style.transform.some(item => item.rotateY === '-60deg')
+      );
+    });
+    expect(tilted.length).toBeGreaterThan(0);
+    const tiltStyle = StyleSheet.flatten(tilted[0].props.style) as {
+      transform: { rotateY?: string; scaleX?: number }[];
+    };
+    const scaleX = tiltStyle.transform.find(
+      item => typeof item.scaleX === 'number',
+    );
+    expect(scaleX?.scaleX).toBeCloseTo(2, 5);
+
+    const lyricRows = tree.root.findAll(
+      node =>
+        typeof node.props.accessibilityLabel === 'string' &&
+        node.props.accessibilityLabel.includes('歌词'),
+    );
+    expect(lyricRows.length).toBeGreaterThan(0);
+    lyricRows.forEach(node => {
+      const style = StyleSheet.flatten(node.props.style) as {
+        marginLeft?: number;
+      } | null;
+      expect(style?.marginLeft).toBeUndefined();
+    });
+  });
+
+  it('普通横版圆盘舞台也改成整块倾斜，不再是逐行错位', () => {
+    const tree = renderLandscape({
+      landscapeLayout: 'split',
+      layout: 'disc',
+    });
+    const tilted = tree.root.findAll(node => {
+      const style = StyleSheet.flatten(node.props.style) as {
+        transform?: { rotateY?: string }[];
+      } | null;
+      return (
+        style != null &&
+        Array.isArray(style.transform) &&
+        style.transform.some(item => item.rotateY === '-60deg')
+      );
+    });
+    expect(tilted.length).toBeGreaterThan(0);
   });
 });
