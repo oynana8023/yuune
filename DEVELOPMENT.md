@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.42.1（versionCode 41）· 音源 v4.4.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.42.2（versionCode 42）· 音源 v4.4.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -55,7 +55,7 @@ docs/          展示素材
 ### 3.4 横屏布局
 
 - `PlayerLandscape` 与竖屏 `PlayerStageView` 完全独立，四个舞台只负责材质与配色，共用一套骨架。
-- 横向布局由 `settings.appearance.landscapeLayout` 决定：`split`（双栏）、`drawer`（双栏 + 抽屉，默认）、`threepane`（三栏，仅宽屏，手机横屏自动回退抽屉）、`immersive`（沉浸歌词）。
+- 横向布局由 `settings.appearance.landscapeLayout` 决定：`split`（双栏）、`drawer`（双栏 + 抽屉，默认）、`threepane`（三栏：手机横屏按紧凑间距 12/10dp，宽屏 32/28dp）、`immersive`（沉浸歌词，控件覆盖层播放 3.5 秒后淡出，点画面或歌词行唤出）。
 - 黄金分割：双栏 38.2% / 61.8%；三栏 38.2% / 38.2% / 23.6%。歌词块按可用列宽算宽并整体居中（行内左对齐），行宽上限 460dp（沉浸 720dp），不再贴列左缘。
 - 详情与待播面板集中在 `LandscapePanels.tsx`：专辑、歌手（点击 `startSearch` 压栈搜索页，返回回播放页）、来源、时长与接下来播放列表，三栏与抽屉复用。
 - 歌名位置由 `landscapeTitleOnCover` 控制：叠在封面底部渐变上，或放在封面下方；圆盘舞台为圆形，始终放在封面下方。抽屉展开时 `PlayerScreen` 禁用横滑切歌手势，系统返回键先收起抽屉。

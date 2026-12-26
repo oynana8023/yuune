@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Text, View } from 'react-native';
+import { Dimensions, Text, View } from 'react-native';
 import type { Track } from '../src/core/types';
 
 let mockStoredSettings: string | null = null;
@@ -9,6 +9,7 @@ jest.mock('../src/native/bridge', () => ({
   storageGet: jest.fn(async () => mockStoredSettings),
   storageSet: jest.fn(async () => {}),
   storageRemove: jest.fn(async () => {}),
+  getDominantColor: jest.fn(async () => '#224466'),
 }));
 
 jest.mock('../src/design/theme', () => ({
@@ -34,6 +35,8 @@ import {
   LandscapeInfoPanel,
   countUpcoming,
 } from '../src/features/player/LandscapePanels';
+import { PlayerLandscape } from '../src/features/player/PlayerLandscape';
+import type { PlayerLayoutProps } from '../src/features/player/playerTypes';
 
 const makeTrack = (index: number): Track => ({
   id: `t-${index}`,
@@ -265,5 +268,143 @@ describe('横屏详情 / 待播面板', () => {
       ),
     );
     expect(labels).toEqual(['播放 歌曲 5']);
+  });
+});
+
+
+describe('横屏四套布局的实际渲染', () => {
+  beforeEach(() => {
+    // 手机横屏：800 x 360dp
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 800, height: 360, scale: 2, fontScale: 1 } as never);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  const queue = Array.from({ length: 3 }, (_, i) => makeTrack(i + 1));
+
+  const renderLandscape = (overrides: Partial<PlayerLayoutProps> = {}) => {
+    const props: PlayerLayoutProps = {
+      track: queue[0],
+      status: 'playing',
+      position: 30000,
+      duration: 180000,
+      repeat: 'off',
+      shuffle: false,
+      isFavorite: false,
+      layout: 'minimal',
+      lyricsFocus: false,
+      landscapeLayout: 'threepane',
+      landscapeTitleOnCover: true,
+      queue,
+      currentIndex: 0,
+      sourceLabel: 'Bilibili 4.4.0',
+      drawerOpen: false,
+      lines: [
+        { time: 0, text: '第一行歌词' },
+        { time: 10000, text: '第二行歌词' },
+      ],
+      activeLineIndex: 0,
+      lyricsLoading: false,
+      lyricsSearching: false,
+      lyricColor: null,
+      lyricScale: 1,
+      titleScale: 1,
+      ambientBlur: 0,
+      lyricDelayMs: 0,
+      sleepTimer: null,
+      sleepRemainingMs: 0,
+      insetTop: 0,
+      insetBottom: 0,
+      insetLeft: 0,
+      insetRight: 0,
+      onClose: jest.fn(),
+      onExitLyricsFocus: jest.fn(),
+      onTogglePlay: jest.fn(),
+      onNext: jest.fn(),
+      onPrevious: jest.fn(),
+      onSeek: jest.fn(),
+      onToggleFavorite: jest.fn(),
+      onCycleLayout: jest.fn(),
+      onOpenMore: jest.fn(),
+      onSearchLyrics: jest.fn(),
+      onJumpTo: jest.fn(),
+      onOpenQueue: jest.fn(),
+      onToggleDrawer: jest.fn(),
+      onCloseDrawer: jest.fn(),
+      onSearchArtist: jest.fn(),
+      ...overrides,
+    };
+    let tree: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(<PlayerLandscape {...props} />);
+    });
+    return tree!;
+  };
+
+  const labelsOf = (tree: ReactTestRenderer.ReactTestRenderer) =>
+    tree.root
+      .findAll(
+        node =>
+          typeof node.props.accessibilityLabel === 'string' &&
+          typeof node.props.onPress === 'function',
+      )
+      .map(node => String(node.props.accessibilityLabel));
+
+  it('手机横屏选择三栏时直接常驻右栏，不再回退成抽屉', () => {
+    const tree = renderLandscape({ landscapeLayout: 'threepane' });
+    const all = tree.root
+      .findAllByType(Text)
+      .map(node =>
+        Array.isArray(node.props.children)
+          ? node.props.children.join('')
+          : String(node.props.children),
+      )
+      .join('|');
+    expect(labelsOf(tree)).not.toContain('展开歌曲详情与待播列表');
+    expect(all).toContain('接下来播放');
+    expect(all).toContain('播放队列 · 3 首');
+    expect(all).toContain('第一行歌词');
+  });
+
+  it('抽屉布局仍由右上按钮展开详情', () => {
+    const tree = renderLandscape({ landscapeLayout: 'drawer' });
+    expect(labelsOf(tree)).toContain('展开歌曲详情与待播列表');
+  });
+
+  it('沉浸布局播放 3.5 秒后自动隐藏控件，点击画面可再唤出', () => {
+    jest.useFakeTimers();
+    const tree = renderLandscape({ landscapeLayout: 'immersive' });
+    const chromePointerEvents = () =>
+      tree.root
+        .findAll(node => node.props.testID === 'immersive-chrome')
+        .map(node => node.props.pointerEvents);
+    expect(labelsOf(tree)).toContain('隐藏播放控制');
+    expect(chromePointerEvents().every(value => value === 'box-none')).toBe(true);
+
+    ReactTestRenderer.act(() => {
+      jest.advanceTimersByTime(3600);
+    });
+    expect(labelsOf(tree)).toContain('显示播放控制');
+    expect(labelsOf(tree)).not.toContain('隐藏播放控制');
+    expect(chromePointerEvents().every(value => value === 'none')).toBe(true);
+
+    const reveal = tree.root
+      .findAll(
+        node =>
+          node.props.accessibilityLabel === '显示播放控制' &&
+          typeof node.props.onPress === 'function',
+      )
+      .at(-1);
+    expect(reveal).toBeDefined();
+    ReactTestRenderer.act(() => {
+      reveal!.props.onPress();
+    });
+    expect(labelsOf(tree)).toContain('隐藏播放控制');
+    expect(labelsOf(tree)).toContain('收起播放页');
+    expect(chromePointerEvents().every(value => value === 'box-none')).toBe(true);
   });
 });

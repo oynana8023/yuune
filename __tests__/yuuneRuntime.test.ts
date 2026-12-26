@@ -73,7 +73,7 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(mockLoad).toHaveBeenCalledWith(
       'yuune.bilibili',
       plugin.yuuneSource,
-      expect.stringContaining('0.42.1'),
+      expect.stringContaining('0.42.2'),
     );
   });
 

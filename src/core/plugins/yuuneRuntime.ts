@@ -18,7 +18,7 @@ import type {
 
 /** 予音原生音源协议 YSP v1 · 环境信息 */
 const YSP_ENV = JSON.stringify({
-  appVersion: '0.42.1',
+  appVersion: '0.42.2',
   os: 'android',
   lang: 'zh-CN',
   language: 'zh-CN',

@@ -107,16 +107,14 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
 
   const requested = props.landscapeLayout;
   const immersive = lyricsFocus || requested === 'immersive';
-  // 三栏需要宽屏；手机横屏空间不足时自动用「双栏 + 抽屉」承接
-  const threePane = !immersive && requested === 'threepane' && wide;
-  const drawerMode =
-    !immersive &&
-    (requested === 'drawer' || (requested === 'threepane' && !wide));
+  // 三栏在手机横屏同样常驻右栏（紧凑间距），抽屉只由「抽屉」布局启用
+  const threePane = !immersive && requested === 'threepane';
+  const drawerMode = !immersive && requested === 'drawer';
   // 圆盘是完整圆形，底部渐变会切掉文字，圆盘舞台始终把歌名放在封面下方
   const titleOnCover = props.landscapeTitleOnCover && !isDisc;
 
-  const pad = wide ? 32 : compact ? 16 : 24;
-  const gap = wide ? 28 : compact ? 18 : 24;
+  const pad = wide ? 32 : compact ? (threePane ? 12 : 16) : 24;
+  const gap = wide ? 28 : compact ? (threePane ? 10 : 18) : 24;
   const bottomPad = props.insetBottom + (compact ? 8 : 14);
   const topBarHeight = props.insetTop + (compact ? 40 : 56);
   const bodyHeight = Math.max(150, height - topBarHeight - bottomPad);
@@ -342,6 +340,73 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
 
   const lyricsCompact = compact;
 
+  // 沉浸歌词：控件默认显示，播放 3.5 秒后自动隐去，只留全屏歌词；点画面可再唤出
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const chromeVisibleRef = useRef(true);
+  const chromeAnim = useRef(new Animated.Value(1)).current;
+  const chromeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hideChrome = () => {
+    chromeVisibleRef.current = false;
+    setChromeVisible(false);
+    Animated.timing(chromeAnim, {
+      toValue: 0,
+      duration: 320,
+      useNativeDriver: true,
+    }).start();
+  };
+  const revealImmersiveChrome = () => {
+    if (chromeTimerRef.current) {
+      clearTimeout(chromeTimerRef.current);
+      chromeTimerRef.current = null;
+    }
+    chromeVisibleRef.current = true;
+    setChromeVisible(true);
+    chromeAnim.stopAnimation();
+    Animated.timing(chromeAnim, {
+      toValue: 1,
+      duration: 180,
+      useNativeDriver: true,
+    }).start();
+    if (playing) {
+      chromeTimerRef.current = setTimeout(hideChrome, 3500);
+    }
+  };
+  const toggleImmersiveChrome = () => {
+    if (chromeVisibleRef.current) {
+      if (chromeTimerRef.current) {
+        clearTimeout(chromeTimerRef.current);
+        chromeTimerRef.current = null;
+      }
+      hideChrome();
+    } else {
+      revealImmersiveChrome();
+    }
+  };
+  useEffect(() => {
+    if (!immersive) {
+      return;
+    }
+    if (chromeTimerRef.current) {
+      clearTimeout(chromeTimerRef.current);
+      chromeTimerRef.current = null;
+    }
+    chromeVisibleRef.current = true;
+    setChromeVisible(true);
+    chromeAnim.stopAnimation();
+    chromeAnim.setValue(1);
+    if (!playing) {
+      return;
+    }
+    chromeTimerRef.current = setTimeout(hideChrome, 3500);
+    return () => {
+      if (chromeTimerRef.current) {
+        clearTimeout(chromeTimerRef.current);
+        chromeTimerRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [immersive, track.id, playing]);
+
   /** 歌词渲染：块宽由外层按黄金比例算好，行内左对齐，整块居中。 */
   const renderLyrics = (
     areaWidth: number,
@@ -371,7 +436,12 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       compact: lyricsCompact,
       lyricColor: props.lyricColor,
       lyricScale: scale,
-      onPressLine: (line: LyricLine) => props.onSeek(line.time),
+      onPressLine: (line: LyricLine) => {
+        props.onSeek(line.time);
+        if (immersive) {
+          revealImmersiveChrome();
+        }
+      },
     };
     if (isMint) {
       return <MintLyrics {...common} lineCount={landscapeLineCount} />;
@@ -765,18 +835,38 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
     </>
   );
 
-  // 沉浸歌词：全屏大字 + 左上角迷你封面 + 底部细条播控
+  // 沉浸歌词：歌词铺满全屏；控件覆盖在顶部 / 底部，播放一会儿自动隐去
   if (immersive) {
     return (
       <View style={[styles.flex, { backgroundColor: palette.rootBg }]}>
         {background}
-        <View
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={chromeVisible ? '隐藏播放控制' : '显示播放控制'}
+          onPress={toggleImmersiveChrome}
           style={[
             styles.flex,
-            { paddingBottom: props.insetBottom + (compact ? 8 : 14) },
+            {
+              paddingTop: props.insetTop + (compact ? 8 : 14),
+              paddingBottom: props.insetBottom + (compact ? 8 : 14),
+              paddingLeft: padLeft,
+              paddingRight: padRight,
+            },
+          ]}
+        >
+          {lyricsArea(usableWidth, true)}
+        </Pressable>
+        <Animated.View
+          testID="immersive-chrome"
+          pointerEvents={chromeVisible ? 'box-none' : 'none'}
+          style={[
+            StyleSheet.absoluteFill,
+            styles.immersiveOverlay,
+            { opacity: chromeAnim },
           ]}
         >
           <View
+            pointerEvents="box-none"
             style={[
               styles.immersiveTop,
               {
@@ -821,24 +911,21 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
             {closeButton}
           </View>
           <View
-            style={[
-              styles.immersiveLyrics,
-              { paddingLeft: padLeft, paddingRight: padRight },
-            ]}
-          >
-            {lyricsArea(usableWidth, true)}
-          </View>
-          <View
+            pointerEvents="box-none"
             style={[
               styles.immersiveFooter,
-              { paddingLeft: padLeft, paddingRight: padRight },
+              {
+                paddingBottom: props.insetBottom + (compact ? 8 : 14),
+                paddingLeft: padLeft,
+                paddingRight: padRight,
+              },
             ]}
           >
             <View style={{ width: Math.min(usableWidth, 560) }}>
               {footer(compact, true)}
             </View>
           </View>
-        </View>
+        </Animated.View>
       </View>
     );
   }
@@ -948,6 +1035,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
               <View
                 style={[
                   styles.midColumn,
+                  compact ? styles.midColumnCompact : null,
                   {
                     width: threeMidWidth,
                     borderLeftColor: palette.divider,
@@ -955,7 +1043,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
                   },
                 ]}
               >
-                {lyricsArea(threeMidWidth - 24)}
+                {lyricsArea(threeMidWidth - (compact ? 16 : 24))}
               </View>
               <View style={[styles.threeRight, { width: threeRightWidth }]}>
                 <ScrollView
@@ -972,7 +1060,7 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
                     palette={panelPalette}
                     titleScale={titleScale}
                     compact={compact}
-                    upNextLimit={3}
+                    upNextLimit={compact ? 2 : 3}
                     onSearchArtist={props.onSearchArtist}
                     onJumpTo={props.onJumpTo}
                     onOpenQueue={props.onOpenQueue}
@@ -1105,6 +1193,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     justifyContent: 'center',
   },
+  midColumnCompact: {
+    paddingHorizontal: 8,
+  },
   threeRight: {
     paddingLeft: 2,
   },
@@ -1181,9 +1272,8 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.3,
   },
-  immersiveLyrics: {
-    flex: 1,
-    justifyContent: 'center',
+  immersiveOverlay: {
+    justifyContent: 'space-between',
   },
   immersiveFooter: {
     alignItems: 'center',
