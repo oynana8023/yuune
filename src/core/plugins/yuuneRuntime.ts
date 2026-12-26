@@ -18,14 +18,17 @@ import type {
 
 /** 予音原生音源协议 YSP v1 · 环境信息 */
 const YSP_ENV = JSON.stringify({
-  appVersion: '0.40.1',
+  appVersion: '0.40.2',
   os: 'android',
   lang: 'zh-CN',
   language: 'zh-CN',
 });
 
 /** 解析播放地址时依次尝试的音质档位 */
-export const YSP_QUALITIES = [
+export /** 音源侧风控/限流类错误：出现后应立即中止换档位重试。 */
+const YSP_RISK_ERROR_RE = /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit/i;
+
+const YSP_QUALITIES = [
   'standard',
   'high',
   'low',
@@ -390,6 +393,7 @@ export async function resolveYuuneTrack(
   let url = '';
   let headers: Record<string, string> | undefined;
   const failures: string[] = [];
+  let riskMessage = '';
   for (const quality of YSP_QUALITIES) {
     try {
       const result = await invokeYuune(plugin, 'resolve', [item, quality]);
@@ -420,6 +424,12 @@ export async function resolveYuuneTrack(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       failures.push(`${quality}: ${message}`);
+      // 风控/限流不是「当前音质不支持」，继续换档位重试只会发射更多请求、加深风控，
+      // 立刻停止剩余档位的尝试，把真实原因透传给上层。
+      if (YSP_RISK_ERROR_RE.test(message)) {
+        riskMessage = message;
+        break;
+      }
     }
   }
   if (!url) {
@@ -427,6 +437,10 @@ export async function resolveYuuneTrack(
       'YSP/resolve',
       `解析失败耗时=${Date.now() - startedAt}ms | ${describeTrack(track)} | item(${describeItem(item)}) | 尝试=${failures.join(' ; ').slice(0, 500)}`,
     );
+    if (riskMessage) {
+      const cleaned = riskMessage.replace(/^.*?::\s*/, '').replace(/\s*<-.*$/, '').trim();
+      throw new Error(cleaned || '音源触发风控，请稍后再试');
+    }
     throw new Error('未解析到可播放地址');
   }
   const resolvedHeaders = headers ?? track.headers;

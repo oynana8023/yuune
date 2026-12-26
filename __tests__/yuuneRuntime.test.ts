@@ -24,7 +24,7 @@ const mockInvoke = yuuneInvoke as jest.Mock;
 const manifest: PluginManifest = {
   id: 'yuune.bilibili',
   name: 'B站免费音源',
-  version: '4.0.0',
+  version: '4.1.0',
   capabilities: ['search', 'resolve', 'lyrics'],
 };
 
@@ -66,7 +66,7 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(mockLoad).toHaveBeenCalledWith(
       'yuune.bilibili',
       plugin.yuuneSource,
-      expect.stringContaining('0.40.1'),
+      expect.stringContaining('0.40.2'),
     );
   });
 

@@ -62,7 +62,7 @@ var API = {
   neteaseLyric: 'https://music.163.com/api/song/lyric',
   kugouSearch: 'https://songsearch.kugou.com/song_search_v2',
   kugouLyric: 'https://m.kugou.com/app/i/krc.php',
-  lrclib: 'https://api.lrclib.net/search',
+  lrclib: 'https://lrclib.net/api/search',
 };
 
 var H = {
@@ -81,12 +81,17 @@ var CID_CACHE_MAX = 200;
 var MEDIA_TTL = 30 * 60 * 1000; // 播放地址缓存 30 分钟（B站 dash 链接约 2 小时有效）
 var MEDIA_CACHE_MAX = 200;
 
-// ===== 风控兜底参数（v3.4：已移除串行节流，仅保留重试/熔断兜底）=====
-var MAX_RETRY = 2;               // 单请求最大重试次数（指数退避）
-var RETRY_BASE_MS = 600;         // 退避基数：600 → 1200 → 2400ms
-var CIRCUIT_FAILS = 4;           // 连续风控 N 次后熔断
-var CIRCUIT_COOLDOWN_MS = 45 * 1000; // 熔断冷却时长
+// ===== 风控兜底参数（v4.1）=====
+// 线上日志复盘：一次播放会并发解析整个队列（上百首），瞬时请求量过大后
+// B站开始对 api.bilibili.com 返回 HTTP 412，之后连搜索、解析全部被拦。
+// 处理原则：412 绝不重试（重试只会加深风控）；熔断冷却按次数指数递增并落盘，
+// 重启 App 也保持冷静期；所有 B站 API 请求做轻量限速，避免再次撞墙。
+var MAX_RETRY = 1;               // 网络抖动类错误最多重试 1 次（412 风控不重试）
+var RETRY_BASE_MS = 800;         // 退避基数
+var CIRCUIT_FAILS = 2;           // 连续风控 N 次后熔断（412 一次即停，连撞两次进冷却）
+var CIRCUIT_LEVELS = [60 * 1000, 3 * 60 * 1000, 8 * 60 * 1000, 15 * 60 * 1000, 30 * 60 * 1000];
 var COOKIE_TTL = 6 * 60 * 60 * 1000; // buvid3 指纹复用 6 小时（约 1 年有效，无需频繁换）
+var MIN_REQUEST_GAP_MS = 110;    // B站 API 请求最小间隔，避免瞬时并发触发风控
 
 // ==================== 净化正则（预编译）====================
 var RE = {
@@ -143,12 +148,58 @@ function LRU(limit, ttl) {
         delete map[old];
       }
     },
+    entries: function () {
+      var out = [];
+      for (var i = 0; i < order.length; i++) {
+        var k = order[i];
+        var v = map[k];
+        if (v && Date.now() - v.t < life) out.push({ key: k, t: v.t, val: v.val });
+      }
+      return out;
+    },
   };
 }
 var cidCache = LRU(CID_CACHE_MAX);
 var pageCache = LRU(CID_CACHE_MAX);   // bvid → 分P列表（合集展开用），命中零请求
 var lyricCache = LRU(LYRIC_CACHE_MAX);
 var mediaCache = LRU(MEDIA_CACHE_MAX, MEDIA_TTL); // 播放地址缓存，命中零请求
+
+// ==================== 沙箱持久化（风控冷却 / 指纹 / 播放地址缓存）====================
+var store = null;
+try { store = (yuune && yuune.storage) ? yuune.storage : null; } catch (e) { store = null; }
+function readStore(key) {
+  try { return store ? store.get(key) : null; } catch (e) { return null; }
+}
+function writeStore(key, val) {
+  try { if (store) store.set(key, val); } catch (e) { /* 忽略 */ }
+}
+function removeStore(key) {
+  try { if (store) store.remove(key); } catch (e) { /* 忽略 */ }
+}
+
+// 播放地址缓存落盘：重启 App / 重建沙箱后 30 分钟内仍可秒播，不再重新解析上百首
+(function restoreMediaCache() {
+  var raw = readStore('bili_media_v1');
+  if (!raw) return;
+  try {
+    var arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return;
+    for (var i = 0; i < arr.length; i++) {
+      var row = arr[i];
+      if (!row || !row.key || !row.val || !row.val.url) continue;
+      if (Date.now() - (row.t || 0) >= MEDIA_TTL) continue;
+      mediaCache.set(String(row.key), row.val);
+    }
+  } catch (e) { /* 忽略损坏数据 */ }
+})();
+var _mediaSaveAt = 0;
+function saveMediaCache() {
+  if (Date.now() - _mediaSaveAt < 800) return; // 批量解析时最多每 0.8s 落盘一次
+  _mediaSaveAt = Date.now();
+  try {
+    writeStore('bili_media_v1', JSON.stringify(mediaCache.entries().slice(-80)));
+  } catch (e) { /* 忽略 */ }
+}
 
 // 合集展开：时长超过该阈值（秒）的搜索结果才去请求 pagelist 判断是否为多P合集
 var COLLECTION_EXPAND_MIN_SEC = 15 * 60;   // 15 分钟
@@ -339,11 +390,32 @@ function throttledGet(url, config) {
   return task;
 }
 
-// ==================== 风控识别 + 熔断 ====================
+// ==================== 风控识别 + 熔断（v4.1）====================
 // B站风控有两种形态：HTTP 412 或 HTTP 200 + body code 为负。
 var RISK_CODES = { '-412': 1, '-403': 1, '-352': 1, '-509': 1, '-799': 1 };
 var _riskStreak = 0;        // 连续风控计数
-var _circuitUntil = 0;      // 熔断截止时间
+var _circuitUntil = 0;      // 熔断截止时间（时间戳）
+var _circuitLevel = 0;      // 熔断档位（决定冷却时长）
+
+// 恢复上次的冷静期：风控期间重启 App 不应该重新撞墙
+(function restoreCircuit() {
+  var raw = readStore('bili_circuit_v1');
+  if (!raw) return;
+  try {
+    var saved = JSON.parse(raw);
+    if (saved && Number(saved.until) > Date.now()) {
+      _circuitUntil = Number(saved.until);
+      _circuitLevel = Number(saved.level) || 1;
+    }
+  } catch (e) { /* 忽略 */ }
+})();
+function persistCircuit() {
+  if (_circuitUntil > Date.now()) {
+    writeStore('bili_circuit_v1', JSON.stringify({ until: _circuitUntil, level: _circuitLevel }));
+  } else {
+    removeStore('bili_circuit_v1');
+  }
+}
 
 function isRiskResponse(res) {
   if (!res) return false;
@@ -359,40 +431,115 @@ function isRiskError(err) {
   return RISK_CODES[String(code)] === 1;
 }
 function circuitOpen() { return Date.now() < _circuitUntil; }
+function circuitWaitSec() { return Math.max(1, Math.ceil((_circuitUntil - Date.now()) / 1000)); }
+function circuitError() {
+  var err = new Error('B站风控冷却中，请 ' + circuitWaitSec() + ' 秒后再试');
+  err.code = 'CIRCUIT';
+  return err;
+}
+function riskError(status) {
+  var err = new Error('B站风控拦截(' + (status || 412) + ')，请稍后再试');
+  err.code = 'RISK';
+  return err;
+}
 function noteRisk() {
   _riskStreak++;
   if (_riskStreak >= CIRCUIT_FAILS) {
-    _circuitUntil = Date.now() + CIRCUIT_COOLDOWN_MS;
     _riskStreak = 0;
+    var ms = CIRCUIT_LEVELS[Math.min(_circuitLevel, CIRCUIT_LEVELS.length - 1)];
+    _circuitUntil = Date.now() + ms;
+    _circuitLevel++;
+    persistCircuit();
+    // 风控后旧指纹已被标记，丢弃它，等冷静期结束用新的 buvid3 重试
+    dropCookie();
+    console.warn('[yuune.bilibili] 触发 B站风控，进入冷却 ' + Math.round(ms / 1000) + 's（第 ' + _circuitLevel + ' 档）');
   }
 }
-function noteSuccess() { _riskStreak = 0; }
+function noteSuccess() {
+  _riskStreak = 0;
+  if (_circuitLevel !== 0 || _circuitUntil !== 0) {
+    _circuitLevel = 0;
+    _circuitUntil = 0;
+    persistCircuit();
+  }
+}
 
-// ==================== Cookie（buvid3 长期复用）====================
+// ==================== 请求限速（最小间隔，避免瞬时并发撞风控）====================
+var _lastRequestAt = 0;
+var _rateChain = Promise.resolve();
+function rateLimit() {
+  var task = _rateChain.then(function () {
+    var wait = _lastRequestAt + MIN_REQUEST_GAP_MS - Date.now();
+    if (wait < 0) wait = 0;
+    _lastRequestAt = Date.now() + wait;
+    return wait > 0 ? sleep(wait) : null;
+  });
+  _rateChain = task.then(function () {}, function () {});
+  return task;
+}
+
+// ==================== Cookie（buvid3 长期复用并落盘）====================
 var cookieString = '';
 var cookieReady = null;
 var cookieFetchedAt = 0;
+var cookieFailAt = 0;
+
+(function restoreCookie() {
+  var raw = readStore('bili_cookie_v1');
+  if (!raw) return;
+  try {
+    var saved = JSON.parse(raw);
+    if (saved && saved.cookie && saved.at && Date.now() - saved.at < COOKIE_TTL) {
+      cookieString = String(saved.cookie);
+      cookieFetchedAt = Number(saved.at);
+    }
+  } catch (e) { /* 忽略 */ }
+})();
+function dropCookie() {
+  cookieString = '';
+  cookieReady = null;
+  cookieFetchedAt = 0;
+  removeStore('bili_cookie_v1');
+}
 
 function fetchCookie() {
   // 走统一请求入口（含在途去重），避免 cookie 探测重复发请求
-  return throttledGet(API.cookie, { headers: { 'User-Agent': UA }, validateStatus: function () { return true; } })
+  return throttledGet(API.cookie, {
+    headers: { 'User-Agent': UA, Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com' },
+    validateStatus: function () { return true; },
+  })
     .then(function (res) {
       var d = (res && res.data && res.data.data) || {};
       var parts = [];
       if (d.b_3) parts.push('buvid3=' + d.b_3);
       if (d.b_4) parts.push('buvid4=' + d.b_4);
+      if (!parts.length) {
+        // spi 被风控或返回异常：不缓存空结果，但短期不再重复探测
+        cookieFailAt = Date.now();
+        cookieReady = null;
+        return cookieString;
+      }
+      parts.push('b_nut=' + Math.floor(Date.now() / 1000));
       cookieString = parts.join('; ');
       cookieFetchedAt = Date.now();
+      cookieFailAt = 0;
+      writeStore('bili_cookie_v1', JSON.stringify({ cookie: cookieString, at: cookieFetchedAt }));
       return cookieString;
     })
-    .catch(function () { return cookieString; });
+    .catch(function () {
+      cookieFailAt = Date.now();
+      cookieReady = null;
+      return cookieString;
+    });
 }
 function ensureCookie() {
   // 指纹约 1 年有效，6 小时内复用，不做无谓请求
   if (cookieString && Date.now() - cookieFetchedAt < COOKIE_TTL) return Promise.resolve(cookieString);
+  // 探测失败后 60s 内不再重复探测，避免 spi 接口也进入风控
+  if (cookieFailAt && Date.now() - cookieFailAt < 60 * 1000) return Promise.resolve(cookieString);
   if (!cookieReady) {
     cookieReady = fetchCookie().then(function (c) {
-      if (!c) cookieReady = null; // 取失败则不留缓存，下次请求可重试
+      if (!c) cookieReady = null;
       return c;
     });
   }
@@ -404,14 +551,10 @@ function withCookie(base) {
   return h;
 }
 
-// 统一 B站请求入口：validateStatus 放行 + 风控退避重试 + 熔断
+// 统一 B站请求入口：validateStatus 放行 + 412 立即失败 + 熔断 + 最小间隔限速
 // retry=false 用于 cookie 探测等轻量请求，避免自我递归。
 async function biliGet(url, params, baseHeaders, retry) {
-  if (circuitOpen()) {
-    var err = new Error('B站风控冷却中，请稍后再试');
-    err.code = 'CIRCUIT';
-    throw err;
-  }
+  if (circuitOpen()) throw circuitError();
   // 确保指纹 cookie 就绪（直接点歌、未先搜索的场景）
   await ensureCookie();
   var config = {
@@ -423,27 +566,25 @@ async function biliGet(url, params, baseHeaders, retry) {
   var attempts = retry === false ? 1 : (MAX_RETRY + 1);
   var lastErr = null;
   for (var i = 0; i < attempts; i++) {
-    // 每次尝试前都检查熔断：一旦冷却，立即停止后续重试，避免继续撞墙
-    if (circuitOpen()) {
-      var ce = new Error('B站风控冷却中，请稍后再试');
-      ce.code = 'CIRCUIT';
-      throw ce;
-    }
+    if (circuitOpen()) throw circuitError();
+    await rateLimit();
     try {
       var res = await throttledGet(url, config);
       if (isRiskResponse(res)) {
         noteRisk();
-        lastErr = new Error('B站风控拦截(' + (res.status || (res.data && res.data.code)) + ')');
-      } else {
-        noteSuccess();
-        return res;
+        // 412/429 风控：直接失败，不重试不等待（继续打只会加重风控）
+        throw riskError(res.status || (res.data && res.data.code));
       }
+      noteSuccess();
+      return res;
     } catch (e) {
-      if (e && e.code === 'CIRCUIT') throw e;
-      if (isRiskError(e) || isRiskResponse(e && e.response)) noteRisk();
+      if (e && (e.code === 'CIRCUIT' || e.code === 'RISK')) throw e;
+      if (isRiskError(e) || isRiskResponse(e && e.response)) {
+        noteRisk();
+        throw riskError(412);
+      }
       lastErr = e;
     }
-    // 还有机会则指数退避后再试；最后一次则抛出
     if (i < attempts - 1) {
       await sleep(RETRY_BASE_MS * (1 << i));
     } else {
@@ -743,6 +884,7 @@ async function getMediaSource(musicItem, quality) {
 
   var source = { url: url, headers: { Referer: 'https://www.bilibili.com/video/' + bvid, 'User-Agent': UA } };
   mediaCache.set(cacheKey, source);
+  saveMediaCache();
   return source;
 }
 
@@ -857,7 +999,7 @@ async function getLyric(musicItem) {
   yuune.defineSource({
     id: 'yuune.bilibili',
     name: 'B站免费音源',
-    version: '4.0.0',
+    version: '4.1.0',
     author: '予音原生音源',
     description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 多P合集展开 · 三源歌词 · 原生并发点击即播',
     search: search,

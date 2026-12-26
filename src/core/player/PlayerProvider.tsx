@@ -48,7 +48,15 @@ import {
 } from './queue';
 
 const MAX_PERSISTED_QUEUE = 200;
-const PREPARE_CONCURRENCY = 4;
+const PREPARE_CONCURRENCY = 2;
+/**
+ * 只预解析「当前曲目 + 往后 N 首」的窗口，其余曲目在切到时再解析。
+ * 之前一次播放会把整个歌单（实测 122 首）全部解析，瞬间发出上百个 playurl 请求，
+ * B站随即返回 HTTP 412 风控，之后搜索和解析全部失败——这是「所有歌都播不了」的根因。
+ */
+const PREPARE_WINDOW = 4;
+/** 音源风控 / 限流类错误：命中后停止继续预解析，避免继续撞墙。 */
+const PLAY_RISK_ERROR_RE = /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit/i;
 
 export interface SleepTimerState {
   minutes: number;
@@ -292,6 +300,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const resolvedByIndex: Array<Track | null> = new Array(
         tracks.length,
       ).fill(null);
+      let riskAborted = false;
+      let startError: unknown = null;
+
       const resolveOne = async (track: Track, index: number) => {
         if (!needsTrackResolution(track)) {
           resolvedByIndex[index] = track;
@@ -301,42 +312,60 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           const resolved = await resolveTrack(track);
           if (!resolved.uri) {
             if (index === safeStart) {
-              throw new Error('未解析到可播放地址');
+              startError = new Error('未解析到可播放地址');
+              return;
             }
             return;
           }
           resolvedByIndex[index] = resolved;
         } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
           if (index === safeStart) {
             logError('Play/prepare', `起始曲目解析失败 | ${describeTrack(track)}`, error);
-            throw error;
+            startError = error;
+            return;
           }
-          logWarn('Play/prepare', `队列曲目解析失败已跳过 | ${describeTrack(track)} | ${error instanceof Error ? error.message : String(error)}`);
+          if (PLAY_RISK_ERROR_RE.test(message)) {
+            riskAborted = true;
+            logWarn(
+              'Play/prepare',
+              `音源触发风控，停止后续预解析 | ${describeTrack(track)} | ${message}`,
+            );
+            return;
+          }
+          logWarn(
+            'Play/prepare',
+            `队列预解析失败，留待播放到时重试 | ${describeTrack(track)} | ${message}`,
+          );
         }
       };
-      // 当前曲目优先解析，其余曲目按有界并发补齐，避免大歌单一次性打爆插件
-      const order = [
-        safeStart,
-        ...tracks.map((_, index) => index).filter(index => index !== safeStart),
-      ];
-      await mapWithConcurrency(order, PREPARE_CONCURRENCY, index =>
-        resolveOne(tracks[index], index),
-      );
-      const playable: Track[] = [];
-      let newStart = -1;
-      resolvedByIndex.forEach((track, index) => {
-        if (!track) {
-          return;
-        }
-        if (index === safeStart) {
-          newStart = playable.length;
-        }
-        playable.push(track);
-      });
-      if (newStart < 0 || playable.length === 0) {
-        throw new Error('没有可播放的曲目');
+
+      // 第一步：只解析起始曲目，确保点歌后尽快出声，也避免首发就并发撞风控
+      await resolveOne(tracks[safeStart], safeStart);
+      if (startError || !resolvedByIndex[safeStart]) {
+        throw startError instanceof Error ? startError : new Error('没有可播放的曲目');
       }
-      return { tracks: playable, startIndex: newStart };
+
+      // 第二步：向后预解析一个小窗口（当前 + 后 4 首），其余曲目保留原样，
+      // 播放切到未解析曲目时由原生报错 → 自动重解析并替换当前曲目。
+      const windowOrder: number[] = [];
+      const windowEnd = Math.min(tracks.length - 1, safeStart + PREPARE_WINDOW);
+      for (let index = safeStart + 1; index <= windowEnd; index++) {
+        windowOrder.push(index);
+      }
+      if (!riskAborted && windowOrder.length > 0) {
+        await mapWithConcurrency(windowOrder, PREPARE_CONCURRENCY, index => {
+          if (riskAborted) {
+            return Promise.resolve();
+          }
+          return resolveOne(tracks[index], index);
+        });
+      }
+
+      const prepared: Track[] = tracks.map(
+        (track, index) => resolvedByIndex[index] ?? track,
+      );
+      return { tracks: prepared, startIndex: safeStart };
     },
     [resolveTrack],
   );
@@ -859,6 +888,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const trackSnapshot = queueRef.current[indexRef.current];
     const timer = setTimeout(() => {
       void (async () => {
+        // 直接探测当前播放地址，区分「地址被 CDN/风控拒绝」和「播放器卡死」
+        let probeNote = '';
+        const probeUrl = trackSnapshot?.uri ?? '';
+        if (/^https?:\/\//i.test(probeUrl)) {
+          try {
+            const res = await fetch(probeUrl, {
+              method: 'GET',
+              headers: { ...(trackSnapshot?.headers ?? {}), Range: 'bytes=0-1023' },
+            });
+            probeNote = ` probeHttp=${res.status} ${res.headers?.get?.('content-type') ?? ''}`;
+            try {
+              await res.text();
+            } catch {
+              // 仅探测状态码
+            }
+          } catch (probeError) {
+            probeNote = ` probeError=${
+              probeError instanceof Error ? probeError.message : String(probeError)
+            }`;
+          }
+        }
         try {
           const state = await playerGetState();
           logError(
@@ -867,7 +917,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
               state.position,
             )} duration=${Math.round(state.duration)} buffering=${state.buffering} error=${
               state.error ?? '无'
-            } | ${describeTrack(trackSnapshot)}`,
+            }${probeNote} | ${describeTrack(trackSnapshot)}`,
           );
         } catch (error) {
           logError(
