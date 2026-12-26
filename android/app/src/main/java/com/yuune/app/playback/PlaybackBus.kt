@@ -11,6 +11,8 @@ object PlaybackBus {
         val duration: Long = 0L,
         val playing: Boolean = false,
         val buffering: Boolean = false,
+        /** 当前播放项的业务 id（App 队列里的 track.id），用于 JS 侧对齐原生队列下标。 */
+        val mediaId: String? = null,
         /** 播放出错时的可读原因（错误码 / HTTP 状态 / 异常摘要），供界面提示与日志定位。 */
         val error: String? = null,
     )

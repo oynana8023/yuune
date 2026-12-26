@@ -54,13 +54,21 @@ export function useCurrentLyrics(): CurrentLyricsState {
     searchLyrics: searchLyricsAcrossPlugins,
     cacheRevision,
   } = usePlugins();
-  const [lines, setLines] = useState<LyricLine[]>([]);
+  // 歌词与所属曲目 id 绑定：切歌后下一次 effect 执行前不会把上一首的歌词闪给新歌
+  const [linesState, setLinesState] = useState<{
+    trackId: string | null;
+    lines: LyricLine[];
+  }>({ trackId: null, lines: [] });
   const [loading, setLoading] = useState(false);
   const [searching, setSearching] = useState(false);
   const [bindingTick, setBindingTick] = useState(0);
   const searchTokenRef = useRef(0);
 
   const trackId = currentTrack?.id ?? null;
+  const lines = linesState.trackId === trackId ? linesState.lines : [];
+  // 切歌后的首帧还没跑 effect：直接视为加载中，避免短暂闪出「无歌词」
+  const effectiveLoading =
+    loading || (Boolean(trackId) && linesState.trackId !== trackId);
 
   useEffect(() => {
     void loadLyricBindings().then(() => setBindingTick(tick => tick + 1));
@@ -72,10 +80,11 @@ export function useCurrentLyrics(): CurrentLyricsState {
   useEffect(() => {
     let alive = true;
     const track = currentTrack;
+    const activeTrackId = track?.id ?? null;
     searchTokenRef.current += 1;
     setSearching(false);
     if (!track) {
-      setLines([]);
+      setLinesState({ trackId: null, lines: [] });
       setLoading(false);
       return;
     }
@@ -83,8 +92,7 @@ export function useCurrentLyrics(): CurrentLyricsState {
     // 优先使用用户手动关联的歌词版本
     const manual = getLyricBinding(track.id);
     if (manual) {
-      const parsed = parseLrc(manual.lrc);
-      setLines(parsed);
+      setLinesState({ trackId: track.id, lines: parseLrc(manual.lrc) });
       setLoading(false);
       return;
     }
@@ -92,11 +100,11 @@ export function useCurrentLyrics(): CurrentLyricsState {
     const cacheKey = `${cacheRevision}:${track.id}`;
     const cached = lyricCache.get(cacheKey);
     if (cached) {
-      setLines(cached);
+      setLinesState({ trackId: track.id, lines: cached });
       setLoading(false);
       return;
     }
-    setLines([]);
+    setLinesState({ trackId: activeTrackId, lines: [] });
     setLoading(true);
     resolveAutoLyrics(track, false, fetchLyrics, searchLyricsAcrossPlugins)
       .then(lrc => {
@@ -106,13 +114,13 @@ export function useCurrentLyrics(): CurrentLyricsState {
         }
         lyricCache.set(cacheKey, parsed);
         if (alive) {
-          setLines(parsed);
+          setLinesState({ trackId: track.id, lines: parsed });
           setLoading(false);
         }
       })
       .catch(() => {
         if (alive) {
-          setLines([]);
+          setLinesState({ trackId: track.id, lines: [] });
           setLoading(false);
         }
       });
@@ -150,7 +158,7 @@ export function useCurrentLyrics(): CurrentLyricsState {
       }
       lyricCache.set(cacheKey, parsed);
       if (searchTokenRef.current === token && trackId === track.id) {
-        setLines(parsed);
+        setLinesState({ trackId: track.id, lines: parsed });
         setLoading(false);
       }
       return parsed.length > 0;
@@ -169,15 +177,21 @@ export function useCurrentLyrics(): CurrentLyricsState {
     trackId,
   ]);
 
-  const applyBinding = useCallback((next: LyricBinding) => {
-    setLines(parseLrc(next.lrc));
-    setLoading(false);
-    setSearching(false);
-  }, []);
+  const applyBinding = useCallback(
+    (next: LyricBinding) => {
+      if (!trackId) {
+        return;
+      }
+      setLinesState({ trackId, lines: parseLrc(next.lrc) });
+      setLoading(false);
+      setSearching(false);
+    },
+    [trackId],
+  );
 
   return {
     lines,
-    loading,
+    loading: effectiveLoading,
     searching,
     hasLyrics: lines.length > 0,
     binding,

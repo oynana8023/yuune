@@ -172,6 +172,9 @@ class YuuneNativeModule(
             putDouble("duration", state.duration.toDouble())
             putBoolean("playing", state.playing)
             putBoolean("buffering", state.buffering)
+            if (!state.mediaId.isNullOrBlank()) {
+                putString("mediaId", state.mediaId)
+            }
             if (!state.error.isNullOrBlank()) {
                 putString("error", state.error)
             }
@@ -730,6 +733,9 @@ class YuuneNativeModule(
                 putDouble("duration", state.duration.toDouble())
                 putBoolean("playing", state.playing)
                 putBoolean("buffering", state.buffering)
+                if (!state.mediaId.isNullOrBlank()) {
+                    putString("mediaId", state.mediaId)
+                }
                 if (!state.error.isNullOrBlank()) {
                     putString("error", state.error)
                 }
@@ -762,6 +768,22 @@ class YuuneNativeModule(
         val headers = headersBundleOf(item)
         if (url.isNotBlank()) {
             withService { it.insertNext(id, url, title, artist, album, artwork, headers) }
+        }
+        promise.resolve(true)
+    }
+
+    /** 追加已解析曲目到原生队列末尾（保持原生队列与 App 队列连续对齐）。 */
+    @ReactMethod
+    fun appendQueueItem(item: ReadableMap, promise: Promise) {
+        val id = stringOf(item, "id")
+        val url = stringOf(item, "url")
+        val title = stringOf(item, "title")
+        val artist = stringOf(item, "artist")
+        val album = stringOf(item, "album")
+        val artwork = optionalStringOf(item, "artwork")
+        val headers = headersBundleOf(item)
+        if (url.isNotBlank()) {
+            withService { it.appendQueueItem(id, url, title, artist, album, artwork, headers) }
         }
         promise.resolve(true)
     }

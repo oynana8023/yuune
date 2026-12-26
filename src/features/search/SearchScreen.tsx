@@ -56,6 +56,11 @@ export function SearchScreen() {
   const { searchPlugins, plugins } = usePlugins();
   const { playTrack, currentTrack, status } = usePlayer();
   const { openTrackMenu } = useTrackMenu();
+  // 用 ref 保存最新检索函数：库元数据更新会重建 searchLocal，不应因此重跑搜索/截断分页
+  const searchLocalRef = useRef(searchLocal);
+  searchLocalRef.current = searchLocal;
+  const searchPluginsRef = useRef(searchPlugins);
+  searchPluginsRef.current = searchPlugins;
 
   const [query, setQuery] = useState(searchCache.query);
   const [searching, setSearching] = useState(false);
@@ -66,12 +71,20 @@ export function SearchScreen() {
   // 首屏只展示 45 条，用户往下滑时逐批追加（先展示已取回的结果，再按需拉下一页）
   const [visibleLimit, setVisibleLimit] = useState(searchCache.visibleLimit);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [loadMoreEnded, setLoadMoreEnded] = useState(false);
+  const [loadMoreEnded, setLoadMoreEnded] = useState(searchCache.ended);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
   const pageRef = useRef(searchCache.page);
   const loadingMoreRef = useRef(false);
   const scrollStartedRef = useRef(false);
+  const flatListRef = useRef<FlatList<SearchListItem>>(null);
+  // 首次挂载时若已有缓存结果（从播放页/其他 Tab 返回），跳过重新搜索并恢复滚动位置
+  const skipInitialSearchRef = useRef(
+    Boolean(searchCache.result) && searchCache.query.trim() !== '',
+  );
+  const lastQueryRef = useRef(searchCache.query.trim());
+  const restoreCancelledRef = useRef(false);
+  const pendingRestoreOffsetRef = useRef(0);
   const playing = status === 'playing' || status === 'buffering';
 
   useEffect(() => {
@@ -104,6 +117,10 @@ export function SearchScreen() {
     searchCache.visibleLimit = visibleLimit;
   }, [visibleLimit]);
 
+  useEffect(() => {
+    searchCache.ended = loadMoreEnded;
+  }, [loadMoreEnded]);
+
   const recordHistory = useCallback((value: string) => {
     const trimmed = value.trim();
     if (!trimmed) {
@@ -127,6 +144,13 @@ export function SearchScreen() {
 
   useEffect(() => {
     const trimmed = query.trim();
+    // 从播放页 / 其他 Tab 返回时复用会话缓存：不重搜、不清空已加载的分页，滚动位置由 FlatList 恢复
+    if (skipInitialSearchRef.current) {
+      skipInitialSearchRef.current = false;
+      if (trimmed) {
+        return;
+      }
+    }
     if (!trimmed) {
       requestIdRef.current += 1;
       loadingMoreRef.current = false;
@@ -137,14 +161,31 @@ export function SearchScreen() {
       setSearching(false);
       pageRef.current = 1;
       searchCache.page = 1;
+      searchCache.ended = false;
+      searchCache.result = null;
+      searchCache.scrollOffset = 0;
+      pendingRestoreOffsetRef.current = 0;
       setVisibleLimit(SEARCH_INITIAL_VISIBLE);
+      lastQueryRef.current = '';
       return;
+    }
+    const isNewQuery = lastQueryRef.current !== trimmed;
+    lastQueryRef.current = trimmed;
+    if (isNewQuery) {
+      searchCache.scrollOffset = 0;
+      restoreCancelledRef.current = true;
+      pendingRestoreOffsetRef.current = 0;
+      // 新关键词立即清掉旧结果，避免旧结果挂在新增关键词下（含返回页面时读到错配缓存）
+      searchCache.result = null;
+      setResult(null);
+      flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
     }
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     // 新关键词：重置分页/滚动状态，首屏只取第 1 页（45 条）
     pageRef.current = 1;
     searchCache.page = 1;
+    searchCache.ended = false;
     loadingMoreRef.current = false;
     scrollStartedRef.current = false;
     setLoadingMore(false);
@@ -154,21 +195,59 @@ export function SearchScreen() {
     setSearching(true);
     const timer = setTimeout(async () => {
       recordHistory(trimmed);
-      const local = searchLocal(trimmed);
+      const local = searchLocalRef.current(trimmed);
       let groups: UnifiedSearchResult['pluginGroups'] = [];
       try {
-        groups = await searchPlugins(trimmed, 1);
+        groups = await searchPluginsRef.current(trimmed, 1);
       } catch {
         groups = [];
       }
       if (requestIdRef.current !== requestId) {
         return;
       }
-      setResult({ local, pluginGroups: groups });
+      const nextResult = { local, pluginGroups: groups };
+      if (searchCache.query.trim() === trimmed) {
+        searchCache.result = nextResult;
+      }
+      setResult(nextResult);
       setSearching(false);
     }, 240);
     return () => clearTimeout(timer);
-  }, [query, recordHistory, searchLocal, searchPlugins]);
+  }, [query, recordHistory]);
+
+  const listReady = Boolean(query.trim()) && result !== null;
+
+  // 返回搜索页后把列表滚回离开前的位置，避免默认跳回第一首歌
+  useEffect(() => {
+    if (!listReady) {
+      return;
+    }
+    const targetOffset = searchCache.scrollOffset;
+    if (targetOffset <= 0) {
+      return;
+    }
+    restoreCancelledRef.current = false;
+    pendingRestoreOffsetRef.current = targetOffset;
+    const tryRestore = () => {
+      if (restoreCancelledRef.current || pendingRestoreOffsetRef.current <= 0) {
+        return;
+      }
+      flatListRef.current?.scrollToOffset({
+        offset: pendingRestoreOffsetRef.current,
+        animated: false,
+      });
+    };
+    const timers = [0, 60, 160, 320, 600, 900].map(delay =>
+      setTimeout(tryRestore, delay),
+    );
+    const settle = setTimeout(() => {
+      pendingRestoreOffsetRef.current = 0;
+    }, 1200);
+    return () => {
+      timers.forEach(clearTimeout);
+      clearTimeout(settle);
+    };
+  }, [listReady]);
 
   const enabledPlugins = plugins.filter(
     item => item.enabled && item.manifest.capabilities.includes('search'),
@@ -211,6 +290,7 @@ export function SearchScreen() {
     }
     const nextPage = pageRef.current + 1;
     if (nextPage > SEARCH_MAX_PAGES) {
+      searchCache.ended = true;
       setLoadMoreEnded(true);
       return;
     }
@@ -219,7 +299,7 @@ export function SearchScreen() {
     setLoadMoreError(null);
     const requestId = requestIdRef.current;
     try {
-      const nextGroups = await searchPlugins(trimmed, nextPage);
+      const nextGroups = await searchPluginsRef.current(trimmed, nextPage);
       if (requestIdRef.current !== requestId) {
         return;
       }
@@ -254,13 +334,24 @@ export function SearchScreen() {
         merged.push(incoming);
         added += incoming.tracks.length;
       }
+      const failedGroups = nextGroups.filter(group => Boolean(group.error));
+      if (added === 0 && failedGroups.length > 0) {
+        // 本页全部失败（风控/网络）：不推进页码，提示可重试，避免误判为「已经到底」
+        setLoadMoreError(
+          failedGroups[0].error || '加载更多失败，点击重试',
+        );
+        return;
+      }
       pageRef.current = nextPage;
       searchCache.page = nextPage;
       if (added === 0) {
+        searchCache.ended = true;
         setLoadMoreEnded(true);
         return;
       }
-      setResult({ local: result.local, pluginGroups: merged });
+      const mergedResult = { local: result.local, pluginGroups: merged };
+      searchCache.result = mergedResult;
+      setResult(mergedResult);
       setVisibleLimit(limit => limit + SEARCH_LOAD_STEP);
     } catch (error) {
       if (requestIdRef.current !== requestId) {
@@ -277,7 +368,7 @@ export function SearchScreen() {
         setLoadingMore(false);
       }
     }
-  }, [query, result, searching, searchPlugins, visibleLimit, loadedTotalTracks]);
+  }, [query, result, searching, visibleLimit, loadedTotalTracks]);
 
   const hasMoreToLoad =
     visibleLimit < loadedTotalTracks ||
@@ -592,6 +683,7 @@ export function SearchScreen() {
         </View>
       ) : (
         <FlatList
+          ref={flatListRef}
           data={items}
           keyExtractor={item => item.key}
           renderItem={renderItem}
@@ -600,7 +692,38 @@ export function SearchScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
           initialNumToRender={16}
+          scrollEventThrottle={16}
+          onScroll={event => {
+            const offset = event.nativeEvent.contentOffset?.y ?? 0;
+            if (offset < 0) {
+              return;
+            }
+            if (pendingRestoreOffsetRef.current > 0) {
+              // 恢复滚动过程中的中间夹紧位置不覆盖目标，避免把 60 首处记成第 10 首
+              if (
+                Math.abs(offset - pendingRestoreOffsetRef.current) < 8
+              ) {
+                pendingRestoreOffsetRef.current = 0;
+                searchCache.scrollOffset = offset;
+              }
+              return;
+            }
+            searchCache.scrollOffset = offset;
+          }}
+          onContentSizeChange={() => {
+            if (
+              !restoreCancelledRef.current &&
+              pendingRestoreOffsetRef.current > 0
+            ) {
+              flatListRef.current?.scrollToOffset({
+                offset: pendingRestoreOffsetRef.current,
+                animated: false,
+              });
+            }
+          }}
           onScrollBeginDrag={() => {
+            restoreCancelledRef.current = true;
+            pendingRestoreOffsetRef.current = 0;
             scrollStartedRef.current = true;
           }}
           onMomentumScrollBegin={() => {

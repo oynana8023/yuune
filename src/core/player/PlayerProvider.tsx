@@ -10,13 +10,13 @@ import React, {
 import { AppState } from 'react-native';
 import {
   isNativeAvailable,
+  playerAppendQueueItem,
   playerClearQueue,
   playerGetState,
   playerInsertNext,
   playerPause,
   playerPlayQueue,
   playerRemoveAt,
-  playerReplaceQueueItem,
   playerResume,
   playerSeek,
   playerSeekToIndex,
@@ -41,15 +41,9 @@ import {
 } from '../diagnostics/logger';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import type { PlaybackStatus, RepeatMode, Track } from '../types';
-import {
-  mapWithConcurrency,
-  needsTrackResolution,
-  nextRepeatMode,
-  resolveNextIndex,
-} from './queue';
+import { needsTrackResolution, nextRepeatMode } from './queue';
 
 const MAX_PERSISTED_QUEUE = 200;
-const PREPARE_CONCURRENCY = 2;
 /**
  * 只预解析「当前曲目 + 往后 N 首」的窗口，其余曲目在切到时再解析。
  * 之前一次播放会把整个歌单（实测 122 首）全部解析，瞬间发出上百个 playurl 请求，
@@ -58,6 +52,18 @@ const PREPARE_CONCURRENCY = 2;
 const PREPARE_WINDOW = 4;
 /** 音源风控 / 限流类错误：命中后停止继续预解析，避免继续撞墙。 */
 const PLAY_RISK_ERROR_RE = /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit/i;
+
+/** 随机播放时挑下一首，尽量避开当前曲目。 */
+function pickShuffleIndex(length: number, current: number): number {
+  if (length <= 1) {
+    return current;
+  }
+  let candidate = current;
+  for (let attempt = 0; attempt < 8 && candidate === current; attempt++) {
+    candidate = Math.floor(Math.random() * length);
+  }
+  return candidate === current ? (current + 1) % length : candidate;
+}
 
 export interface SleepTimerState {
   minutes: number;
@@ -135,6 +141,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const repeatRef = useRef<RepeatMode>(settings.playback.defaultRepeat);
   const shuffleRef = useRef<boolean>(settings.playback.defaultShuffle);
   const nativeLoadedRef = useRef(false);
+  /** 原生队列第 0 项对应的 App 全量队列下标；原生只持有从该下标起的一段连续已解析窗口。 */
+  const nativeBaseRef = useRef(-1);
+  const nativeCountRef = useRef(0);
+  const extendingRef = useRef(false);
   const defaultsAppliedRef = useRef(false);
   const lastRecordedRef = useRef<string | null>(null);
   const listenEventRef = useRef<{ trackId: string; playedAt: number } | null>(
@@ -328,69 +338,131 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   );
 
   /**
-   * 后台预解析播放窗口：当前曲目开始播放后，再慢慢解析后面最多 4 首并回填到 App 队列与原生队列。
-   * - 不阻塞点歌首响（用户体感：点下去 1～2 秒内出声）；
-   * - 仍然保持每次只预解析少量，避免整队列并发触发 B站 412 风控；
-   * - 遇到风控/限流立即停止后续预解析。
+   * 原生队列只保存「从起始曲目开始的一段连续已解析窗口」：
+   * 未解析曲目没有可播 url，若整条队列交给原生，空 url 会被原生跳过，
+   * 导致原生下标与 App 全量队列下标错位——点第 60 首却显示/控制成前面的歌。
+   * 这里按顺序逐个解析并追加到原生队列末尾，保持 原生下标 = nativeBase + k 严格对齐；
+   * 每次只往后补最多 PREPARE_WINDOW 首，避免并发过多触发 B站 412 风控。
    */
-  const prefetchQueueWindow = useCallback(
-    async (baseTracks: Track[], startIndex: number, requestId: number) => {
-      const windowEnd = Math.min(baseTracks.length - 1, startIndex + PREPARE_WINDOW);
-      const order: number[] = [];
-      for (let index = startIndex + 1; index <= windowEnd; index++) {
-        order.push(index);
-      }
-      if (order.length === 0) {
+  const extendNativeQueue = useCallback(
+    async (requestId: number, desiredAhead: number) => {
+      if (extendingRef.current || shuffleRef.current) {
         return;
       }
-      let riskAborted = false;
-      await mapWithConcurrency(order, PREPARE_CONCURRENCY, async index => {
-        if (riskAborted || playRequestRef.current !== requestId) {
-          return;
-        }
-        const track = baseTracks[index];
-        if (!needsTrackResolution(track)) {
-          return;
-        }
-        try {
-          const resolved = await resolveTrack(track);
-          if (!resolved.uri) {
-            return;
-          }
-          if (playRequestRef.current !== requestId) {
-            return;
+      extendingRef.current = true;
+      try {
+        while (playRequestRef.current === requestId && !shuffleRef.current) {
+          const base = nativeBaseRef.current;
+          if (base < 0 || !nativeLoadedRef.current) {
+            break;
           }
           const currentQueue = queueRef.current;
-          if (currentQueue[index]?.id !== track.id) {
-            return;
-          }
-          const nextQueue = currentQueue.map((item, i) =>
-            i === index ? resolved : item,
+          const targetEnd = Math.min(
+            currentQueue.length - 1,
+            indexRef.current + desiredAhead,
           );
-          applyQueue(nextQueue, indexRef.current);
-          await playerReplaceQueueItem(index, resolved);
+          const nextIndex = base + nativeCountRef.current;
+          if (nextIndex > targetEnd) {
+            break;
+          }
+          const track = currentQueue[nextIndex];
+          if (!track) {
+            break;
+          }
+          let playable = track;
+          if (needsTrackResolution(track)) {
+            try {
+              playable = await resolveTrack(track);
+              if (!playable.uri) {
+                break;
+              }
+            } catch (error) {
+              const message =
+                error instanceof Error ? error.message : String(error);
+              if (PLAY_RISK_ERROR_RE.test(message)) {
+                logWarn(
+                  'Play/prefetch',
+                  `预解析触发风控，停止后续预解析 | ${describeTrack(track)} | ${message}`,
+                );
+              } else {
+                logWarn(
+                  'Play/prefetch',
+                  `预解析失败，播到时再重试 | ${describeTrack(track)} | ${message}`,
+                );
+              }
+              break;
+            }
+          }
+          if (
+            playRequestRef.current !== requestId ||
+            nativeBaseRef.current !== base ||
+            base + nativeCountRef.current !== nextIndex ||
+            !nativeLoadedRef.current
+          ) {
+            break;
+          }
+          if (playable !== track) {
+            const latest =
+              queueRef.current[nextIndex]?.id === track.id
+                ? queueRef.current.map((item, i) =>
+                    i === nextIndex ? playable : item,
+                  )
+                : queueRef.current;
+            applyQueue(latest, indexRef.current);
+          }
+          await playerAppendQueueItem(playable);
+          nativeCountRef.current += 1;
           logInfo(
             'Play/prefetch',
-            `后台预解析成功 index=${index} | ${describeTrack(resolved)}`,
+            `后台预解析并追加成功 index=${nextIndex} | ${describeTrack(playable)}`,
           );
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (PLAY_RISK_ERROR_RE.test(message)) {
-            riskAborted = true;
-            logWarn(
-              'Play/prefetch',
-              `预解析触发风控，停止后续预解析 | ${describeTrack(track)} | ${message}`,
-            );
-          } else {
-            logWarn(
-              'Play/prefetch',
-              `预解析失败，播到时再重试 | ${describeTrack(track)} | ${message}`,
-            );
-          }
         }
-      });
+      } finally {
+        extendingRef.current = false;
+      }
     },
     [applyQueue, resolveTrack],
+  );
+
+  /** 把原生队列下标映射回 App 全量队列下标（优先按 mediaId 校准，避免任何边界错位）。 */
+  const syncNativeIndex = useCallback(
+    (nativeIndex: number, mediaId?: string | null) => {
+      if (!nativeLoadedRef.current || nativeBaseRef.current < 0) {
+        return;
+      }
+      if (typeof nativeIndex !== 'number' || nativeIndex < 0) {
+        return;
+      }
+      const base = nativeBaseRef.current;
+      const currentQueue = queueRef.current;
+      let appIndex = base + nativeIndex;
+      if (mediaId && currentQueue[appIndex]?.id !== mediaId) {
+        const found = currentQueue.findIndex(item => item.id === mediaId);
+        if (found >= 0) {
+          appIndex = found;
+        }
+      }
+      if (appIndex < 0 || appIndex >= currentQueue.length) {
+        return;
+      }
+      if (appIndex !== indexRef.current) {
+        indexRef.current = appIndex;
+        setCurrentIndex(appIndex);
+        const track = currentQueue[appIndex];
+        if (track && track.duration > 0) {
+          setDuration(track.duration);
+        }
+        logInfo(
+          'Play/native',
+          `原生切歌 → App index=${appIndex} | ${describeTrack(track)}`,
+        );
+      }
+      const remaining = base + nativeCountRef.current - 1 - appIndex;
+      if (remaining <= 2) {
+        void extendNativeQueue(playRequestRef.current, PREPARE_WINDOW);
+      }
+    },
+    [extendNativeQueue],
   );
 
   const playTracks = useCallback(
@@ -401,13 +473,25 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // 令牌自增：只有最后一次 playTracks 调用有权落地播放状态
       const requestId = playRequestRef.current + 1;
       playRequestRef.current = requestId;
-      const startTrackForLog = tracks[Math.min(Math.max(startIndex, 0), tracks.length - 1)];
+      const safeStart = Math.min(Math.max(startIndex, 0), tracks.length - 1);
+      const startTrackForLog = tracks[safeStart];
+      // 立即把界面切到用户点的这首歌（解析需要 1~2 秒，旧实现会在这段时间继续显示上一首，
+      // 快速进播放页时看到的就是「最开始点的歌」）；旧音频同时暂停，避免声画不同步。
+      nativeLoadedRef.current = false;
+      nativeBaseRef.current = -1;
+      nativeCountRef.current = 0;
+      extendingRef.current = false;
+      applyQueue(tracks, safeStart);
+      applyPosition(0);
+      setDuration(startTrackForLog.duration || 0);
+      applyStatus('loading');
+      void playerPause();
       logInfo(
         'Play/request',
-        `#${requestId} 播放请求 index=${startIndex}/${tracks.length} | ${describeTrack(startTrackForLog)}`,
+        `#${requestId} 播放请求 index=${safeStart}/${tracks.length} | ${describeTrack(startTrackForLog)}`,
       );
       try {
-        const prepared = await prepareQueue(tracks, startIndex);
+        const prepared = await prepareQueue(tracks, safeStart);
         // 解析是异步的，期间用户可能又点了别的歌；过期请求直接丢弃
         if (playRequestRef.current !== requestId) {
           return;
@@ -426,20 +510,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setDuration(startTrack.duration || 0);
         applyStatus('loading');
         nativeLoadedRef.current = true;
-        await playerPlayQueue(
-          prepared.tracks,
-          prepared.startIndex,
-          true,
-          startPosition,
-        );
+        nativeBaseRef.current = prepared.startIndex;
+        nativeCountRef.current = 1;
+        // 原生队列只提交「起始曲目」这一项已解析项，后续由 extendNativeQueue 顺序追加，
+        // 保证原生下标与 App 全量队列下标始终一一对应（原生 index 0 == App startIndex）。
+        await playerPlayQueue([startTrack], 0, true, startPosition);
         logInfo(
           'Play/request',
-          `#${requestId} 已提交原生播放队列 start=${prepared.startIndex}/${prepared.tracks.length} position=${startPosition} | ${describeTrack(startTrack)}`,
+          `#${requestId} 已提交原生播放窗口 base=${prepared.startIndex} position=${startPosition} | ${describeTrack(startTrack)}`,
         );
-        // 原生已开始播当前曲目，后台再预解析后面几首（不阻塞首响）
-        void prefetchQueueWindow(prepared.tracks, prepared.startIndex, requestId);
-        await playerSetRepeatMode(repeatRef.current);
-        await playerSetShuffle(shuffleRef.current);
+        // 原生已开始播当前曲目，后台再顺序预解析后面几首并追加（不阻塞首响）
+        void extendNativeQueue(requestId, PREPARE_WINDOW);
+        // 原生侧只做单曲循环；列表循环/顺序由 JS 在全量队列上处理，避免只在局部窗口里循环
+        await playerSetRepeatMode(repeatRef.current === 'one' ? 'one' : 'off');
+        // 原生 shuffle 只作用于局部窗口，随机播放改由 JS 在全量队列里挑下一首
+        await playerSetShuffle(false);
         await playerSetVolume(1);
         if (!notificationAskedRef.current) {
           notificationAskedRef.current = true;
@@ -463,6 +548,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           `#${requestId} 播放请求失败 | ${describeTrack(startTrackForLog)}`,
           error,
         );
+        nativeLoadedRef.current = false;
+        nativeBaseRef.current = -1;
+        nativeCountRef.current = 0;
         applyStatus('error');
         showNotice(message);
       }
@@ -471,7 +559,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       applyPosition,
       applyQueue,
       applyStatus,
-      prefetchQueueWindow,
+      extendNativeQueue,
       prepareQueue,
       showNotice,
     ],
@@ -501,6 +589,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       await playerPause();
       return;
     }
+    // 正在解析起始曲目时不重复发起请求
+    if (currentStatus === 'loading') {
+      return;
+    }
     if (!nativeLoadedRef.current) {
       await playTracks(currentQueue, idx, positionRef.current);
       return;
@@ -518,44 +610,51 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (length === 0) {
       return;
     }
+    const idx = indexRef.current;
+    let target = -1;
+    if (shuffleRef.current) {
+      target = pickShuffleIndex(length, idx);
+    } else if (idx + 1 < length) {
+      target = idx + 1;
+    } else if (repeatRef.current === 'all') {
+      target = 0;
+    }
+    if (target < 0) {
+      return;
+    }
     if (!isNativeAvailable) {
-      const target = resolveNextIndex(
-        indexRef.current,
-        length,
-        repeatRef.current,
-      );
-      if (target >= 0) {
-        applyQueue(queueRef.current, target);
-        applyPosition(0);
-      }
+      applyQueue(queueRef.current, target);
+      applyPosition(0);
       return;
     }
-    if (!nativeLoadedRef.current) {
-      const target = resolveNextIndex(
-        indexRef.current,
-        length,
-        repeatRef.current,
-      );
-      if (target >= 0) {
-        await playTracks(queueRef.current, target);
-      }
+    const base = nativeBaseRef.current;
+    // 只有目标就在原生连续窗口里的「下一首」才走原生切歌；跨窗口/循环回绕需要重建窗口
+    const inNativeWindow =
+      nativeLoadedRef.current &&
+      base >= 0 &&
+      target === idx + 1 &&
+      target >= base &&
+      target < base + nativeCountRef.current;
+    if (inNativeWindow) {
+      await playerSkipNext();
       return;
     }
-    await playerSkipNext();
+    await playTracks(queueRef.current, target);
   }, [applyPosition, applyQueue, playTracks]);
 
   const previous = useCallback(async () => {
-    if (queueRef.current.length === 0) {
+    const length = queueRef.current.length;
+    if (length === 0) {
       return;
     }
+    const idx = indexRef.current;
+    const target = Math.max(0, idx - 1);
     if (!isNativeAvailable) {
-      const target = Math.max(0, indexRef.current - 1);
       applyQueue(queueRef.current, target);
       applyPosition(0);
       return;
     }
     if (!nativeLoadedRef.current) {
-      const target = Math.max(0, indexRef.current - 1);
       await playTracks(queueRef.current, target);
       return;
     }
@@ -564,7 +663,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       await playerSeek(0);
       return;
     }
-    await playerSkipPrevious();
+    const base = nativeBaseRef.current;
+    const inNativeWindow =
+      base >= 0 &&
+      target === idx - 1 &&
+      target >= base &&
+      target < base + nativeCountRef.current;
+    if (inNativeWindow) {
+      await playerSkipPrevious();
+      return;
+    }
+    await playTracks(queueRef.current, target);
   }, [applyPosition, applyQueue, playTracks]);
 
   const seek = useCallback(
@@ -581,15 +690,26 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const nextMode = nextRepeatMode(repeatRef.current);
     repeatRef.current = nextMode;
     setRepeat(nextMode);
-    void playerSetRepeatMode(nextMode);
+    // 原生只处理单曲循环；列表循环由 JS 在整条 App 队列末尾回绕
+    void playerSetRepeatMode(nextMode === 'one' ? 'one' : 'off');
   }, []);
 
   const toggleShuffle = useCallback(() => {
     const nextValue = !shuffleRef.current;
     shuffleRef.current = nextValue;
     setShuffle(nextValue);
-    void playerSetShuffle(nextValue);
-  }, []);
+    // 原生 shuffle 只作用于局部窗口，随机顺序统一由 JS 在全量队列里决定
+    void playerSetShuffle(false);
+    if (
+      isNativeAvailable &&
+      nativeLoadedRef.current &&
+      statusRef.current !== 'error' &&
+      statusRef.current !== 'loading'
+    ) {
+      // 重建窗口：开启随机时原生窗口只保留当前曲目，播完后由 JS 随机挑下一首
+      void playTracks(queueRef.current, indexRef.current, positionRef.current);
+    }
+  }, [playTracks]);
 
   const playNext = useCallback(
     async (track: Track) => {
@@ -617,7 +737,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         ...currentQueue.slice(insertAt),
       ];
       applyQueue(nextQueue, idx);
-      await playerInsertNext(playable);
+      const base = nativeBaseRef.current;
+      // 只有当前曲目位于原生连续窗口内、且未随机播放时，才能安全地同步插入原生队列
+      if (
+        nativeLoadedRef.current &&
+        !shuffleRef.current &&
+        base >= 0 &&
+        idx >= base &&
+        idx < base + nativeCountRef.current
+      ) {
+        await playerInsertNext(playable);
+        nativeCountRef.current += 1;
+      }
       showNotice('已加入下一首');
     },
     [applyQueue, playTracks, resolveTrack, showNotice],
@@ -631,26 +762,44 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       const currentIdx = indexRef.current;
       const nextQueue = currentQueue.filter((_, i) => i !== index);
-      await playerRemoveAt(index);
-      if (nextQueue.length === 0) {
-        applyQueue([], -1);
-        applyStatus('idle');
-        applyPosition(0);
-        setDuration(0);
-        nativeLoadedRef.current = false;
-        await playerPause();
+      if (index === currentIdx) {
+        // 删除正在播放的曲目：直接重建窗口播放下一首（或清空）
+        if (nextQueue.length === 0) {
+          if (nativeLoadedRef.current) {
+            await playerClearQueue();
+          }
+          nativeLoadedRef.current = false;
+          nativeBaseRef.current = -1;
+          nativeCountRef.current = 0;
+          applyQueue([], -1);
+          applyStatus('idle');
+          applyPosition(0);
+          setDuration(0);
+          await playerPause();
+          return;
+        }
+        const nextIndex = Math.min(currentIdx, nextQueue.length - 1);
+        await playTracks(nextQueue, nextIndex);
         return;
       }
-      let nextIndex = currentIdx;
-      if (index < currentIdx) {
-        nextIndex = currentIdx - 1;
-      } else if (index === currentIdx) {
-        nextIndex = Math.min(currentIdx, nextQueue.length - 1);
+      const nextIndex = index < currentIdx ? currentIdx - 1 : currentIdx;
+      const base = nativeBaseRef.current;
+      if (
+        nativeLoadedRef.current &&
+        base >= 0 &&
+        index >= base &&
+        index < base + nativeCountRef.current
+      ) {
+        await playerRemoveAt(index - base);
+        nativeCountRef.current = Math.max(0, nativeCountRef.current - 1);
+      } else if (index < base) {
+        // 删除窗口起点之前的曲目：窗口内曲目在 App 队列里整体前移一位，基准同步前移
+        nativeBaseRef.current = base - 1;
       }
       applyQueue(nextQueue, nextIndex);
       setDuration(nextQueue[nextIndex]?.duration || 0);
     },
-    [applyPosition, applyQueue, applyStatus],
+    [applyPosition, applyQueue, applyStatus, playTracks],
   );
 
   const jumpTo = useCallback(
@@ -663,9 +812,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         await playTracks(currentQueue, index);
         return;
       }
+      const base = nativeBaseRef.current;
+      if (base >= 0 && index >= base && index < base + nativeCountRef.current) {
+        applyPosition(0);
+        applyStatus('playing');
+        await playerSeekToIndex(index - base);
+        return;
+      }
       applyPosition(0);
-      applyStatus('playing');
-      await playerSeekToIndex(index);
+      await playTracks(currentQueue, index);
     },
     [applyPosition, applyStatus, playTracks],
   );
@@ -715,6 +870,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const resetPlayer = useCallback(async () => {
     await playerClearQueue();
     nativeLoadedRef.current = false;
+    nativeBaseRef.current = -1;
+    nativeCountRef.current = 0;
+    extendingRef.current = false;
     lastRecordedRef.current = null;
     void playerSetSleepTimer(0);
     setSleepTimer(null);
@@ -725,9 +883,49 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setDuration(0);
   }, [applyPosition, applyQueue, applyStatus]);
 
+  const handlePlaybackEnded = useCallback(() => {
+    const currentQueue = queueRef.current;
+    const idx = indexRef.current;
+    if (currentQueue.length === 0 || idx < 0) {
+      return;
+    }
+    // 单曲循环由原生 repeatMode=ONE 完成，不会走到 ended
+    if (repeatRef.current === 'one') {
+      return;
+    }
+    let target = -1;
+    if (shuffleRef.current) {
+      target = pickShuffleIndex(currentQueue.length, idx);
+    } else if (idx + 1 < currentQueue.length) {
+      target = idx + 1;
+    } else if (repeatRef.current === 'all') {
+      target = 0;
+    }
+    if (target < 0) {
+      logInfo(
+        'Play/ended',
+        `队列播放结束 index=${idx}/${currentQueue.length} | ${describeTrack(currentQueue[idx])}`,
+      );
+      return;
+    }
+    logInfo(
+      'Play/ended',
+      `原生窗口播完，自动继续 index=${target} | ${describeTrack(currentQueue[target])}`,
+    );
+    void playTracks(currentQueue, target);
+  }, [playTracks]);
+
   // 同步原生播放状态
   useEffect(() => {
     const subscription = subscribePlaybackState(event => {
+      // 每次点歌会先重置窗口基准；重建期间旧原生服务发出的过期事件直接忽略
+      if (!nativeLoadedRef.current || nativeBaseRef.current < 0) {
+        return;
+      }
+      if (typeof event.index === 'number') {
+        syncNativeIndex(event.index, event.mediaId);
+      }
+      const prevStatus = statusRef.current;
       if (event.status === 'error' && statusRef.current !== 'error') {
         const failedTrack = queueRef.current[indexRef.current];
         const nativeReason = (event.error || '').trim();
@@ -857,18 +1055,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (typeof event.duration === 'number' && event.duration > 0) {
         setDuration(event.duration);
       }
-      if (
-        typeof event.index === 'number' &&
-        event.index >= 0 &&
-        event.index < queueRef.current.length &&
-        event.index !== indexRef.current
-      ) {
-        indexRef.current = event.index;
-        setCurrentIndex(event.index);
-        const track = queueRef.current[event.index];
-        if (track && track.duration > 0) {
-          setDuration(track.duration);
-        }
+      if (event.status === 'ended' && prevStatus !== 'ended') {
+        handlePlaybackEnded();
       }
     });
     return () => subscription.remove();
@@ -879,6 +1067,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     resolveTrack,
     findSourceCandidates,
     replaceCurrentTrack,
+    syncNativeIndex,
+    handlePlaybackEnded,
   ]);
 
   // 播放中轮询进度
@@ -891,6 +1081,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
     const timer = setInterval(async () => {
       const state = await playerGetState();
+      if (typeof state.index === 'number') {
+        syncNativeIndex(state.index, state.mediaId);
+      }
       if (typeof state.position === 'number') {
         applyPosition(state.position);
       }
@@ -898,14 +1091,25 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setDuration(state.duration);
       }
       if (state.status && state.status !== statusRef.current) {
+        const prevStatus = statusRef.current;
         applyStatus(state.status);
+        if (state.status === 'ended' && prevStatus !== 'ended') {
+          handlePlaybackEnded();
+        }
       }
       if (Date.now() - lastPositionSaveRef.current >= 5000) {
         persistSession();
       }
     }, 500);
     return () => clearInterval(timer);
-  }, [status, applyPosition, applyStatus, persistSession]);
+  }, [
+    status,
+    applyPosition,
+    applyStatus,
+    persistSession,
+    syncNativeIndex,
+    handlePlaybackEnded,
+  ]);
 
   // 卡顿看门狗：长时间停在 loading/buffering 时，把原生实时状态写进运行日志。
   // 之前"进度 0:00、按钮显示暂停、但没有声音也不报错"的情况完全无迹可查，

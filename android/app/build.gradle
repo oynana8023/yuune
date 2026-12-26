@@ -82,8 +82,8 @@ android {
         applicationId "com.yuune.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 36
-        versionName project.hasProperty('liteBuild') ? "0.41.0-lite" : "0.41.0"
+        versionCode 37
+        versionName project.hasProperty('liteBuild') ? "0.41.1-lite" : "0.41.1"
     }
     signingConfigs {
         debug {

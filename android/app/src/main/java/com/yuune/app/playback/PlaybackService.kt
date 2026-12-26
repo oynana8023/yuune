@@ -981,6 +981,22 @@ class PlaybackService : MediaSessionService() {
         exo.addMediaSource(insertIndex, buildMediaSource(item, headers))
     }
 
+    /** 追加已解析曲目到原生队列末尾（JS 侧按连续窗口懒解析时保持队列与下标对齐）。 */
+    fun appendQueueItem(
+        id: String,
+        url: String,
+        title: String,
+        artist: String,
+        album: String,
+        artwork: String?,
+        headers: Bundle? = null,
+    ) {
+        val exo = player ?: return
+        val item = buildMediaItem(id, url, title, artist, album, artwork, headers)
+        exo.addMediaSource(exo.mediaItemCount, buildMediaSource(item, headers))
+        publishState()
+    }
+
     /**
      * 替换队列中某一下标的曲目（后台预解析回填）。
      * 正在播放的当前项绝不替换，避免打断出声；只替换后面尚未播到的占位项。
@@ -1560,6 +1576,7 @@ class PlaybackService : MediaSessionService() {
             duration = duration,
             playing = exo.isPlaying,
             buffering = exo.playbackState == Player.STATE_BUFFERING,
+            mediaId = exo.currentMediaItem?.mediaId,
             error = errorText,
         )
     }

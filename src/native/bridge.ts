@@ -37,6 +37,8 @@ export interface NativePlaybackEvent {
   duration: number;
   playing: boolean;
   buffering: boolean;
+  /** 原生当前播放项的 mediaId（即 track.id），用于把原生队列下标映射回 App 全量队列。 */
+  mediaId?: string | null;
   /** 播放失败时的可读原因（错误码 / HTTP 状态 / 超时等），由原生层透传。 */
   error?: string | null;
 }
@@ -90,6 +92,7 @@ interface YuuneNativeModule {
   requestOverlayPermission(): Promise<boolean>;
   setDesktopLyric(text: string | null, playing: boolean): Promise<boolean>;
   insertNext(item: NativeQueueItem): Promise<boolean>;
+  appendQueueItem(item: NativeQueueItem): Promise<boolean>;
   replaceQueueItem(index: number, item: NativeQueueItem): Promise<boolean>;
   removeAt(index: number): Promise<boolean>;
   seekToIndex(index: number): Promise<boolean>;
@@ -535,6 +538,22 @@ export async function playerInsertNext(track: Track): Promise<void> {
     await native.insertNext(toNativeQueueItem(track));
   } catch {
     // 忽略队列插入异常
+  }
+}
+
+/**
+ * 追加一首已解析曲目到原生队列末尾。
+ * JS 侧只把「当前 + 后面几首已解析」的连续窗口交给原生，原生下标 = 窗口起点 + k，
+ * 避免未解析的空 url 被原生跳过导致原生下标与 App 全量队列错位。
+ */
+export async function playerAppendQueueItem(track: Track): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.appendQueueItem(toNativeQueueItem(track));
+  } catch {
+    // 追加失败不影响当前播放，后续切歌时会重新解析并重建窗口
   }
 }
 
