@@ -35,15 +35,47 @@ import kotlin.math.sqrt
 /**
  * 应用 Logo（品牌标志）单一数据源。
  *
- * 三种来源：内置「白底黑猫 / 暗夜白猫」两版图片，以及用户在设置里选的自定义图片
- * （保存到 filesDir/brand/custom-logo.png）。任何地方都通过这里读取当前 Logo：
- * 应用内由 JS 的 BrandLogo 读取设置展示，通知栏小图标（剪影）、大图标 / 封面占位 / 角标（圆角徽章）
- * 由这里统一生成缓存，切换后调用 PlaybackService.refreshBranding() 立即刷新通知。
+ * 来源：内置「白底黑猫 / 暗夜白猫 / 樱粉 / 薄荷 / 暖金 / 暮蓝」六套图片，
+ * 以及用户在设置里选的自定义图片（保存到 filesDir/brand/custom-logo.png）。
+ * 任何地方都通过这里读取当前 Logo：应用内由 JS 的 BrandLogo 读取设置展示，
+ * 通知栏小图标（剪影）、大图标 / 封面占位 / 角标（圆角徽章）由这里统一生成缓存，
+ * 切换后调用 PlaybackService.refreshBranding() 立即刷新通知。
+ *
+ * 桌面图标：Android 不允许运行时把任意图片写入 APK 的图标资源，只能通过清单里
+ * 预置的 activity-alias 切换（与阅读3.0 等应用同一方案）。六套内置图标各有自己的
+ * 别名，可立即切换桌面主图标；自定义图片则以桌面快捷方式（ShortcutManager）呈现。
  */
 object Branding {
     const val KIND_LIGHT = "light"
     const val KIND_DARK = "dark"
+    const val KIND_SAKURA = "sakura"
+    const val KIND_MINT = "mint"
+    const val KIND_AMBER = "amber"
+    const val KIND_MIDNIGHT = "midnight"
     const val KIND_CUSTOM = "custom"
+
+    /** 全部内置图标（不含自定义），顺序即设置页展示顺序。 */
+    val BUILTIN_KINDS = listOf(
+        KIND_LIGHT,
+        KIND_DARK,
+        KIND_SAKURA,
+        KIND_MINT,
+        KIND_AMBER,
+        KIND_MIDNIGHT,
+    )
+
+    private const val ALIAS_LIGHT = "com.yuune.app.LauncherLight"
+    private const val ALIAS_DARK = "com.yuune.app.LauncherDark"
+
+    /** 所有可作为桌面入口的图标别名（含兜底别名）。 */
+    private val LAUNCHER_ALIASES = listOf(
+        ALIAS_LIGHT to KIND_LIGHT,
+        ALIAS_DARK to KIND_DARK,
+        "com.yuune.app.LauncherSakura" to KIND_SAKURA,
+        "com.yuune.app.LauncherMint" to KIND_MINT,
+        "com.yuune.app.LauncherAmber" to KIND_AMBER,
+        "com.yuune.app.LauncherMidnight" to KIND_MIDNIGHT,
+    )
 
     const val MAX_SOURCE = 512
     private const val BADGE_SIZE = 192
@@ -53,8 +85,6 @@ object Branding {
     private const val KEY_PATH = "brand_logo_path"
     private const val CORNER_RADIUS_RATIO = 0.23f
     private const val BRAND_DIR = "brand"
-    private const val ALIAS_LIGHT = "com.yuune.app.LauncherLight"
-    private const val ALIAS_DARK = "com.yuune.app.LauncherDark"
     private const val SHORTCUT_ID = "yuune_brand_logo"
 
     private val lock = Any()
@@ -67,16 +97,19 @@ object Branding {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun currentKind(context: Context): String {
-        val value = prefs(context).getString(KEY_KIND, KIND_LIGHT)
-        return if (value == KIND_DARK || value == KIND_CUSTOM) value else KIND_LIGHT
+        val value = prefs(context).getString(KEY_KIND, KIND_LIGHT) ?: KIND_LIGHT
+        return if (isSupportedKind(value)) value else KIND_LIGHT
     }
+
+    private fun isSupportedKind(kind: String?): Boolean =
+        kind == KIND_CUSTOM || (kind != null && BUILTIN_KINDS.contains(kind))
 
     fun currentPath(context: Context): String? = prefs(context).getString(KEY_PATH, null)
 
     /** 由 JS 设置同步调用（工作线程）：记录选择并重建尺寸缓存，随后刷新通知栏。 */
     fun apply(context: Context, kind: String, path: String?): Boolean {
         val app = context.applicationContext
-        val requested = if (kind == KIND_DARK || kind == KIND_CUSTOM) kind else KIND_LIGHT
+        val requested = if (isSupportedKind(kind)) kind else KIND_LIGHT
         val validPath = path?.takeIf { it.isNotBlank() && File(it).isFile }
         val finalKind = if (requested == KIND_CUSTOM && validPath == null) KIND_LIGHT else requested
         prefs(app).edit()
@@ -94,6 +127,7 @@ object Branding {
     /** 清空本地数据时恢复默认 Logo 并删除自行上传的图片，避免隐私残留。 */
     fun clearCustom(context: Context) {
         apply(context, KIND_LIGHT, null)
+        removeCustomShortcut(context)
         val dir = File(context.applicationContext.filesDir, BRAND_DIR)
         dir.listFiles()?.forEach { file ->
             if (file.name.startsWith("custom-logo.")) {
@@ -117,13 +151,19 @@ object Branding {
      * 自定义图片按明暗自动选用最接近的内置别名作为系统层兜底。
      */
     private fun updateLauncherIcon(context: Context) {
-        val preferDark = prefersDark(context)
-        val target = if (preferDark) ALIAS_DARK else ALIAS_LIGHT
+        val kind = currentKind(context)
+        // 自定义图片无法写入 APK 图标资源，桌面主图标按图片明暗回退到最接近的内置别名；
+        // 自定义图片本身通过桌面快捷方式呈现（见 requestPinCustomShortcut）。
+        val targetKind = if (kind == KIND_CUSTOM) {
+            if (prefersDark(context)) KIND_DARK else KIND_LIGHT
+        } else {
+            kind
+        }
+        val target = LAUNCHER_ALIASES.firstOrNull { it.second == targetKind }?.first ?: ALIAS_LIGHT
         val pm = context.packageManager
-        val seen = HashSet<String>()
         // 先启用目标，再禁用其余，避免切换瞬间桌面出现图标空档
-        for (alias in arrayOf(target, ALIAS_LIGHT, ALIAS_DARK)) {
-            if (!seen.add(alias)) continue
+        val ordered = listOf(target) + LAUNCHER_ALIASES.map { it.first }.filter { it != target }
+        for (alias in ordered) {
             val state = if (alias == target) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             } else {
@@ -146,8 +186,38 @@ object Branding {
         val app = context.applicationContext
         val kind = currentKind(app)
         val path = currentPath(app)
-        return kind == KIND_DARK ||
+        return kind == KIND_DARK || kind == KIND_MIDNIGHT ||
             (kind == KIND_CUSTOM && path != null && isDarkImage(path))
+    }
+
+    /** 当前 Logo 的主背景色（取原图四角平均色），冷启动与启动过渡层共用。 */
+    fun backgroundColor(context: Context): Int {
+        val fallback = if (prefersDark(context)) Color.rgb(11, 11, 13) else Color.WHITE
+        val source = sourceBitmap(context) ?: return fallback
+        return try {
+            val points = arrayOf(
+                2 to 2,
+                source.width - 3 to 2,
+                2 to source.height - 3,
+                source.width - 3 to source.height - 3,
+            )
+            var r = 0
+            var g = 0
+            var b = 0
+            var opaque = 0
+            for ((x, y) in points) {
+                val c = source.getPixel(x.coerceIn(0, source.width - 1), y.coerceIn(0, source.height - 1))
+                if (Color.alpha(c) < 128) continue
+                r += Color.red(c)
+                g += Color.green(c)
+                b += Color.blue(c)
+                opaque += 1
+            }
+            // 透明底的自定义图片（四角全透明）无法取色，按明暗回退
+            if (opaque < 2) fallback else Color.rgb(r / opaque, g / opaque, b / opaque)
+        } catch (_: Throwable) {
+            fallback
+        }
     }
 
     private fun isDarkImage(path: String): Boolean {
@@ -173,8 +243,10 @@ object Branding {
     }
 
     /**
-     * 自定义图片时把当前 Logo 徽章固定成桌面快捷方式；若已固定则静默更新图标。
-     * 系统桌面主图标不能用运行时 Bitmap 直接替换，这是让用户自定义图片
+     * 若用户已把自定义图标固定到桌面，则静默更新其图标使其始终跟随当前 Logo；
+     * 不在启动时自动弹「添加到桌面」确认框 —— 只在设置页选中自定义图片或点击
+     * 「添加到桌面」时请求固定（见 requestPinCustomShortcut）。
+     * 系统桌面主图标不能用运行时 Bitmap 直接替换，快捷方式是让用户自定义图片
      * 真正出现在桌面的唯一官方途径。
      */
     private fun syncCustomShortcut(context: Context) {
@@ -183,25 +255,69 @@ object Branding {
             try {
                 val manager = context.getSystemService(ShortcutManager::class.java) ?: return@post
                 val badge = badgeBitmap(context) ?: return@post
-                val intent = Intent(Intent.ACTION_MAIN).apply {
-                    setClass(context, MainActivity::class.java)
-                    addCategory(Intent.CATEGORY_LAUNCHER)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                }
-                val shortcut = ShortcutInfo.Builder(context, SHORTCUT_ID)
-                    .setShortLabel("予音")
-                    .setLongLabel("予音")
-                    .setIcon(Icon.createWithBitmap(badge))
-                    .setIntent(intent)
-                    .build()
+                val shortcut = buildCustomShortcut(context, badge)
+                // 已固定到桌面时让快捷方式图标始终跟随当前 Logo
                 val pinned = manager.pinnedShortcuts.any { it.id == SHORTCUT_ID }
                 if (pinned) {
                     manager.updateShortcuts(listOf(shortcut))
-                } else if (currentKind(context) == KIND_CUSTOM && manager.isRequestPinShortcutSupported) {
-                    manager.requestPinShortcut(shortcut, null)
                 }
             } catch (_: Exception) {
                 // 桌面不支持固定快捷方式时，应用内与通知栏 Logo 仍然生效
+            }
+        }
+    }
+
+    private fun buildCustomShortcut(
+        context: Context,
+        badge: Bitmap,
+    ): ShortcutInfo {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            setClass(context, MainActivity::class.java)
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return ShortcutInfo.Builder(context, SHORTCUT_ID)
+            .setShortLabel("予音")
+            .setLongLabel("予音")
+            .setIcon(Icon.createWithBitmap(badge))
+            .setIntent(intent)
+            .build()
+    }
+
+    /**
+     * 把当前自定义 Logo 固定成桌面快捷方式（由设置页按钮显式触发）。
+     * 返回 true 表示系统已弹出/完成固定，false 表示当前桌面不支持或没有自定义图片。
+     */
+    fun requestPinCustomShortcut(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        if (currentKind(context) != KIND_CUSTOM) return false
+        return try {
+            val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
+            if (!manager.isRequestPinShortcutSupported) return false
+            val badge = badgeBitmap(context) ?: return false
+            val shortcut = buildCustomShortcut(context, badge)
+            manager.requestPinShortcut(shortcut, null)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 移除曾经固定的自定义图标快捷方式（清空数据时调用）。 */
+    private fun removeCustomShortcut(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val manager = context.getSystemService(ShortcutManager::class.java) ?: return@post
+                val pinned = manager.pinnedShortcuts.filter { it.id == SHORTCUT_ID }
+                if (pinned.isEmpty()) return@post
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    manager.removeLongLivedShortcuts(pinned.map { it.id })
+                } else {
+                    // Android 11 以下无法移除已固定的快捷方式，只能禁用其入口
+                    manager.disableShortcuts(pinned.map { it.id }, "已在应用内移除自定义图标")
+                }
+            } catch (_: Exception) {
+                // 忽略：桌面不支持或快捷方式已被用户移除
             }
         }
     }
@@ -307,6 +423,10 @@ object Branding {
         return try {
             when (kind) {
                 KIND_DARK -> decodeResource(context, R.drawable.brand_logo_dark)
+                KIND_SAKURA -> decodeResource(context, R.drawable.brand_logo_sakura)
+                KIND_MINT -> decodeResource(context, R.drawable.brand_logo_mint)
+                KIND_AMBER -> decodeResource(context, R.drawable.brand_logo_amber)
+                KIND_MIDNIGHT -> decodeResource(context, R.drawable.brand_logo_midnight)
                 KIND_CUSTOM -> {
                     val file = path?.let { File(it) }
                     if (file == null || !file.isFile) null else {

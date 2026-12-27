@@ -6,13 +6,14 @@
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
     </style>
 
-    <!-- 冷启动窗口按用户当前 Logo 选择显示对应启动画面，避免 RN 首帧前出现空白。 -->
+    <!-- 冷启动窗口按当前 Logo 的明暗选择底色（避免 RN 首帧前空白），
+         具体 Logo 由 SplashGate 过渡层按当前选择（含自定义图片）绘制。 -->
     <style name="AppTheme.SplashLight" parent="AppTheme">
-        <item name="android:windowBackground">@drawable/splash_logo_light</item>
+        <item name="android:windowBackground">@drawable/splash_bg_light</item>
     </style>
 
     <style name="AppTheme.SplashDark" parent="AppTheme">
-        <item name="android:windowBackground">@drawable/splash_logo_dark</item>
+        <item name="android:windowBackground">@drawable/splash_bg_dark</item>
     </style>
 
 </resources>

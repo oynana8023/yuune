@@ -18,7 +18,7 @@ import { Toast } from '../../design/components/Toast';
 import { LiquidDock } from './LiquidDock';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
-import { applyBrandLogo } from '../../native/bridge';
+import { applyBrandLogo, hideBrandSplash } from '../../native/bridge';
 import { CollectionScreen } from '../library/CollectionScreen';
 import { LibraryScreen } from '../library/LibraryScreen';
 import { MeScreen } from '../me/MeScreen';
@@ -76,6 +76,13 @@ export function RootNavigator() {
   };
 
   const bootstrapped = settingsLoaded && libraryReady && pluginsReady;
+
+  // 首屏就绪后移除原生冷启动过渡层（显示的是当前 Logo，含自定义图片）
+  useEffect(() => {
+    if (bootstrapped) {
+      void hideBrandSplash();
+    }
+  }, [bootstrapped]);
 
   if (!bootstrapped) {
     return (

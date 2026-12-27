@@ -12,6 +12,7 @@ import { useSettings } from '../../core/settings/SettingsProvider';
 import { Icon } from '../../design/components/Icon';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
+import { useLyricOffset } from './useLyricOffset';
 
 export const LYRIC_PALETTE: { label: string; value: string | null }[] = [
   { label: '自动', value: null },
@@ -24,6 +25,8 @@ export const LYRIC_PALETTE: { label: string; value: string | null }[] = [
 
 interface Props {
   visible: boolean;
+  /** 当前播放曲目 id：歌词延迟按曲目独立保存，切换歌曲互不继承。 */
+  trackId: string;
   onClose: () => void;
 }
 
@@ -31,19 +34,17 @@ interface Props {
  * 歌词外观调节浮层：从播放页「功能」面板进入，非模态、不铺满遮罩，
  * 调节时上方歌词 / 歌名 / 背景实时响应，所见即所得。
  * 竖屏停靠底部，横屏紧凑屏停靠右侧，尽量避开居中的歌词本体。
+ * 歌词延迟是「这一首歌」的时间轴修正，按曲目独立保存；其余为全局外观偏好。
  */
-export function LyricAppearanceSheet({ visible, onClose }: Props) {
+export function LyricAppearanceSheet({ visible, trackId, onClose }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { settings, updateSettings } = useSettings();
-  const {
-    lyricColor,
-    lyricScale,
-    titleScale,
-    ambientBlur,
-    lyricDelayMs,
-  } = settings.playerDisplay;
+  const { lyricColor, lyricScale, titleScale, ambientBlur } =
+    settings.playerDisplay;
+  const { offsetMs: lyricDelayMs, setOffset: setLyricDelay } =
+    useLyricOffset(trackId);
   const landscapeCompact = width > height && height < 520;
 
   if (!visible) {
@@ -65,8 +66,8 @@ export function LyricAppearanceSheet({ visible, onClose }: Props) {
       lyricScale: 1,
       titleScale: 1,
       ambientBlur: 14,
-      lyricDelayMs: 0,
     });
+    setLyricDelay(0);
   };
 
   const delayLabel =
@@ -226,17 +227,23 @@ export function LyricAppearanceSheet({ visible, onClose }: Props) {
           </View>
 
           <View style={styles.row}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>
-              歌词延迟
-            </Text>
+            <View style={styles.labelCol}>
+              <Text style={[styles.label, { color: colors.textMuted }]}>
+                歌词延迟
+              </Text>
+              <Text
+                style={[styles.perTrack, { color: colors.textMuted }]}
+                numberOfLines={1}
+              >
+                仅本曲生效
+              </Text>
+            </View>
             <View style={styles.stepper}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="歌词提前半秒"
                 onPress={() =>
-                  patchDisplay({
-                    lyricDelayMs: Math.max(-5000, lyricDelayMs - 500),
-                  })
+                  setLyricDelay(Math.max(-5000, lyricDelayMs - 500))
                 }
                 style={[
                   styles.stepButton,
@@ -254,9 +261,7 @@ export function LyricAppearanceSheet({ visible, onClose }: Props) {
                 accessibilityRole="button"
                 accessibilityLabel="歌词延后半秒"
                 onPress={() =>
-                  patchDisplay({
-                    lyricDelayMs: Math.min(5000, lyricDelayMs + 500),
-                  })
+                  setLyricDelay(Math.min(5000, lyricDelayMs + 500))
                 }
                 style={[
                   styles.stepButton,
@@ -271,7 +276,7 @@ export function LyricAppearanceSheet({ visible, onClose }: Props) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="重置歌词延迟"
-                  onPress={() => patchDisplay({ lyricDelayMs: 0 })}
+                  onPress={() => setLyricDelay(0)}
                   style={styles.delayReset}
                 >
                   <Text
@@ -457,6 +462,15 @@ const styles = StyleSheet.create({
     width: 66,
     fontSize: 13,
     fontWeight: '600',
+  },
+  labelCol: {
+    width: 66,
+    justifyContent: 'center',
+  },
+  perTrack: {
+    fontSize: 10,
+    fontWeight: '500',
+    marginTop: 1,
   },
   swatchRow: {
     flex: 1,

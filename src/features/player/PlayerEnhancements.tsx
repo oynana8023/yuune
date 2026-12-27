@@ -14,6 +14,7 @@ import {
 } from '../../native/bridge';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { useCurrentLyrics } from './useCurrentLyrics';
+import { useLyricOffset } from './useLyricOffset';
 
 const colorCache = new Map<string, string | null>();
 
@@ -34,6 +35,7 @@ export function PlayerEnhancements() {
   const { setDynamicAccent, mode, dynamicColorEnabled } = useTheme();
   const { settings } = useSettings();
   const { lines } = useCurrentLyrics();
+  const { offsetMs } = useLyricOffset(currentTrack?.id);
   const { favorites, toggleFavorite } = useLibrary();
   const navigation = useNavigation();
   const lastDesktopRef = useRef<{ text: string; playing: boolean } | null>(
@@ -96,7 +98,11 @@ export function PlayerEnhancements() {
       return;
     }
     const playingNow = status === 'playing' || status === 'buffering';
-    const index = lines.length > 0 ? findActiveLineIndex(lines, position) : -1;
+    // 与播放页一致：使用当前曲目自己的偏移，保证桌面歌词和页内歌词同步
+    const index =
+      lines.length > 0
+        ? findActiveLineIndex(lines, Math.max(0, position - offsetMs))
+        : -1;
     const activeText =
       index >= 0 && lines[index]?.text.trim()
         ? lines[index].text.trim()
@@ -106,7 +112,14 @@ export function PlayerEnhancements() {
       lastDesktopRef.current = { text: activeText, playing: playingNow };
       void playerSetDesktopLyric(activeText, playingNow);
     }
-  }, [settings.playback.desktopLyrics, currentTrack, status, lines, position]);
+  }, [
+    settings.playback.desktopLyrics,
+    currentTrack,
+    status,
+    lines,
+    position,
+    offsetMs,
+  ]);
 
   useEffect(() => {
     void setNotificationTheme(settings.appearance.backdropTheme);

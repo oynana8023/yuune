@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.50.0（versionCode 50）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.51.0（versionCode 51）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -71,7 +71,7 @@ docs/          展示素材
 ### 3.6 设置页规范（v0.45.0）
 
 - 所有持久化配置只在 `SettingsScreen` 写入，播放页「功能」面板只保留操作（搜索歌词、更换歌词版本、跳转歌词），不再就地修改 `playerDisplay`。
-- 设置页分五组：应用 Logo（白底黑猫 / 暗夜白猫 / 自定义图片）、外观（背景主题、主题模式、播放页布局、横屏播放布局、横屏歌名叠在封面上、封面取色主题、减弱动效）、播放（默认播放模式、随机播放、桌面歌词）、显示（歌词颜色、歌词字号、歌词延迟、歌名字号、背景朦胧、恢复默认显示设置）、数据（清空本地数据）。
+- 设置页分四组：应用 Logo（白底黑猫 / 暗夜白猫 / 樱粉 / 薄荷 / 暖金 / 暮蓝 / 自定义图片）、外观（背景主题、主题模式、播放页布局、横屏播放布局、横屏歌名叠在封面上、封面取色主题、减弱动效）、播放（默认播放模式、随机播放、桌面歌词）、数据（清空本地数据）；歌词外观与歌词延迟在播放页「三个点 · 歌词外观」浮层中调节（v0.51.0 起延迟按曲目独立）。
 - 统一行结构：单行设置「标题左、控件右」（`renderInlineRow`），分段与多控件设置「标题上、控件占满下方」（`renderStackRow`），行间统一 hairline 分隔线；分段胶囊按列数分行、末行补占位保持等宽整齐。
 - 设置页与各功能页不再显示辅助说明小字（hint / description），仅保留错误与状态反馈（如睡眠定时输入校验、空状态）。
 
@@ -106,6 +106,15 @@ docs/          展示素材
 - **自动跳过不再死循环**：`failedLocalRef`（每轮播放重置，自动跳过时以 `keepFailed` 保留）记录已失败曲目；`pickNextLocalCandidate()` 只在未失败曲目里挑下一首，顺序模式播到队尾不回头（除非列表循环），随机模式从剩余候选随机取；上限 `MAX_LOCAL_AUTO_SKIP = 6`，全部失败即停止并提示「队列里 N 个本地文件无法播放」。跳过一次后的提示只在首次出现，不再刷屏。
 - **真实格式诊断**：`PlaybackService.detectLocalFormat()` 在容器不支持时报错路径读取文件头，识别 FLAC / MP3 / OGG / WAV / MP4 / APE / WMA / AIFF / WavPack / TTA / DSF / DSF / AMR / AAC 及 `ID3` 前缀（区分 `FLAC_ID3`、`OGG_ID3`），未知则输出 `UNKNOWN_<前四字节十六进制>`；以 `format=XXX` 附在 error 末尾，JS 经 `localFormatLabel()` 译为「该本地文件为 APE 无损格式，暂不支持…」。
 - **关于歌名/歌手对调**：本地文件的 ID3 标签 title/artist 字段写反只影响显示，ExoPlayer 解析的是音频容器与编码，与标签无关，不会造成 `UnrecognizedInputFormatException`。
+
+### 3.11 桌面图标多套切换、启动过渡层与单曲歌词偏移（v0.51.0）
+
+- **桌面图标（六套内置）**：Manifest 预置 `.LauncherLight / Dark / Sakura / Mint / Amber / Midnight` 六个 `activity-alias`，对应 `mipmap-*/ic_launcher_<kind>.png` 与 `ic_launcher_round_<kind>.png`；`Branding.BUILTIN_KINDS`、`LAUNCHER_ALIASES`、`loadSource()`、`prefersDark()` 同步扩展，`updateLauncherIcon()` 遍历全部别名只启用当前 kind 对应的一个（自定义图片按明暗回退 Light/Dark，桌面快捷方式另见下）。四套新配色由 `brand_logo_light/dark`、`ic_launcher_light/dark` 调色生成（樱粉 `#FFD6E2`、薄荷 `#CDF3E4`、暖金 `#FFE7C1`、暮蓝 `#121A33`），同时写入 `drawable-nodpi/brand_logo_<kind>.jpg` 与 `src/assets/branding/logo-<kind>.jpg`；`BrandLogo` 与设置页分段选项同步扩展为 7 项（6 内置 + 自定义）。
+- **自定义图片的桌面呈现**：系统不允许第三方应用在运行时把任意图片写入桌面主图标（`activity-alias` 只能引用编译期资源，阅读3.0 的换图标也是预置多套别名）；自定义图片继续用 `ShortcutManager.requestPinShortcut` 固定为桌面快捷方式：设置页选中自定义图片后先 `applyBrandLogo` 再 `pinBrandShortcut` 自动请求一次，并提供常驻「添加到桌面」按钮；换图/换内置图标时 `syncCustomShortcut()` 用 `updateShortcuts` 同步快捷方式图标；`apply()` 不再每次启动都自动弹窗；`clearCustom()` 用 `removeLongLivedShortcuts`（API 30+）/ `disableShortcuts` 移除。
+- **启动页显示当前 Logo**：系统启动窗口（`windowBackground` / Android 12+ `windowSplashScreenAnimatedIcon`）无法动态引用运行时图片，改为只保留底色（`splash_bg_light/dark`，`values-v31/styles.xml` 将 `windowSplashScreenAnimatedIcon` 设为透明）；`MainActivity` 在 `super.onCreate` 后调用 `SplashGate.show()` 在窗口顶层绘制「当前 Logo 主色背景 + 居中圆角 Logo」过渡层（6 秒兜底自动移除），`RootNavigator` 首屏就绪后调用 `hideBrandSplash()`，`MainActivity.onDestroy` 也会清理。
+- **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
+- **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
+- **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
 ## 4. 音源引擎（YSP v1）
 

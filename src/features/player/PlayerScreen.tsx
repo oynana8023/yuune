@@ -40,6 +40,7 @@ import { PlayerLandscape } from './PlayerLandscape';
 import { PlayerPortrait } from './PlayerPortrait';
 import type { PlayerLayoutProps } from './playerTypes';
 import { useCurrentLyrics } from './useCurrentLyrics';
+import { useLyricOffset } from './useLyricOffset';
 
 const SLEEP_OPTIONS = [10, 15, 30, 60];
 
@@ -99,15 +100,12 @@ export function PlayerScreen() {
   const [customSleepError, setCustomSleepError] = useState<string | null>(null);
   const [moreVisible, setMoreVisible] = useState(false);
   const [appearanceVisible, setAppearanceVisible] = useState(false);
-  // 显示配置（歌词颜色/字号/延迟、歌名字号、背景朦胧）在「功能」面板里实时调节，
+  // 外观配置（歌词颜色/字号、歌名字号、背景朦胧）在「功能」面板里实时调节，
   // 此处读取并应用到当前舞台，边调边看结果。
-  const {
-    lyricColor,
-    lyricScale,
-    titleScale,
-    ambientBlur,
-    lyricDelayMs,
-  } = settings.playerDisplay;
+  // 歌词时间轴偏移按曲目独立保存，不随全局设置继承到下一首歌。
+  const { lyricColor, lyricScale, titleScale, ambientBlur } =
+    settings.playerDisplay;
+  const { offsetMs: lyricDelayMs } = useLyricOffset(currentTrack?.id);
 
   const entrance = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
 
@@ -815,6 +813,7 @@ export function PlayerScreen() {
 
       <LyricAppearanceSheet
         visible={appearanceVisible}
+        trackId={currentTrack.id}
         onClose={() => setAppearanceVisible(false)}
       />
     </View>

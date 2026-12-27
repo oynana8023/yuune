@@ -14,6 +14,9 @@ jest.mock('../src/native/bridge', () => ({
   checkOverlayPermission: jest.fn(async () => true),
   requestOverlayPermission: jest.fn(async () => true),
   playerSetDesktopLyric: jest.fn(async () => true),
+  pinBrandShortcut: jest.fn(async () => true),
+  applyBrandLogo: jest.fn(async () => true),
+  pickBrandLogo: jest.fn(async () => null),
 }));
 
 jest.mock('../src/design/theme', () => ({
@@ -83,6 +86,7 @@ jest.mock('../src/features/search/searchSession', () => ({
 import { SettingsProvider } from '../src/core/settings/SettingsProvider';
 import { SettingsScreen } from '../src/features/settings/SettingsScreen';
 import { LyricAppearanceSheet } from '../src/features/player/LyricAppearanceSheet';
+import { resetLyricOffsetCacheForTest } from '../src/core/lyrics/lyricOffsets';
 declare const __dirname: string;
 declare const require: (name: string) => any;
 const { readFileSync } = require('fs');
@@ -131,7 +135,7 @@ async function renderAppearanceSheet() {
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
       <SettingsProvider>
-        <LyricAppearanceSheet visible onClose={() => {}} />
+        <LyricAppearanceSheet visible trackId="track-1" onClose={() => {}} />
       </SettingsProvider>,
     );
     await flush();
@@ -240,6 +244,51 @@ describe('设置页信息架构', () => {
       tree.unmount();
       await flush();
     });
+  });
+
+  it('歌词延迟按曲目独立保存：切到下一首不继承上一首的偏移', async () => {
+    resetLyricOffsetCacheForTest();
+    const sheetFor = (trackId: string) => (
+      <SettingsProvider>
+        <LyricAppearanceSheet visible trackId={trackId} onClose={() => {}} />
+      </SettingsProvider>
+    );
+    let tree: ReactTestRenderer.ReactTestRenderer | undefined;
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(sheetFor('track-a'));
+      await flush();
+    });
+
+    await ReactTestRenderer.act(async () => {
+      press(tree!, '歌词延后半秒').props.onPress();
+      await flush();
+    });
+    await ReactTestRenderer.act(async () => {
+      press(tree!, '歌词延后半秒').props.onPress();
+      await flush();
+    });
+    expect(textsOf(tree!).join('|')).toContain('+1.0s');
+
+    // 切到另一首歌：展示该曲自己的偏移（0），不继承上一首的 +1.0s
+    await ReactTestRenderer.act(async () => {
+      tree!.update(sheetFor('track-b'));
+      await flush();
+    });
+    expect(textsOf(tree!).join('|')).toContain('0.0s');
+    expect(textsOf(tree!).join('|')).not.toContain('+1.0s');
+
+    // 切回原曲，偏移仍在
+    await ReactTestRenderer.act(async () => {
+      tree!.update(sheetFor('track-a'));
+      await flush();
+    });
+    expect(textsOf(tree!).join('|')).toContain('+1.0s');
+
+    await ReactTestRenderer.act(async () => {
+      tree!.unmount();
+      await flush();
+    });
+    resetLyricOffsetCacheForTest();
   });
 
   it('歌词外观入口在播放页三个点里，设置页不再保留显示配置', () => {

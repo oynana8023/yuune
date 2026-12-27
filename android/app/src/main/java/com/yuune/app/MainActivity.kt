@@ -17,12 +17,21 @@ class MainActivity : ReactActivity() {
       else R.style.AppTheme_SplashLight,
     )
     super.onCreate(savedInstanceState)
+    // 系统启动窗口只能引用静态资源；这里用当前 Logo（含自定义图片）绘制过渡层，
+    // React 首屏就绪后由 JS 调用 hideBrandSplash 移除。
+    SplashGate.show(this)
     handleOpenLyrics(intent)
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     handleOpenLyrics(intent)
+  }
+
+  override fun onDestroy() {
+    // 防止 Activity 销毁后过渡层仍被静态持有；JS 已运行过时也不再重复展示
+    SplashGate.hide()
+    super.onDestroy()
   }
 
   private fun handleOpenLyrics(intent: Intent?) {

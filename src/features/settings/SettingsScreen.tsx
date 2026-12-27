@@ -34,21 +34,35 @@ import { PageHeader } from '../../design/components/PageHeader';
 import { contentMaxWidth, radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import {
+  applyBrandLogo,
   checkOverlayPermission,
   clearBrandLogo,
   getAppVersion,
   pickBrandLogo,
+  pinBrandShortcut,
   playerSetDesktopLyric,
   requestOverlayPermission,
 } from '../../native/bridge';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { clearLyricBindings } from '../../core/lyrics/lyricBindings';
+import { clearLyricOffsets } from '../../core/lyrics/lyricOffsets';
 import { clearSearchCache } from '../search/searchSession';
 
 interface Option {
   value: string;
   label: string;
 }
+
+/** 六套内置图标（前两套为品牌原图，其余为同图不同配色），桌面主图标可即时切换。 */
+const LOGO_OPTIONS: Option[] = [
+  { value: 'light', label: '白底黑猫' },
+  { value: 'dark', label: '暗夜白猫' },
+  { value: 'sakura', label: '樱粉' },
+  { value: 'mint', label: '薄荷' },
+  { value: 'amber', label: '暖金' },
+  { value: 'midnight', label: '暮蓝' },
+  { value: 'custom', label: '自定义' },
+];
 
 export function SettingsScreen() {
   const { colors, mode } = useTheme();
@@ -312,6 +326,7 @@ export function SettingsScreen() {
         await resetUserData();
         clearSearchCache();
         await clearLyricBindings();
+        await clearLyricOffsets();
         resetPlugins();
         resetSettings();
         await resetPlayer();
@@ -320,6 +335,22 @@ export function SettingsScreen() {
         showNotice('本地数据已清空');
       } catch {
         showNotice('清空本地数据未完全完成，请重试');
+      }
+    })();
+  };
+
+  // 选中自定义图片后:先把选择同步到原生（重新生成徽章/剪影），
+  // 再把自定义图标作为桌面快捷方式请求固定（系统会弹出「添加到桌面」确认）。
+  const offerDesktopShortcut = (path: string | null | undefined) => {
+    if (!path) {
+      return;
+    }
+    void (async () => {
+      try {
+        await applyBrandLogo('custom', path);
+        await pinBrandShortcut();
+      } catch {
+        // 桌面不支持固定快捷方式时，应用内 / 通知栏 Logo 仍然生效
       }
     })();
   };
@@ -339,6 +370,7 @@ export function SettingsScreen() {
         branding: { logo: 'custom', customLogoPath: path },
       }));
       showNotice('已更新 Logo');
+      offerDesktopShortcut(path);
     } catch {
       showNotice('无法读取所选图片');
     } finally {
@@ -355,6 +387,18 @@ export function SettingsScreen() {
       ...prev,
       branding: { ...prev.branding, logo: kind },
     }));
+    if (kind === 'custom') {
+      offerDesktopShortcut(settings.branding.customLogoPath);
+    }
+  };
+
+  const handlePinBrandShortcut = async () => {
+    try {
+      const requested = await pinBrandShortcut();
+      showNotice(requested ? '请在桌面确认添加' : '当前桌面不支持添加图标');
+    } catch {
+      showNotice('无法添加到桌面');
+    }
   };
 
   return (
@@ -379,16 +423,13 @@ export function SettingsScreen() {
             </View>
             {renderSegmented(
               'Logo',
-              [
-                { value: 'light', label: '白底黑猫' },
-                { value: 'dark', label: '暗夜白猫' },
-                { value: 'custom', label: '自定义' },
-              ],
+              LOGO_OPTIONS,
               settings.branding.logo,
               value => selectBrandLogo(value as BrandLogoKind),
               3,
             )}
             {settings.branding.logo === 'custom' ? (
+              <>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="更换 Logo 图片"
@@ -430,6 +471,34 @@ export function SettingsScreen() {
                 </Text>
                 <Icon name="chevronRight" size={16} color={colors.textMuted} />
               </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="添加到桌面"
+                onPress={() => void handlePinBrandShortcut()}
+                style={({ pressed }) => [
+                  styles.logoPickRow,
+                  dividerStyle,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.logoPickThumb,
+                    styles.logoPickPlaceholder,
+                    {
+                      backgroundColor: colors.surfaceAlt,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Icon name="plus" size={18} color={colors.textMuted} />
+                </View>
+                <Text style={[styles.logoPickText, { color: colors.text }]}>
+                  添加到桌面
+                </Text>
+                <Icon name="chevronRight" size={16} color={colors.textMuted} />
+              </Pressable>
+              </>
             ) : null}
           </>,
         )}

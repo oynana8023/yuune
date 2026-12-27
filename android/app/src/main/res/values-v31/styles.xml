@@ -1,0 +1,17 @@
+<resources>
+
+    <!-- Android 12+ 系统启动画面只保留底色，图标留空（透明），
+         避免闪出写死的旧应用图标；当前 Logo 由 SplashGate 过渡层绘制。 -->
+    <style name="AppTheme.SplashLight" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/splash_bg_light</item>
+        <item name="android:windowSplashScreenBackground">#FFFFFF</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_blank</item>
+    </style>
+
+    <style name="AppTheme.SplashDark" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/splash_bg_dark</item>
+        <item name="android:windowSplashScreenBackground">#0B0B0D</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_blank</item>
+    </style>
+
+</resources>

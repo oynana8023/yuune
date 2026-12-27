@@ -56,13 +56,17 @@ describe('本地音频容器不支持自动跳过', () => {
 });
 
 describe('Logo 全局统一（桌面 / 通知栏 / 锁屏 / 应用内）', () => {
-  it('Manifest 预置两版可切换的桌面图标别名', () => {
-    expect(manifest).toContain('android:name=".LauncherLight"');
-    expect(manifest).toContain('android:name=".LauncherDark"');
-    expect(manifest).toContain('android:icon="@mipmap/ic_launcher_light"');
-    expect(manifest).toContain('android:icon="@mipmap/ic_launcher_dark"');
-    expect(manifest).toContain('android:roundIcon="@mipmap/ic_launcher_round_light"');
-    expect(manifest).toContain('android:roundIcon="@mipmap/ic_launcher_round_dark"');
+  it('Manifest 预置六套可切换的桌面图标别名', () => {
+    const kinds = ['light', 'dark', 'sakura', 'mint', 'amber', 'midnight'];
+    kinds.forEach(kind => {
+      expect(manifest).toContain(`android:icon="@mipmap/ic_launcher_${kind}"`);
+      expect(manifest).toContain(
+        `android:roundIcon="@mipmap/ic_launcher_round_${kind}"`,
+      );
+    });
+    ['Light', 'Dark', 'Sakura', 'Mint', 'Amber', 'Midnight'].forEach(name => {
+      expect(manifest).toContain(`android:name=".Launcher${name}"`);
+    });
   });
 
   it('Branding 通过 activity-alias 切换桌面图标并在启动时校正', () => {
@@ -70,6 +74,8 @@ describe('Logo 全局统一（桌面 / 通知栏 / 锁屏 / 应用内）', () =>
     expect(branding).toContain('COMPONENT_ENABLED_STATE_ENABLED');
     expect(branding).toContain('DONT_KILL_APP');
     expect(branding).toContain('fun syncLauncherIcon(');
+    expect(branding).toContain('LAUNCHER_ALIASES');
+    expect(branding).toContain('KIND_SAKURA');
     expect(app).toContain('Branding.syncLauncherIcon(this)');
   });
 
@@ -77,6 +83,9 @@ describe('Logo 全局统一（桌面 / 通知栏 / 锁屏 / 应用内）', () =>
     expect(branding).toContain('requestPinShortcut');
     expect(branding).toContain('updateShortcuts');
     expect(branding).toContain('Icon.createWithBitmap(badge)');
+    expect(branding).toContain('fun requestPinCustomShortcut(');
+    expect(branding).toContain('fun clearCustom(');
+    expect(branding).toContain('removeCustomShortcut');
   });
 
   it('通知栏媒体卡片封面右下角合成当前 Logo 徽章', () => {
@@ -91,17 +100,21 @@ describe('Logo 全局统一（桌面 / 通知栏 / 锁屏 / 应用内）', () =>
     expect(rootNavigator).toContain('applyBrandLogo(brandLogo, brandLogoPath)');
   });
 
-  it('冷启动窗口按当前 Logo 显示对应启动画面', () => {
+  it('冷启动过渡层按当前 Logo（含自定义图片）绘制，而不是写死的旧图标', () => {
     const mainActivity = read('android/app/src/main/java/com/yuune/app/MainActivity.kt');
     const styles = read('android/app/src/main/res/values/styles.xml');
-    const light = read('android/app/src/main/res/drawable/splash_logo_light.xml');
-    const dark = read('android/app/src/main/res/drawable/splash_logo_dark.xml');
+    const stylesV31 = read('android/app/src/main/res/values-v31/styles.xml');
+    const gate = read('android/app/src/main/java/com/yuune/app/SplashGate.kt');
     expect(branding).toContain('fun prefersDark(');
+    expect(branding).toContain('fun backgroundColor(');
     expect(mainActivity).toContain('Branding.prefersDark(this)');
-    expect(styles).toContain('@drawable/splash_logo_light');
-    expect(styles).toContain('@drawable/splash_logo_dark');
-    expect(light).toContain('@drawable/brand_logo_light');
-    expect(dark).toContain('@drawable/brand_logo_dark');
+    expect(mainActivity).toContain('SplashGate.show(this)');
+    expect(styles).toContain('@drawable/splash_bg_light');
+    expect(styles).toContain('@drawable/splash_bg_dark');
+    expect(stylesV31).toContain('windowSplashScreenAnimatedIcon');
+    expect(gate).toContain('Branding.sourceBitmap(activity)');
+    expect(rootNavigator).toContain('hideBrandSplash()');
+    expect(gate).toContain('FALLBACK_HIDE_MS');
   });
 
   it('清空本地数据时恢复默认 Logo 并清理自定义图片', () => {

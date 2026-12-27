@@ -581,6 +581,26 @@ class YuuneNativeModule(
         }
     }
 
+    /** 把当前自定义 Logo 固定到桌面（系统会弹出「添加到桌面」确认框）。 */
+    @ReactMethod
+    fun pinBrandShortcut(promise: Promise) {
+        mainHandler.post {
+            try {
+                val pinned = Branding.requestPinCustomShortcut(reactContext)
+                promise.resolve(pinned)
+            } catch (e: Exception) {
+                promise.reject("E_BRAND_SHORTCUT", e.message ?: "无法添加到桌面", e)
+            }
+        }
+    }
+
+    /** React 首屏已渲染：移除冷启动 Logo 过渡层。 */
+    @ReactMethod
+    fun hideBrandSplash(promise: Promise) {
+        SplashGate.hide()
+        promise.resolve(true)
+    }
+
     /** 清空本地数据时恢复默认 Logo 并删除自定义图片文件。 */
     @ReactMethod
     fun clearBrandLogo(promise: Promise) {

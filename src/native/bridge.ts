@@ -54,7 +54,9 @@ interface YuuneNativeModule {
   pickPluginFile(): Promise<NativePickedFile | null>;
   pickBrandLogo(): Promise<string | null>;
   applyBrandLogo(kind: string, path: string | null): Promise<boolean>;
+  pinBrandShortcut(): Promise<boolean>;
   clearBrandLogo(): Promise<boolean>;
+  hideBrandSplash(): Promise<boolean>;
   yuuneLoad(
     pluginId: string,
     source: string,
@@ -246,6 +248,30 @@ export async function applyBrandLogo(
     return await native.applyBrandLogo(kind, path);
   } catch {
     return false;
+  }
+}
+
+/** 把当前自定义 Logo 固定为桌面快捷方式（系统弹出确认框）。返回是否已发起请求。 */
+export async function pinBrandShortcut(): Promise<boolean> {
+  if (!native || Platform.OS !== 'android') {
+    return false;
+  }
+  try {
+    return await native.pinBrandShortcut();
+  } catch {
+    return false;
+  }
+}
+
+/** 首屏渲染完成：让原生层移除冷启动时的 Logo 过渡层。 */
+export async function hideBrandSplash(): Promise<void> {
+  if (!native || Platform.OS !== 'android') {
+    return;
+  }
+  try {
+    await native.hideBrandSplash();
+  } catch {
+    // 忽略：原生层有超时兜底，最迟数秒后自动移除
   }
 }
 

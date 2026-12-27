@@ -23,8 +23,15 @@ export type BackdropTheme =
 /** 横屏播放页布局：双栏 / 双栏+抽屉 / 三栏 / 沉浸歌词。 */
 export type LandscapeLayout = 'split' | 'drawer' | 'threepane' | 'immersive';
 
-/** 应用 Logo 来源：内置白底黑猫 / 内置暗夜白猫 / 用户自定义图片。 */
-export type BrandLogoKind = 'light' | 'dark' | 'custom';
+/** 应用 Logo 来源：六套内置配色图标（前两套为品牌原图），以及用户自定义图片。 */
+export type BrandLogoKind =
+  | 'light'
+  | 'dark'
+  | 'sakura'
+  | 'mint'
+  | 'amber'
+  | 'midnight'
+  | 'custom';
 
 export interface AppSettings {
   appearance: {
@@ -42,13 +49,15 @@ export interface AppSettings {
     defaultShuffle: boolean;
     desktopLyrics: boolean;
   };
-  /** 播放页显示调节（歌词颜色/字号、歌名字号、背景朦胧、歌词延迟）。 */
+  /**
+   * 播放页外观调节（歌词颜色/字号、歌名字号、背景朦胧）。
+   * 均为全局观感偏好；歌词时间轴偏移属于单曲数据，单独存于 lyricOffsets。
+   */
   playerDisplay: {
     lyricColor: string | null;
     lyricScale: number;
     titleScale: number;
     ambientBlur: number;
-    lyricDelayMs: number;
   };
   /** 应用 Logo：启动页、应用内与通知栏共用同一份选择。 */
   branding: {
@@ -78,7 +87,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     lyricScale: 1,
     titleScale: 1,
     ambientBlur: 14,
-    lyricDelayMs: 0,
   },
   branding: {
     logo: 'light',
@@ -104,7 +112,15 @@ const LANDSCAPE_LAYOUTS: LandscapeLayout[] = [
   'threepane',
   'immersive',
 ];
-const BRAND_LOGOS: BrandLogoKind[] = ['light', 'dark', 'custom'];
+const BRAND_LOGOS: BrandLogoKind[] = [
+  'light',
+  'dark',
+  'sakura',
+  'mint',
+  'amber',
+  'midnight',
+  'custom',
+];
 
 function mergeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') {
@@ -202,12 +218,6 @@ function mergeSettings(raw: unknown): AppSettings {
         0,
         48,
         DEFAULT_SETTINGS.playerDisplay.ambientBlur,
-      ),
-      lyricDelayMs: clamp(
-        display.lyricDelayMs,
-        -5000,
-        5000,
-        DEFAULT_SETTINGS.playerDisplay.lyricDelayMs,
       ),
     },
     branding: {

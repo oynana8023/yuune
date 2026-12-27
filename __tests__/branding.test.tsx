@@ -3,6 +3,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import { Image, StyleSheet, Text } from 'react-native';
 
 const mockStorageGet = jest.fn(async (..._args: unknown[]): Promise<string | null> => null);
+const mockShowNotice = jest.fn();
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
@@ -18,6 +19,7 @@ jest.mock('../src/native/bridge', () => ({
   playerSetDesktopLyric: jest.fn(async () => true),
   pickBrandLogo: jest.fn(),
   applyBrandLogo: jest.fn(async () => true),
+  pinBrandShortcut: jest.fn(async () => true),
 }));
 
 jest.mock('../src/design/theme', () => ({
@@ -68,7 +70,7 @@ jest.mock('../src/core/plugins/PluginProvider', () => ({
 jest.mock('../src/core/player/PlayerProvider', () => ({
   usePlayer: () => ({
     resetPlayer: jest.fn(async () => {}),
-    showNotice: jest.fn(),
+    showNotice: mockShowNotice,
   }),
 }));
 jest.mock('../src/core/lyrics/lyricBindings', () => ({
@@ -80,12 +82,15 @@ jest.mock('../src/features/search/searchSession', () => ({
 
 import { SettingsProvider, useSettings } from '../src/core/settings/SettingsProvider';
 import { SettingsScreen } from '../src/features/settings/SettingsScreen';
-import { pickBrandLogo } from '../src/native/bridge';
+import { pickBrandLogo, pinBrandShortcut } from '../src/native/bridge';
 
 declare const require: (name: string) => any;
 const logoLight = require('../src/assets/branding/logo-light.jpg');
 const logoDark = require('../src/assets/branding/logo-dark.jpg');
+const logoSakura = require('../src/assets/branding/logo-sakura.jpg');
+const logoMidnight = require('../src/assets/branding/logo-midnight.jpg');
 const pickBrandLogoMock = pickBrandLogo as unknown as jest.Mock;
+const pinBrandShortcutMock = pinBrandShortcut as unknown as jest.Mock;
 
 async function flush() {
   await Promise.resolve();
@@ -221,6 +226,64 @@ describe('应用 Logo 设置与展示', () => {
       await flush();
     });
     expect(findLogoImage(tree, 22).props.source).toEqual(logoLight);
+    await unmount(tree);
+  });
+
+  it('六套内置图标都能切换（桌面图标随之切换），应用内 Logo 同步变化', async () => {
+    const tree = await renderSettings();
+    ['白底黑猫', '暗夜白猫', '樱粉', '薄荷', '暖金', '暮蓝', '自定义'].forEach(
+      label => {
+        expect(press(tree, label)).toBeTruthy();
+      },
+    );
+
+    await ReactTestRenderer.act(async () => {
+      press(tree, '樱粉').props.onPress();
+      await flush();
+    });
+    expect(press(tree, '樱粉').props.accessibilityState).toEqual({
+      selected: true,
+    });
+    expect(findLogoImage(tree, 22).props.source).toEqual(logoSakura);
+
+    await ReactTestRenderer.act(async () => {
+      press(tree, '暮蓝').props.onPress();
+      await flush();
+    });
+    expect(findLogoImage(tree, 22).props.source).toEqual(logoMidnight);
+    await unmount(tree);
+  });
+
+  it('自定义 Logo 可一键添加到桌面（固定快捷方式），不支持时给出提示', async () => {
+    mockShowNotice.mockReset();
+    pinBrandShortcutMock.mockReset();
+    pinBrandShortcutMock.mockResolvedValue(true);
+    const tree = await renderSettings();
+    pickBrandLogoMock.mockResolvedValueOnce('/data/app/files/brand/custom-logo.png');
+
+    await ReactTestRenderer.act(async () => {
+      press(tree, '自定义').props.onPress();
+      await flush();
+    });
+    expect(textsOf(tree)).toContain('添加到桌面');
+    // 选中自定义后会自动请求一次固定桌面快捷方式
+    expect(pinBrandShortcutMock).toHaveBeenCalledTimes(1);
+
+    // 之后也可以随时点「添加到桌面」再次请求
+    pinBrandShortcutMock.mockClear();
+    await ReactTestRenderer.act(async () => {
+      press(tree, '添加到桌面').props.onPress();
+      await flush();
+    });
+    expect(pinBrandShortcutMock).toHaveBeenCalledTimes(1);
+    expect(mockShowNotice).toHaveBeenLastCalledWith('请在桌面确认添加');
+
+    pinBrandShortcutMock.mockResolvedValueOnce(false);
+    await ReactTestRenderer.act(async () => {
+      press(tree, '添加到桌面').props.onPress();
+      await flush();
+    });
+    expect(mockShowNotice).toHaveBeenLastCalledWith('当前桌面不支持添加图标');
     await unmount(tree);
   });
 
