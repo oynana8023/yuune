@@ -41,6 +41,8 @@ export interface NativePlaybackEvent {
   mediaId?: string | null;
   /** 播放失败时的可读原因（错误码 / HTTP 状态 / 超时等），由原生层透传。 */
   error?: string | null;
+  /** 真正失败的曲目 id；用于忽略切歌瞬间迟到的旧错误事件。 */
+  errorMediaId?: string | null;
 }
 
 interface YuuneNativeModule {

@@ -226,6 +226,8 @@ class PlaybackService : MediaSessionService() {
 
     /** 最近一次播放失败的可读原因（只在主线程读写），随播放状态一起回传给 JS 与日志。 */
     private var lastErrorDetail: String? = null
+    /** 最近一次失败对应的曲目 mediaId；新队列提交后清空，避免旧错误串到新曲目。 */
+    private var lastErrorMediaId: String? = null
 
     /** 睡眠定时：截止时间戳（epoch ms），0 表示未开启。只在主线程读写。 */
     private var sleepDeadlineMs = 0L
@@ -282,6 +284,7 @@ class PlaybackService : MediaSessionService() {
                         "state=READY index=${item?.mediaId ?: "-"} title=${item?.mediaMetadata?.title ?: "-"}",
                     )
                     lastErrorDetail = null
+                    lastErrorMediaId = null
                 }
                 Player.STATE_ENDED -> {
                     AppLog.i("Playback", "state=ENDED")
@@ -293,6 +296,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             lastErrorDetail = null
+            lastErrorMediaId = null
             AppLog.i(
                 "Playback",
                 "transition index=${player?.currentMediaItemIndex ?: -1} title=${mediaItem?.mediaMetadata?.title ?: "-"} reason=$reason",
@@ -310,16 +314,30 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val detail = describePlayerError(error)
-            lastErrorDetail = detail
             val item = player?.currentMediaItem
+            val itemUri = item?.localConfiguration?.uri?.toString()
+            var detail = describePlayerError(error)
+            // 本地文件容器不被识别时，顺手读出文件头真实格式（APE/WMA/加密封装等），
+            // 既写进日志也带给 JS，用户能直接看到「这个文件到底是什么格式」。
+            if (
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED &&
+                isLocalUri(itemUri)
+            ) {
+                val format = detectLocalFormat(itemUri)
+                if (!format.isNullOrBlank()) {
+                    detail = "$detail · format=$format"
+                    AppLog.w("Playback", "local unsupported format=$format uri=${sanitizeUrl(itemUri)}")
+                }
+            }
+            lastErrorDetail = detail
+            lastErrorMediaId = item?.mediaId
             AppLog.e(
                 "Playback",
                 "onPlayerError detail=[$detail] " +
                     "title=${item?.mediaMetadata?.title ?: "-"} " +
                     "artist=${item?.mediaMetadata?.artist ?: "-"} " +
                     "mediaId=${item?.mediaId ?: "-"} " +
-                    "uri=${sanitizeUrl(item?.localConfiguration?.uri?.toString())}",
+                    "uri=${sanitizeUrl(itemUri)}",
                 error,
             )
             publishState()
@@ -770,7 +788,9 @@ class PlaybackService : MediaSessionService() {
         }
         val playWhenReady = intent.getBooleanExtra(EXTRA_PLAY_WHEN_READY, true)
         val startPosition = intent.getLongExtra(EXTRA_START_POSITION, 0L).coerceAtLeast(0L)
+        // 新队列生效前先清掉上一首的错误标记：旧错误绝不能再挂到新曲目上
         lastErrorDetail = null
+        lastErrorMediaId = null
         try {
             exo.setMediaSources(sources, startIndex, startPosition)
             exo.prepare()
@@ -831,6 +851,8 @@ class PlaybackService : MediaSessionService() {
     /** 清空队列并停止播放（清空本地数据时调用，避免通知栏残留旧队列）。 */
     fun clearQueue() {
         val exo = player ?: return
+        lastErrorDetail = null
+        lastErrorMediaId = null
         exo.stop()
         exo.clearMediaItems()
         leaveForeground()
@@ -1609,6 +1631,114 @@ class PlaybackService : MediaSessionService() {
         return parts.joinToString(" · ").take(260)
     }
 
+    /** 判断播放地址是否本地文件 / MediaStore 内容地址。 */
+    private fun isLocalUri(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        return raw.startsWith("content://") || raw.startsWith("file://") || raw.startsWith("/")
+    }
+
+    private fun readUpTo(input: InputStream, buffer: ByteArray, count: Int): Int {
+        var total = 0
+        while (total < count) {
+            val read = input.read(buffer, total, count - total)
+            if (read <= 0) break
+            total += read
+        }
+        return total
+    }
+
+    /**
+     * 读取本地音频文件头，判断真实封装格式。
+     *
+     * 只在「容器解析失败」的报错路径上调用，用来把「音频格式不支持」变成
+     * 可定位的信息（例如 APE / WMA / 加密缓存 / 改错后缀的文件）。
+     */
+    private fun detectLocalFormat(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            val input: InputStream? = when {
+                raw.startsWith("content://") ->
+                    contentResolver.openInputStream(Uri.parse(raw))
+                raw.startsWith("file://") -> {
+                    val path = Uri.parse(raw).path ?: return null
+                    java.io.FileInputStream(File(path))
+                }
+                raw.startsWith("/") -> java.io.FileInputStream(File(raw))
+                else -> null
+            }
+            input?.use { stream ->
+                val head = ByteArray(16)
+                val n = readUpTo(stream, head, 16)
+                if (n < 4) return@use null
+                val ascii = { from: Int, len: Int ->
+                    if (n < from + len) null else String(head, from, len, Charsets.ISO_8859_1)
+                }
+                when {
+                    ascii(0, 3) == "ID3" -> {
+                        // ID3 标签后可能是 MP3，也可能是带 ID3 的 FLAC / OGG，需要跳过标签再看
+                        if (n < 10) return@use "MP3_ID3"
+                        val size = ((head[6].toInt() and 0x7F) shl 21) or
+                            ((head[7].toInt() and 0x7F) shl 14) or
+                            ((head[8].toInt() and 0x7F) shl 7) or
+                            (head[9].toInt() and 0x7F)
+                        val footer = if ((head[5].toInt() and 0x10) != 0) 10 else 0
+                        val skip = (size + footer).toLong()
+                        if (skip in 0..4_000_000L) {
+                            var remaining = skip
+                            while (remaining > 0) {
+                                val skipped = stream.skip(remaining)
+                                if (skipped <= 0) {
+                                    // 某些 ContentProvider 的 skip 不可靠，退回逐字节读
+                                    if (stream.read() < 0) break
+                                    remaining -= 1
+                                } else {
+                                    remaining -= skipped
+                                }
+                            }
+                            val probe = ByteArray(4)
+                            val m = readUpTo(stream, probe, 4)
+                            if (m >= 4) {
+                                val tag = String(probe, 0, 4, Charsets.ISO_8859_1)
+                                when (tag) {
+                                    "fLaC" -> return@use "FLAC_ID3"
+                                    "OggS" -> return@use "OGG_ID3"
+                                    else -> Unit
+                                }
+                            }
+                        }
+                        "MP3_ID3"
+                    }
+                    ascii(0, 4) == "fLaC" -> "FLAC"
+                    ascii(0, 4) == "OggS" -> "OGG"
+                    ascii(0, 4) == "RIFF" && ascii(8, 4) == "WAVE" -> "WAV"
+                    ascii(4, 4) == "ftyp" -> "MP4"
+                    ascii(0, 4) == "MAC " -> "APE"
+                    ascii(0, 4) == "wvpk" -> "WAVPACK"
+                    ascii(0, 4) == "TTA1" -> "TTA"
+                    ascii(0, 4) == "DSD " -> "DSF"
+                    ascii(0, 4) == "FORM" && (ascii(8, 4) == "AIFF" || ascii(8, 4) == "AIFC") -> "AIFF"
+                    ascii(0, 4) == "#!AM" -> "AMR"
+                    // WMA / ASF 的固定 GUID 头
+                    (head[0].toInt() and 0xFF) == 0x30 &&
+                        (head[1].toInt() and 0xFF) == 0x26 &&
+                        (head[2].toInt() and 0xFF) == 0xB2 &&
+                        (head[3].toInt() and 0xFF) == 0x75 -> "WMA"
+                    // 裸 AAC（ADTS）帧同步字
+                    (head[0].toInt() and 0xFF) == 0xFF &&
+                        ((head[1].toInt() and 0xF6) == 0xF0) -> "AAC"
+                    // MPEG 音频帧同步字
+                    (head[0].toInt() and 0xFF) == 0xFF &&
+                        (head[1].toInt() and 0xE0) == 0xE0 -> "MP3"
+                    else -> "UNKNOWN_" + head.take(4).joinToString("") {
+                        String.format("%02X", it.toInt() and 0xFF)
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /** URL 只保留协议/主机/路径，避免把签名等长参数写进日志。 */
     private fun sanitizeUrl(raw: String?): String {
         if (raw.isNullOrBlank()) return "-"
@@ -1644,8 +1774,22 @@ class PlaybackService : MediaSessionService() {
             return PlaybackBus.lastState
         }
         val exo = player ?: return null
+        val currentItemId = exo.currentMediaItem?.mediaId
+        // 只有「错误确实属于当前曲目」时才对外报告 error：
+        // 切歌瞬间旧曲目的 playerError 可能还没清掉，若照搬会把旧错误算到刚点的新歌头上，
+        // 触发 JS 侧误跳过（v0.49 实测：能播的歌被当成格式不支持跳走）。
+        val rawError = exo.playerError
+        val activeError = if (
+            rawError != null &&
+            lastErrorMediaId != null &&
+            (currentItemId == null || currentItemId == lastErrorMediaId)
+        ) {
+            rawError
+        } else {
+            null
+        }
         val status = when {
-            exo.playerError != null -> "error"
+            activeError != null -> "error"
             exo.playbackState == Player.STATE_BUFFERING -> "buffering"
             exo.playbackState == Player.STATE_ENDED -> "ended"
             exo.playbackState == Player.STATE_IDLE -> "idle"
@@ -1654,8 +1798,8 @@ class PlaybackService : MediaSessionService() {
         }
         val rawDuration = exo.duration
         val duration = if (rawDuration == C.TIME_UNSET || rawDuration < 0) 0L else rawDuration
-        val errorText = if (exo.playerError != null) {
-            lastErrorDetail ?: describePlayerError(exo.playerError!!)
+        val errorText = if (activeError != null) {
+            lastErrorDetail ?: describePlayerError(activeError)
         } else {
             null
         }
@@ -1666,8 +1810,9 @@ class PlaybackService : MediaSessionService() {
             duration = duration,
             playing = exo.isPlaying,
             buffering = exo.playbackState == Player.STATE_BUFFERING,
-            mediaId = exo.currentMediaItem?.mediaId,
+            mediaId = currentItemId,
             error = errorText,
+            errorMediaId = if (activeError != null) lastErrorMediaId else null,
         )
     }
 

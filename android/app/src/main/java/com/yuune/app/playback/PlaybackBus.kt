@@ -15,6 +15,13 @@ object PlaybackBus {
         val mediaId: String? = null,
         /** 播放出错时的可读原因（错误码 / HTTP 状态 / 异常摘要），供界面提示与日志定位。 */
         val error: String? = null,
+        /**
+         * 出错曲目的 mediaId（即真正播放失败的那一项）。
+         *
+         * 防止「上一首的迟到错误」被 JS 误算到刚点的新曲目头上：
+         * JS 只有在 errorMediaId 与当前曲目一致时才执行跳过 / 换源。
+         */
+        val errorMediaId: String? = null,
     )
 
     @Volatile

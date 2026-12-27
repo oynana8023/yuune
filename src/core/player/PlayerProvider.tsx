@@ -31,6 +31,13 @@ import {
   subscribeUiEvent,
 } from '../../native/bridge';
 import { friendlyPlayError } from './playError';
+import {
+  MAX_LOCAL_AUTO_SKIP,
+  isStalePlaybackError,
+  localFormatLabel,
+  parseLocalFormatTag,
+  pickNextLocalCandidate,
+} from './localPlayback';
 import { useLibrary } from '../library/LibraryProvider';
 import { usePlugins } from '../plugins/PluginProvider';
 import { useSettings } from '../settings/SettingsProvider';
@@ -176,6 +183,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     at: number;
     triedIds: string[];
   } | null>(null);
+  /**
+   * 本轮播放里已经确认无法播放的本地曲目 id。
+   * 自动跳过时排除它们，避免在几个坏文件之间无限循环；用户重新点歌时清空。
+   */
+  const failedLocalRef = useRef<Set<string>>(new Set());
 
   const applyStatus = useCallback((next: PlaybackStatus) => {
     statusRef.current = next;
@@ -512,9 +524,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   );
 
   const playTracks = useCallback(
-    async (tracks: Track[], startIndex = 0, startPositionMs = 0) => {
+    async (
+      tracks: Track[],
+      startIndex = 0,
+      startPositionMs = 0,
+      options?: { keepFailed?: boolean },
+    ) => {
       if (tracks.length === 0) {
         return;
+      }
+      // 用户重新点歌 / 自动续播时清空「已失败本地曲目」记录；
+      // 自动跳过的内部调用会带上 keepFailed，保留记录以避免循环跳过。
+      if (!options?.keepFailed) {
+        failedLocalRef.current = new Set();
       }
       // 令牌自增：只有最后一次 playTracks 调用有权落地播放状态
       const requestId = playRequestRef.current + 1;
@@ -985,6 +1007,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (event.status === 'error' && statusRef.current !== 'error') {
         const failedTrack = queueRef.current[indexRef.current];
         const nativeReason = (event.error || '').trim();
+        // 切歌瞬间旧曲目的错误可能晚到；只处理确实属于当前曲目的错误，
+        // 否则会把刚点、其实能播的歌误判为失败并跳过（v0.49 实测）。
+        if (isStalePlaybackError(event, failedTrack?.id)) {
+          logWarn(
+            'Play/native-error',
+            `忽略过期错误事件 error=${event.errorMediaId ?? event.mediaId ?? '-'} current=${failedTrack?.id ?? '-'}`,
+          );
+          return;
+        }
         logError(
           'Play/native-error',
           `原生播放器报错 reason=${nativeReason || '未知'} index=${event.index} | ${describeTrack(failedTrack)}`,
@@ -992,36 +1023,67 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const failureNotice = nativeReason
           ? `播放失败：${friendlyPlayError(nativeReason)}`
           : '播放失败，请检查网络或音源';
-        // 本地文件没有「重解析 / 换源」概念，任何原生播放失败（封装不支持、文件损坏、
-        // 路径失效、解码失败等）重试都无意义，直接自动跳到下一首，避免队列卡死。
+        // 本地文件没有「重解析 / 换源」概念，重试无意义：记录失败曲目后跳到
+        // 队列里下一首「没失败过」的歌；整轮候选都失败就停下并说明原因，
+        // 绝不能在一堆坏文件之间无限循环、反复弹提示。
         if (failedTrack?.source === 'local') {
           const unsupported = LOCAL_UNSUPPORTED_RE.test(nativeReason);
+          const formatLabel = localFormatLabel(parseLocalFormatTag(nativeReason));
           const currentQueue = queueRef.current;
           const idx = indexRef.current;
-          let target = -1;
-          if (shuffleRef.current) {
-            const candidate = pickShuffleIndex(currentQueue.length, idx);
-            if (candidate !== idx) {
-              target = candidate;
-            }
-          } else if (idx + 1 < currentQueue.length) {
-            target = idx + 1;
-          } else if (repeatRef.current === 'all' && currentQueue.length > 1) {
-            target = 0;
-          }
+          const failedIds = failedLocalRef.current;
+          const alreadyFailed = failedIds.has(failedTrack.id);
+          failedIds.add(failedTrack.id);
+          const reachedCap = failedIds.size >= MAX_LOCAL_AUTO_SKIP;
+          const target = reachedCap
+            ? -1
+            : pickNextLocalCandidate(
+                currentQueue,
+                idx,
+                failedIds,
+                shuffleRef.current,
+                repeatRef.current,
+              );
           if (target >= 0) {
             logWarn(
               'Play/recover',
-              `本地音频无法播放(${unsupported ? '格式不支持' : '解码/读取失败'})，自动跳过 index=${idx} -> ${target} | ${describeTrack(failedTrack)}`,
+              `本地音频无法播放(${unsupported ? formatLabel ?? '格式不支持' : '解码/读取失败'})，自动跳过 index=${idx} -> ${target} | ${describeTrack(failedTrack)}`,
             );
-            showNotice(
-              unsupported
-                ? '本地音频格式不支持，已自动跳过'
-                : '本地音频无法播放，已自动跳过',
-            );
-            void playTracks(currentQueue, target);
+            // 只在首个坏文件时提示，连续跳过时不刷屏，最终停下时统一总结
+            if (!alreadyFailed && failedIds.size === 1) {
+              showNotice(
+                formatLabel
+                  ? `该本地文件为 ${formatLabel} 格式，暂不支持，已跳到下一首`
+                  : unsupported
+                    ? '本地音频格式不支持，已跳到下一首'
+                    : '本地音频无法播放，已跳到下一首',
+              );
+            }
+            void playTracks(currentQueue, target, 0, { keepFailed: true });
             return;
           }
+          const reasonText =
+            formatLabel ??
+            (unsupported ? '格式不支持' : '无法解码或文件已损坏');
+          if (reachedCap) {
+            logWarn(
+              'Play/recover',
+              `连续 ${failedIds.size} 个本地音频无法播放，停止自动跳过 | ${describeTrack(failedTrack)}`,
+            );
+            showNotice(
+              `连续 ${failedIds.size} 个本地文件无法播放（${reasonText}），已停止跳过`,
+            );
+          } else {
+            logWarn(
+              'Play/recover',
+              `本地队列已无可尝试曲目，共 ${failedIds.size} 个无法播放 | ${describeTrack(failedTrack)}`,
+            );
+            showNotice(
+              `队列里 ${failedIds.size} 个本地文件无法播放（${reasonText}）`,
+            );
+          }
+          applyStatus('error');
+          return;
         }
         const lastRetry = errorRetryRef.current;
         const inCooldown =

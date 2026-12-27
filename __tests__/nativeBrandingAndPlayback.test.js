@@ -36,11 +36,22 @@ describe('前台服务通知崩溃修复（setShowActionsInCompactView 越界）
 });
 
 describe('本地音频容器不支持自动跳过', () => {
-  it('识别 ExoPlayer 容器不支持错误并自动切到下一首', () => {
+  it('识别 ExoPlayer 容器不支持错误，且有上限地跳到下一首', () => {
     expect(playerProvider).toContain('LOCAL_UNSUPPORTED_RE');
     expect(playerProvider).toContain('ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED');
-    expect(playerProvider).toContain('本地音频格式不支持，已自动跳过');
+    expect(playerProvider).toContain('已跳到下一首');
     expect(playerProvider).toContain("failedTrack?.source === 'local'");
+    expect(playerProvider).toContain('pickNextLocalCandidate');
+    expect(playerProvider).toContain('MAX_LOCAL_AUTO_SKIP');
+    expect(playerProvider).toContain('keepFailed: true');
+  });
+
+  it('原生错误带上真实失败曲目与文件格式，JS 过滤过期错误', () => {
+    expect(playback).toContain('lastErrorMediaId');
+    expect(playback).toContain('errorMediaId = if (activeError != null) lastErrorMediaId else null');
+    expect(playback).toContain('detectLocalFormat');
+    expect(playback).toContain('format=');
+    expect(playerProvider).toContain('isStalePlaybackError');
   });
 });
 

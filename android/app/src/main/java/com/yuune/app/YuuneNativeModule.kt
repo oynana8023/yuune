@@ -209,6 +209,9 @@ class YuuneNativeModule(
             if (!state.error.isNullOrBlank()) {
                 putString("error", state.error)
             }
+            if (!state.errorMediaId.isNullOrBlank()) {
+                putString("errorMediaId", state.errorMediaId)
+            }
         }
         reactContext.emitDeviceEvent("YuunePlaybackState", payload)
     }
@@ -833,6 +836,9 @@ class YuuneNativeModule(
                 }
                 if (!state.error.isNullOrBlank()) {
                     putString("error", state.error)
+                }
+                if (!state.errorMediaId.isNullOrBlank()) {
+                    putString("errorMediaId", state.errorMediaId)
                 }
             }
             promise.resolve(payload)

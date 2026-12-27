@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.49.0（versionCode 49）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.50.0（versionCode 50）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -99,6 +99,13 @@ docs/          展示素材
 - **本地音乐健壮性**：本地曲目发生任意原生错误（容器不支持 / 解码失败 / 文件丢失 / 权限异常）都自动跳过并给出中文提示；新增 `src/core/player/playError.ts` 把 ExoPlayer 错误码翻译为中文，日志仍保留原始 reason。
 - **原生容错**：`loadArtwork` 预采样本地封面、释放 HTTP 连接；`scanAudio` 用 `getColumnIndex` 替代 `getColumnIndexOrThrow` 避免单列缺失导致整库扫描失败；`DesktopLyricService` 强制主线程操作 WindowManager/TextView；`Branding.silhouetteUsable` 校验自定义剪影有效像素占比，异常时回退内置剪影。
 - **启动页与数据清理**：`drawable/splash_logo_light|dark.xml` + `AppTheme.SplashLight|SplashDark` + `MainActivity` 在 `super.onCreate` 前按 `Branding.prefersDark` 设置主题，补齐 RN 首帧前的冷启动窗口 Logo；「清空本地数据」增加异常兜底并调用 `Branding.clearCustom` 恢复默认 Logo、删除用户上传图片。
+
+### 3.10 本地播放错误归属修正与格式诊断（v0.50.0）
+
+- **旧错误串到新曲目（根因）**：切歌瞬间旧曲目的 `onPlayerError` 会晚于新队列提交到达；旧实现 `PlaybackBus.State` 只带当前 `mediaId`，JS 用 `queueRef[indexRef.current]`（已是新歌）接收错误，导致《我的一个道姑朋友》其实已 `STATE_READY` 仍被当成「格式不支持」跳过。现在原生 `onPlayerError` 记录 `lastErrorMediaId`，`snapshotState()` 仅当错误属于当前曲目时才报告 `status=error` 并附带 `errorMediaId`；JS 用 `isStalePlaybackError()` 二次校验，过期事件直接丢弃。
+- **自动跳过不再死循环**：`failedLocalRef`（每轮播放重置，自动跳过时以 `keepFailed` 保留）记录已失败曲目；`pickNextLocalCandidate()` 只在未失败曲目里挑下一首，顺序模式播到队尾不回头（除非列表循环），随机模式从剩余候选随机取；上限 `MAX_LOCAL_AUTO_SKIP = 6`，全部失败即停止并提示「队列里 N 个本地文件无法播放」。跳过一次后的提示只在首次出现，不再刷屏。
+- **真实格式诊断**：`PlaybackService.detectLocalFormat()` 在容器不支持时报错路径读取文件头，识别 FLAC / MP3 / OGG / WAV / MP4 / APE / WMA / AIFF / WavPack / TTA / DSF / DSF / AMR / AAC 及 `ID3` 前缀（区分 `FLAC_ID3`、`OGG_ID3`），未知则输出 `UNKNOWN_<前四字节十六进制>`；以 `format=XXX` 附在 error 末尾，JS 经 `localFormatLabel()` 译为「该本地文件为 APE 无损格式，暂不支持…」。
+- **关于歌名/歌手对调**：本地文件的 ID3 标签 title/artist 字段写反只影响显示，ExoPlayer 解析的是音频容器与编码，与标签无关，不会造成 `UnrecognizedInputFormatException`。
 
 ## 4. 音源引擎（YSP v1）
 
