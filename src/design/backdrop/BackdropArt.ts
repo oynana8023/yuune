@@ -37,3 +37,22 @@ export const BACKDROP_ART: Record<
     dark: require('../../assets/backdrop/meteor_dark.jpg'),
   },
 };
+
+/** 插画原始画幅（720×1260），用于按原比例完整展示，不做裁切放大 */
+export const BACKDROP_ART_RATIO = 720 / 1260;
+
+/**
+ * 每张插画顶边的平均色：屏幕比插画更修长时，图片等比完整展示并贴底，
+ * 上方留出的空隙用同色铺底，和插画天空自然接上，不留白边。
+ */
+export const BACKDROP_EDGE: Record<
+  ArtTheme,
+  { light: string; dark: string }
+> = {
+  snow: { light: '#9AB5C1', dark: '#17283C' },
+  sakura: { light: '#D7B9A9', dark: '#322F4C' },
+  maple: { light: '#E7D8C0', dark: '#304056' },
+  rain: { light: '#8C9592', dark: '#293E50' },
+  firefly: { light: '#A6AC8A', dark: '#1D4247' },
+  meteor: { light: '#999CC1', dark: '#122239' },
+};

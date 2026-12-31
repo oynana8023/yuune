@@ -74,14 +74,15 @@ describe('背景主题打磨', () => {
     expect(backdrop).toContain('<AmbientGlow');
   });
 
-  it('粒子共享统一风向偏置，近景带柔光景深', () => {
+  it('粒子共享统一风向偏置，本体之外不套圆形色块', () => {
     const particles = read('src/design/backdrop/BackdropParticles.tsx');
     expect(particles).toContain('const WIND_BIAS');
     // 雪 / 枫叶 / 花瓣三处都用同一偏置，而不是左右对称摆动
     expect(
       particles.match(/\[-item\.sway \* WIND_BIAS, item\.sway\]/g) || [],
     ).toHaveLength(3);
-    expect(particles).toContain('styles.halo');
+    // 近景粒子只画本体，不再套一层圆形色块容器
+    expect(particles).not.toContain('styles.halo');
   });
 });
 
@@ -247,7 +248,9 @@ describe('AI 定制背景插画', () => {
   it('主路径直接绘制插画，矢量场景只作为解码失败兜底', () => {
     const backdrop = read('src/design/components/AmbientBackdrop.tsx');
     expect(backdrop).toContain('BACKDROP_ART[theme as ArtTheme]');
-    expect(backdrop).toContain('resizeMode="cover"');
+    // 原比例完整展示，不再裁切放大
+    expect(backdrop).toContain('resizeMode="contain"');
+    expect(backdrop).toContain('BACKDROP_ART_RATIO');
     expect(backdrop).toContain('onError={() => setArtFailed(true)}');
     // 光晕与薄雾已调轻，不再压过插画本身
     expect(backdrop).toContain('const glowOpacity = dark ? 0.14 : 0.08;');

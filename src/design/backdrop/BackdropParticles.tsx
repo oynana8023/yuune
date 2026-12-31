@@ -177,21 +177,6 @@ function SnowParticle({
         },
       ]}
     >
-      {item.size >= 15 ? (
-        <View
-          style={[
-            styles.halo,
-            {
-              width: item.size * 2.2,
-              height: item.size * 2.2,
-              borderRadius: item.size * 1.1,
-              left: -item.size * 0.6,
-              top: -item.size * 0.6,
-              backgroundColor: color,
-            },
-          ]}
-        />
-      ) : null}
       <SnowflakeArt color={color} size={item.size} />
     </Animated.View>
   );
@@ -324,21 +309,6 @@ function LeafParticle({
         },
       ]}
     >
-      {item.size >= 28 ? (
-        <View
-          style={[
-            styles.halo,
-            {
-              width: item.size * 1.5,
-              height: item.size * 1.5,
-              borderRadius: item.size * 0.75,
-              left: -item.size * 0.25,
-              top: -item.size * 0.25,
-              backgroundColor: item.color,
-            },
-          ]}
-        />
-      ) : null}
       <MapleArt color={item.color} vein={item.vein} size={item.size} />
     </Animated.View>
   );
@@ -480,21 +450,6 @@ function PetalParticle({
         },
       ]}
     >
-      {item.size >= 22 ? (
-        <View
-          style={[
-            styles.halo,
-            {
-              width: item.size * 1.6,
-              height: item.size * 1.6,
-              borderRadius: item.size * 0.8,
-              left: -item.size * 0.3,
-              top: -item.size * 0.3,
-              backgroundColor: item.color,
-            },
-          ]}
-        />
-      ) : null}
       <PetalArt color={item.color} size={item.size} />
     </Animated.View>
   );
@@ -1115,9 +1070,5 @@ const styles = StyleSheet.create({
   },
   dot: {
     position: 'absolute',
-  },
-  halo: {
-    position: 'absolute',
-    opacity: 0.14,
   },
 });

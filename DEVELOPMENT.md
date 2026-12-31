@@ -117,6 +117,11 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.17 背景插画完整展示与粒子去容器（v0.57.0）
+
+- **背景插画原比例完整展示**：`AmbientBackdrop` 的主背景图由 `resizeMode="cover"`（等比放大裁切，底部山野/地面等细节被切掉）改为按 `BACKDROP_ART_RATIO = 720/1260` 计算 contain 尺寸、贴底居中完整展示，屏幕比画幅更修长时上方空隙用插画顶边色（`BACKDROP_EDGE`）铺底与天空自然衔接；矢量 `SceneLayer` 仍作解码失败兜底。
+- **粒子不再套圆形容器**：删除 `BackdropParticles` 中雪、枫叶、樱花近景粒子的圆形半透明 `halo` 色块容器及 `styles.halo`，只保留粒子本体（`SnowflakeArt / MapleArt / PetalArt`），飘落轨迹与翻滚不变。
+
 ### 3.16 酷狗短链修复与原生品牌图同步（v0.56.0）
 
 - **酷狗短链解析修复**：`defaultFetch` 之前丢弃了 fetch 返回的 `response.url`（跟随 302 后的最终地址），导致 `t1.kugou.com/...` 短链永远解析不到 `specialid`，报「链接里没有可识别的歌曲或歌单」。现已透传最终地址并补 `User-Agent`；另加一层兜底：拿不到 `response.url` 时从落地页 HTML 里提取 `specialid / global_specialid`。

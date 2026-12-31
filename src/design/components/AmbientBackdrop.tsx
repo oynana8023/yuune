@@ -21,7 +21,12 @@ import {
 } from '../../core/settings/SettingsProvider';
 import { motionEnabled } from '../motion';
 import { useTheme } from '../theme';
-import { BACKDROP_ART, type ArtTheme } from '../backdrop/BackdropArt';
+import {
+  BACKDROP_ART,
+  BACKDROP_ART_RATIO,
+  BACKDROP_EDGE,
+  type ArtTheme,
+} from '../backdrop/BackdropArt';
 import { BackdropParticles } from '../backdrop/BackdropParticles';
 import { dockTint } from '../backdrop/dockTint';
 import { SceneLayer } from '../backdrop/SceneLayer';
@@ -151,16 +156,29 @@ function SceneBlock({
   if (theme === 'none') {
     return null;
   }
-  const art = BACKDROP_ART[theme as ArtTheme]?.[dark ? 'dark' : 'light'];
+  const artKey = dark ? 'dark' : 'light';
+  const art = BACKDROP_ART[theme as ArtTheme]?.[artKey];
+  const edge = BACKDROP_EDGE[theme as ArtTheme]?.[artKey] ?? '#000000';
+  // 原比例完整展示：短边铺满、长边完整保留并贴底，上方空隙用插画顶边色铺底
+  const artWidth = Math.min(width, height * BACKDROP_ART_RATIO);
+  const artHeight = artWidth / BACKDROP_ART_RATIO;
   return (
     <>
       {art && !artFailed ? (
-        <Image
-          source={art}
-          style={StyleSheet.absoluteFill}
-          resizeMode="cover"
-          onError={() => setArtFailed(true)}
-        />
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            styles.artFrame,
+            { backgroundColor: edge },
+          ]}
+        >
+          <Image
+            source={art}
+            style={{ width: artWidth, height: artHeight }}
+            resizeMode="contain"
+            onError={() => setArtFailed(true)}
+          />
+        </View>
       ) : (
         // 图片解码失败时的矢量兜底，保证背景不出现空白
         <SceneLayer
@@ -433,6 +451,11 @@ const styles = StyleSheet.create({
   },
   glow: {
     position: 'absolute',
+  },
+  artFrame: {
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
   },
   mist: {
     position: 'absolute',
