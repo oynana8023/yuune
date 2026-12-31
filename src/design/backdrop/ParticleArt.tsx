@@ -2,7 +2,6 @@ import React, { useId } from 'react';
 import Svg, {
   Circle,
   Defs,
-  Ellipse,
   LinearGradient,
   Path,
   RadialGradient,
@@ -18,13 +17,8 @@ function useArtId() {
   return useId().replace(/[^a-zA-Z0-9]/g, '');
 }
 
-/** 六角雪晶：主枝 + 侧枝 + 中心星点 */
-const FLAKE_PATH =
-  'M0 -9 L0 9 M-7.8 -4.5 L7.8 4.5 M-7.8 4.5 L7.8 -4.5 ' +
-  'M-3.4 -4.4 L-2 -5.9 M-3.4 -4.4 L-1.3 -8 M3.4 -4.4 L2 -5.9 M3.4 -4.4 L1.3 -8 ' +
-  'M-3.4 4.4 L-2 5.9 M-3.4 4.4 L-1.3 8 M3.4 4.4 L2 5.9 M3.4 4.4 L1.3 8 ' +
-  'M-5.9 -3.4 L-4.4 -2 M-8 -1.3 L-5.9 -3.4 M-5.9 3.4 L-4.4 2 M-8 1.3 L-5.9 3.4 ' +
-  'M5.9 -3.4 L4.4 -2 M8 -1.3 L5.9 -3.4 M5.9 3.4 L4.4 2 M8 1.3 L5.9 3.4';
+/** 柔焦六枝雪晶：去掉细碎侧枝，小尺寸下不再像尖刺贴纸 */
+const FLAKE_PATH = 'M0 -8 L0 8 M-6.9 -4 L6.9 4 M-6.9 4 L6.9 -4';
 
 /** 五裂枫叶（带锯齿与叶柄） */
 const LEAF_PATH =
@@ -49,14 +43,16 @@ export function SnowflakeArt({
 }) {
   return (
     <Svg width={size} height={size} viewBox="-11 -11 22 22">
-      <Circle cx={0} cy={0} r={2.2} fill={color} opacity={0.32} />
+      <Circle cx={0} cy={0} r={4.4} fill={color} opacity={0.14} />
       <Path
         d={FLAKE_PATH}
         stroke={color}
-        strokeWidth={1.15}
+        strokeWidth={0.9}
         strokeLinecap="round"
+        opacity={0.62}
         fill="none"
       />
+      <Circle cx={0} cy={0} r={1.4} fill={color} opacity={0.82} />
     </Svg>
   );
 }
@@ -79,7 +75,7 @@ export function MapleArt({
         strokeWidth={1.6}
         strokeLinecap="round"
         fill="none"
-        opacity={0.4}
+        opacity={0.25}
       />
     </Svg>
   );
@@ -101,7 +97,7 @@ export function PetalArt({
         strokeWidth={1.2}
         strokeLinecap="round"
         fill="none"
-        opacity={0.32}
+        opacity={0.22}
       />
     </Svg>
   );
@@ -153,12 +149,12 @@ export function MeteorArt({
         </RadialGradient>
         <LinearGradient id={`${id}flareH`} x1="0%" y1="0%" x2="100%" y2="0%">
           <Stop offset="0" stopColor={head} stopOpacity="0" />
-          <Stop offset="0.5" stopColor={head} stopOpacity="0.75" />
+          <Stop offset="0.5" stopColor={head} stopOpacity="0.35" />
           <Stop offset="1" stopColor={head} stopOpacity="0" />
         </LinearGradient>
         <LinearGradient id={`${id}flareV`} x1="0%" y1="0%" x2="0%" y2="100%">
           <Stop offset="0" stopColor={head} stopOpacity="0" />
-          <Stop offset="0.5" stopColor={head} stopOpacity="0.7" />
+          <Stop offset="0.5" stopColor={head} stopOpacity="0.3" />
           <Stop offset="1" stopColor={head} stopOpacity="0" />
         </LinearGradient>
       </Defs>
@@ -239,79 +235,20 @@ export function FireflyArt({
   const id = useArtId();
   const haloColor = dark ? '#D6F58C' : '#FFCF6B';
   const coreColor = dark ? '#F6FFD0' : '#FFF0B8';
-  const bodyColor = dark ? '#3A4A38' : '#6E6348';
-  const wingColor = dark ? '#E6F4D6' : '#FFF6E0';
   const cx = size / 2;
-  const cy = size / 2;
-  const bodyRx = Math.max(1.2, size * (compact ? 0.055 : 0.06));
-  const bodyRy = Math.max(2.2, size * (compact ? 0.11 : 0.12));
+  const coreR = Math.max(1.2, size * (compact ? 0.075 : 0.065));
   return (
     <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
       <Defs>
         <RadialGradient id={`${id}halo`} cx="50%" cy="50%" r="50%">
-          <Stop offset="0" stopColor={coreColor} stopOpacity="0.75" />
-          <Stop offset="0.32" stopColor={haloColor} stopOpacity="0.34" />
-          <Stop offset="0.7" stopColor={haloColor} stopOpacity="0.1" />
-          <Stop offset="1" stopColor={haloColor} stopOpacity="0" />
-        </RadialGradient>
-        <RadialGradient id={`${id}tail`} cx="50%" cy="50%" r="50%">
-          <Stop offset="0" stopColor={haloColor} stopOpacity="0.45" />
+          <Stop offset="0" stopColor={coreColor} stopOpacity="0.6" />
+          <Stop offset="0.3" stopColor={haloColor} stopOpacity="0.24" />
+          <Stop offset="0.68" stopColor={haloColor} stopOpacity="0.07" />
           <Stop offset="1" stopColor={haloColor} stopOpacity="0" />
         </RadialGradient>
       </Defs>
-      {/* 柔光光晕 */}
-      <Circle cx={cx} cy={cy} r={cx} fill={`url(#${id}halo)`} />
-      {/* 尾光点 */}
-      {!compact ? (
-        <>
-          <Circle
-            cx={cx - size * 0.16}
-            cy={cy + size * 0.16}
-            r={size * 0.08}
-            fill={`url(#${id}tail)`}
-          />
-          <Circle
-            cx={cx - size * 0.28}
-            cy={cy + size * 0.27}
-            r={size * 0.05}
-            fill={`url(#${id}tail)`}
-          />
-        </>
-      ) : null}
-      {/* 虫体与发光腹部 */}
-      <Ellipse
-        cx={cx}
-        cy={cy}
-        rx={bodyRx}
-        ry={bodyRy}
-        fill={bodyColor}
-        opacity={0.85}
-      />
-      <Circle
-        cx={cx}
-        cy={cy + bodyRy * 0.55}
-        r={Math.max(1.4, size * 0.085)}
-        fill={coreColor}
-      />
-      {/* 半透明双翅 */}
-      <Ellipse
-        cx={cx - bodyRx * 2.2}
-        cy={cy - bodyRy * 0.35}
-        rx={bodyRx * 2}
-        ry={bodyRy * 0.7}
-        fill={wingColor}
-        opacity={0.42}
-        transform={`rotate(-28 ${cx} ${cy})`}
-      />
-      <Ellipse
-        cx={cx + bodyRx * 2.2}
-        cy={cy - bodyRy * 0.35}
-        rx={bodyRx * 2}
-        ry={bodyRy * 0.7}
-        fill={wingColor}
-        opacity={0.42}
-        transform={`rotate(28 ${cx} ${cy})`}
-      />
+      <Circle cx={cx} cy={cx} r={cx} fill={`url(#${id}halo)`} />
+      <Circle cx={cx} cy={cx} r={coreR} fill={coreColor} opacity={0.9} />
     </Svg>
   );
 }

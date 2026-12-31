@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  Image,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -20,6 +21,7 @@ import {
 } from '../../core/settings/SettingsProvider';
 import { motionEnabled } from '../motion';
 import { useTheme } from '../theme';
+import { BACKDROP_ART, type ArtTheme } from '../backdrop/BackdropArt';
 import { BackdropParticles } from '../backdrop/BackdropParticles';
 import { dockTint } from '../backdrop/dockTint';
 import { SceneLayer } from '../backdrop/SceneLayer';
@@ -123,8 +125,8 @@ function SceneMist({
         <Defs>
           <LinearGradient id={`${uid}mist`} x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor={tint} stopOpacity="0" />
-            <Stop offset="0.55" stopColor={tint} stopOpacity="0.14" />
-            <Stop offset="1" stopColor={tint} stopOpacity="0.32" />
+            <Stop offset="0.55" stopColor={tint} stopOpacity="0.08" />
+            <Stop offset="1" stopColor={tint} stopOpacity="0.18" />
           </LinearGradient>
         </Defs>
         <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${uid}mist)`} />
@@ -133,7 +135,7 @@ function SceneMist({
   );
 }
 
-/** 一层完整的背景：静态矢量场景 + 近地薄雾 + 动态粒子。 */
+/** 一层完整的背景：AI 定制插画（远中近景）+ 近地薄雾 + 代码粒子。 */
 function SceneBlock({
   theme,
   dark,
@@ -144,17 +146,30 @@ function SceneBlock({
   motion,
   weight,
 }: SceneBlockProps) {
+  const [artFailed, setArtFailed] = useState(false);
+  useEffect(() => setArtFailed(false), [theme, dark]);
   if (theme === 'none') {
     return null;
   }
+  const art = BACKDROP_ART[theme as ArtTheme]?.[dark ? 'dark' : 'light'];
   return (
     <>
-      <SceneLayer
-        theme={theme}
-        mode={dark ? 'dark' : 'light'}
-        landscape={landscape}
-        aspect={aspect}
-      />
+      {art && !artFailed ? (
+        <Image
+          source={art}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          onError={() => setArtFailed(true)}
+        />
+      ) : (
+        // 图片解码失败时的矢量兜底，保证背景不出现空白
+        <SceneLayer
+          theme={theme}
+          mode={dark ? 'dark' : 'light'}
+          landscape={landscape}
+          aspect={aspect}
+        />
+      )}
       <SceneMist theme={theme} dark={dark} height={height} motion={motion} />
       <BackdropParticles
         theme={theme}
@@ -243,7 +258,8 @@ function AmbientGlow({
   }, [a, b, motion]);
 
   const size = Math.max(width, height) * 1.15;
-  const glowOpacity = dark ? 0.3 : 0.15;
+  // 插画本身已有空气透视，光晕只做极轻的动态补充，不喧宾夺主
+  const glowOpacity = dark ? 0.14 : 0.08;
   const topShift = a.interpolate({ inputRange: [0, 1], outputRange: [0, -26] });
   const sideShift = b.interpolate({ inputRange: [0, 1], outputRange: [0, 22] });
   const topOpacity = a.interpolate({
@@ -360,7 +376,7 @@ export function AmbientBackdrop({ intensity = 1 }: AmbientBackdropProps) {
   const dark = mode === 'dark';
   const motion = motionEnabled(reducedMotion);
   const weight = Math.min(1, Math.max(0, intensity));
-  const opacity = 0.62 + 0.38 * weight;
+  const opacity = 0.84 + 0.16 * weight;
 
   const blockProps = useMemo(
     () => ({

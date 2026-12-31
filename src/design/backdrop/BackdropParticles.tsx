@@ -201,9 +201,9 @@ function SnowField({ height, dark, motion, intensity }: FieldProps) {
   const k = Math.max(0.5, Math.min(1, 0.55 + intensity * 0.45));
   const items = useMemo<SnowItem[]>(() => {
     const list: SnowItem[] = [];
-    const far = Math.round(14 * k);
-    const mid = Math.round(16 * k);
-    const near = Math.round(6 * k);
+    const far = Math.round(10 * k);
+    const mid = Math.round(11 * k);
+    const near = Math.round(4 * k);
     for (let i = 0; i < far; i++) {
       list.push({
         x: rand(0, 100),
@@ -225,7 +225,7 @@ function SnowField({ height, dark, motion, intensity }: FieldProps) {
         phase: Math.random(),
         sway: rand(8, 18),
         swayDur: rand(3600, 6200),
-        opacity: rand(0.55, 0.9),
+        opacity: rand(0.42, 0.75),
       });
     }
     for (let i = 0; i < near; i++) {
@@ -237,7 +237,7 @@ function SnowField({ height, dark, motion, intensity }: FieldProps) {
         phase: Math.random(),
         sway: rand(14, 24),
         swayDur: rand(3000, 5000),
-        opacity: rand(0.82, 1),
+        opacity: rand(0.62, 0.88),
       });
     }
     return list;
@@ -504,7 +504,7 @@ function SakuraField({ width, height, dark, motion, intensity }: FieldProps) {
     add(Math.round(5 * k), 10, 14);
     add(Math.round(8 * k), 15, 20);
     add(Math.round(4 * k), 22, 30);
-    const floaters = Math.round(4 * k);
+    const floaters = Math.round(3 * k);
     for (let i = 0; i < floaters; i++) {
       list.push({
         x: rand(0, 70),
@@ -610,7 +610,7 @@ function FireflyField({ dark, motion, intensity }: FieldProps) {
   const k = Math.max(0.5, Math.min(1, 0.55 + intensity * 0.45));
   const items = useMemo<FlyItem[]>(() => {
     const list: FlyItem[] = [];
-    const count = Math.round(24 * k);
+    const count = Math.round(18 * k);
     for (let i = 0; i < count; i++) {
       const near = Math.random() < 0.34;
       list.push({

@@ -218,3 +218,45 @@ describe('背景落点反馈与薄雾', () => {
     });
   });
 });
+
+describe('AI 定制背景插画', () => {
+  const { existsSync } = require('fs');
+
+  it('六套主题 × 深浅色共 12 张静态插画全部随包提供', () => {
+    const themes = [
+      'snow',
+      'sakura',
+      'maple',
+      'rain',
+      'firefly',
+      'meteor',
+    ];
+    for (const theme of themes) {
+      for (const mode of ['light', 'dark']) {
+        expect(existsSync(join(root, `src/assets/backdrop/${theme}_${mode}.jpg`))).toBe(
+          true,
+        );
+      }
+    }
+    const art = read('src/design/backdrop/BackdropArt.ts');
+    expect(art).toContain('export const BACKDROP_ART');
+    expect(art.match(/require\('\.\.\/\.\.\/assets\/backdrop\//g) || []).toHaveLength(12);
+  });
+
+  it('主路径直接绘制插画，矢量场景只作为解码失败兜底', () => {
+    const backdrop = read('src/design/components/AmbientBackdrop.tsx');
+    expect(backdrop).toContain('BACKDROP_ART[theme as ArtTheme]');
+    expect(backdrop).toContain('resizeMode="cover"');
+    expect(backdrop).toContain('onError={() => setArtFailed(true)}');
+    // 光晕与薄雾已调轻，不再压过插画本身
+    expect(backdrop).toContain('const glowOpacity = dark ? 0.14 : 0.08;');
+  });
+
+  it('粒子美术克制：柔焦雪晶、柔光萤火、淡化的叶脉与星芒', () => {
+    const art = read('src/design/backdrop/ParticleArt.tsx');
+    expect(art).toContain('柔焦六枝雪晶');
+    expect(art).not.toContain('M-3.4 -4.4 L-2 -5.9');
+    expect(art).toContain('stopOpacity="0.6"');
+    expect(art).not.toContain('<Ellipse');
+  });
+});

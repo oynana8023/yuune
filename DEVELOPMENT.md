@@ -124,7 +124,8 @@ docs/          展示素材
 - **触感反馈**：`design/haptics.ts` 统一 `haptic(kind)`（light / tick / medium），经 `YuuneNativeModule.haptic` 走 `View.performHapticFeedback`（零权限、尊重系统开关，测试环境短路）；接入返回、底栏切页、mini 播放、播放 / 上下曲、设置分段与开关、舞台顶栏与收藏 / 更多。
 - **空态 / 加载 / 错误三态**：新增 `design/components/StateView.tsx`（`LoadingState` 转圈 + 说明、`ErrorState` 复用空态骨架并切 `tone="danger"` + 默认「重试」），图标库补 `alert`；库页 / 音乐页 / 搜索首屏 / 合集页 / 歌词预览全部改用统一组件；空态文案统一为「还没有…」口径（不再混用「暂无」）。
 - **四套舞台美术统一**（`PlayerStageThemes.tsx`）：顶栏四套都用带主题淡描边的圆形按钮；播控两侧收藏 / 更多统一加 `sideCircle` 底；头部封面缩略图抽为 `CoverThumb`（56 / 圆角 14 / 3px 描边，仅换色）；歌名统一 800 字重 + 0.2 字距、歌手统一 12.5 号 + 500 字重 + 3px 上间距。
-- **背景氛围**：`AmbientBackdrop` 主题切换交叉淡入（保留旧层 420ms）+ 双径向 `AmbientGlow` 呼吸漂移；`BackdropParticles` 统一风场 `WIND_BIAS = 0.36`、近景 `halo` 柔光、雪 / 枫叶 / 花瓣经 `fallOpacity`（0.88→1 段）落地淡出；`SceneMist` 为每个主题在屏幕底部铺一层主题色薄雾并缓慢呼吸，接住落下的粒子。
+- **AI 定制背景插画**：弃用原「原型录制 + 矢量升级」的简笔 SVG 场景（雪人、三角松树等造型简陋），改为 6 主题 × 深浅色共 12 张 AI 生成插画（`src/assets/backdrop/{theme}_{mode}.jpg`，720×1260 渐进式 JPEG，总计约 1.1 MB，经 `BackdropArt.ts` 静态打包）；统一低饱和编辑插画风格，上半部留白给 UI、下半部按空气透视分层远景山脊 / 中景林木屋舍 / 近景地景，无人物 / 雪人 / 文字 / 花哨光效；`AmbientBackdrop` 以 `resizeMode="cover"` 绘制插画，图片解码失败时才回退旧版 `SceneLayer` 矢量兜底。
+- **背景氛围与粒子精修**：主题切换交叉淡入（保留旧层 420ms）+ 极轻的双径向 `AmbientGlow` 呼吸漂移（浅 0.08 / 深 0.14，不压过插画）；`ParticleArt` 雪晶改为柔焦六枝、萤火改为柔光点、叶脉与星芒淡化；`BackdropParticles` 降低粒子密度与不透明度、统一风场 `WIND_BIAS = 0.36`、近景 `halo` 柔光、雪 / 枫叶 / 花瓣经 `fallOpacity`（0.88→1 段）落地淡出；`SceneMist` 为屏幕底部铺一层更轻的主题色薄雾并缓慢呼吸，接住落下的粒子。
 - **危险操作二次确认**：删除歌单（`deleteVisible`）、卸载插件（`removeTarget`）先弹 `ActionSheet`，danger 项带「不可恢复」提示，与「清空本地数据」保持同一确认语言。
 - **测试**：新增 `__tests__/designPolish.test.js`（返回键 / 触感 / 背景 / 设置页 / 三态 / 确认 / 舞台统一 / 落地淡出与薄雾）；`settingsScreen.test.tsx` 改写为默认展开外观 + 手风琴逐组展开。
 
