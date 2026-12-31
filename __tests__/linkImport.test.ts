@@ -199,9 +199,12 @@ describe('音源匹配评分', () => {
     expect(result.ranked[0].titleSim).toBeGreaterThan(0.82);
   });
 
-  it('时长差 >15s 记 0 分', () => {
-    expect(durationSimilarity(200000, 260000)).toBe(0);
+  it('时长误差 5 秒内记满分，5~15 秒扣分，超过 15 秒记 0', () => {
     expect(durationSimilarity(200000, 201000)).toBe(1);
+    expect(durationSimilarity(200000, 205000)).toBe(1);
+    expect(durationSimilarity(200000, 210000)).toBeCloseTo(0.5, 5);
+    expect(durationSimilarity(200000, 215000)).toBe(0);
+    expect(durationSimilarity(200000, 260000)).toBe(0);
   });
 
   it('无候选返回 none', () => {
@@ -767,6 +770,67 @@ describe('播放时按需匹配', () => {
     );
     expect(chosen?.artist).toBe('音乐搬运工');
     expect(chosen?.raw?.uploader).toBe('音乐搬运工');
+  });
+
+  it('时长误差超过 15 秒的候选直接排除，宁可未找到也不播错版本', async () => {
+    const chosen = await matchPendingTrack(
+      { title: '晴天', artist: '周杰伦', durationMs: 269000 },
+      async () => [
+        {
+          pluginId: 'yuune',
+          pluginName: '予音',
+          tracks: [makeTrack('晴天', '周杰伦', 200)],
+        },
+      ],
+    );
+    expect(chosen).toBeNull();
+  });
+
+  it('多个候选时按 5 秒时长误差优先选同版本', async () => {
+    const chosen = await matchPendingTrack(
+      { title: '晴天', artist: '周杰伦', durationMs: 269000 },
+      async () => [
+        {
+          pluginId: 'yuune',
+          pluginName: '予音',
+          tracks: [
+            makeTrack('晴天', '周杰伦', 258),
+            makeTrack('晴天', '周杰伦', 270),
+          ],
+        },
+      ],
+    );
+    expect(chosen?.duration).toBe(270);
+  });
+
+  it('首屏没有合格候选时翻第二页继续找', async () => {
+    const pages: number[] = [];
+    const chosen = await matchPendingTrack(
+      { title: '晴天', artist: '周杰伦', durationMs: 269000 },
+      async (_keyword: string, page = 1) => {
+        pages.push(page);
+        return [
+          {
+            pluginId: 'yuune',
+            pluginName: '予音',
+            tracks:
+              page === 2
+                ? [makeTrack('晴天', '周杰伦', 269)]
+                : [makeTrack('两只老虎', '儿歌', 60)],
+          },
+        ];
+      },
+    );
+    expect(pages).toEqual([1, 2]);
+    expect(chosen?.duration).toBe(269);
+  });
+
+  it('待匹配曲目在曲目菜单里由用户手动「重新匹配音源」，选定后回填歌单', () => {
+    const { readFileSync } = require('fs');
+    const menu = readFileSync('src/features/track/TrackMenuProvider.tsx', 'utf-8');
+    expect(menu).toContain('重新匹配音源');
+    expect(menu).toContain("targetTrack.source === 'pending'");
+    expect(menu).toContain('resolvePendingTrack(track.id, resolved)');
   });
 
   it('搜索异常时安全返回 null', async () => {

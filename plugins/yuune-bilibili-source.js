@@ -866,7 +866,7 @@ function formatItem(r, query, mode) {
     artwork: pic,
     duration: dur * 1000,
     rawTitle: rawTitle,
-    description: String(desc).slice(0, 200),
+    description: String(desc).slice(0, 400),
     tags: tags,
     playCount: play,
     pubDate: r.pubdate || 0,
@@ -1292,7 +1292,7 @@ async function getLyric(musicItem) {
   yuune.defineSource({
     id: 'yuune.bilibili',
     name: 'B站免费音源',
-    version: '4.6.0',
+    version: '4.6.1',
     author: '予音原生音源',
     description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 合集二级页 · 三源歌词 · WBI签名/自适应限速 · 点击即播',
     search: search,

@@ -57,6 +57,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
     addToPlaylist,
     removeFromPlaylist,
     createPlaylist,
+    resolvePendingTrack,
   } = useLibrary();
   const { currentTrack, playNext, playTrack, replaceCurrentTrack, showNotice } =
     usePlayer();
@@ -162,6 +163,10 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
       setSourceError(null);
       try {
         const resolved = await resolveTrack(candidate);
+        // 待匹配曲目由用户在这里手动选定音源：结果回填歌单，之后不再重复自动匹配
+        if (track.source === 'pending') {
+          resolvePendingTrack(track.id, resolved);
+        }
         if (track.id === currentTrack?.id) {
           await replaceCurrentTrack(resolved);
         } else {
@@ -177,6 +182,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
     },
     [
       resolveTrack,
+      resolvePendingTrack,
       currentTrack,
       replaceCurrentTrack,
       playTrack,
@@ -202,6 +208,8 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
       ? targetTrack?.title ?? '曲目操作'
       : submenu === 'playlist'
       ? '添加到歌单'
+      : targetTrack?.source === 'pending'
+      ? '重新匹配音源'
       : '同歌换源';
 
   const renderRow = (
@@ -288,9 +296,13 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                   },
                   { icon: 'plus' },
                 )}
-                {renderRow('同歌换源', () => setSubmenu('source'), {
-                  icon: 'swap',
-                })}
+                {targetTrack.source === 'pending'
+                  ? renderRow('重新匹配音源', () => setSubmenu('source'), {
+                      icon: 'swap',
+                    })
+                  : renderRow('同歌换源', () => setSubmenu('source'), {
+                      icon: 'swap',
+                    })}
                 {targetTrack.source === 'local'
                   ? renderRow(
                       '查看歌手',

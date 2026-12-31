@@ -921,19 +921,24 @@ function bigramSimilarity(a: string, b: string): number {
   return (2 * inter) / (setA.size + setB.size);
 }
 
-/** 时长相似度：差 ≤2s 记满分，差距越大越低，超过 15s 记 0 */
+/** 时长误差在 5 秒内视为同一版本 */
+export const DURATION_TOLERANCE_MS = 5000;
+/** 时长误差超过 15 秒视为不同版本（或含大段片头片尾），直接排除 */
+export const DURATION_REJECT_MS = 15000;
+
+/** 时长相似度：差 ≤5s 记满分，5~15s 线性递减，超过 15s 记 0 */
 export function durationSimilarity(aMs: number, bMs: number): number {
   if (!aMs || !bMs) {
     return 0.4; // 有一方没有时长：给中性偏低的分，不直接判死
   }
-  const diff = Math.abs(aMs - bMs) / 1000;
-  if (diff <= 2) {
+  const diff = Math.abs(aMs - bMs);
+  if (diff <= DURATION_TOLERANCE_MS) {
     return 1;
   }
-  if (diff >= 15) {
+  if (diff >= DURATION_REJECT_MS) {
     return 0;
   }
-  return 1 - (diff - 2) / 13;
+  return 1 - (diff - DURATION_TOLERANCE_MS) / (DURATION_REJECT_MS - DURATION_TOLERANCE_MS);
 }
 
 /**
@@ -1017,7 +1022,7 @@ function artistSimilarity(
   return sim >= 0.6 ? sim : 0.4;
 }
 
-/** 对候选做加权评分：标题 0.55 / 歌手 0.25 / 时长 0.2 */
+/** 对候选做加权评分：标题 0.45 / 歌手 0.25 / 时长 0.3（时长为关键项，5 秒内满分） */
 export function scoreCandidate<T extends MatchCandidateInfo>(
   shared: MatchCandidateInfo,
   candidate: T,
@@ -1033,7 +1038,7 @@ export function scoreCandidate<T extends MatchCandidateInfo>(
     candidate.extra ?? '',
   );
   const durationSim = durationSimilarity(shared.durationMs ?? 0, candidate.durationMs ?? 0);
-  const score = titleSim * 0.55 + artistSim * 0.25 + durationSim * 0.2;
+  const score = titleSim * 0.45 + artistSim * 0.25 + durationSim * 0.3;
   return { candidate, score, titleSim, artistSim, durationSim };
 }
 

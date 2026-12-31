@@ -117,6 +117,14 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.20 时长优先匹配与手动重新匹配入口（v0.60.0）
+
+- **5 秒容差**：`durationSimilarity` 改为误差 ≤5 秒记满分（`DURATION_TOLERANCE_MS`），5~15 秒线性递减至 0，≥15 秒记 0（`DURATION_REJECT_MS`）；评分权重调整为标题 0.45 / 歌手 0.25 / 时长 0.3，使时长成为关键匹配项。
+- **时长硬门槛**：`matchPendingTrack` 中任一方有时长且误差 >15 秒的候选直接排除，不参与评分；首屏（第 1 页）没有合格候选时自动翻第 2 页再评；整组候选都被排除时返回 null（提示未找到），不播错版本。
+- **详情文字纳入匹配**：`candidateExtra` 改为聚合 `track.raw` 中除标识/资源地址外的全部文字字段（标题、歌手、原始标题、UP 主、标签、简介、详情页字段），单字段截 600 字、总长 3000 字。B 站音源 `description` 截断由 200 放宽到 400（v4.6.1，已同步 `builtinSources.ts`）。
+- **手动匹配入口**：待匹配（`pending`）曲目在曲目菜单显示「重新匹配音源」，点击进入同歌换源候选列表由用户自选，选定后调用 `resolvePendingTrack` 回填歌单；已匹配曲目仍为「同歌换源」。自动匹配不提供候选选择步骤。
+- **测试**：新增时长 5 秒边界、超 15 秒直接排除、多候选按时长选同版本、翻第二页、曲目菜单入口断言，共 258 项全绿。
+
 ### 3.19 B站音源歌手识别与匹配评分（v0.59.0）
 
 - **问题**：B站音源的 `artist` 取自视频作者（UP 主名），不是演唱者；导入歌单里的歌手是原唱名，`scoreCandidate` 拿两者做二元组相似度几乎为 0，导致正确结果被判低分而匹配不上。
