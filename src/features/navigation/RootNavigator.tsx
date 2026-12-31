@@ -31,6 +31,7 @@ import { PluginsScreen } from '../plugins/PluginsScreen';
 import { PlaylistScreen } from '../playlist/PlaylistScreen';
 import { RecapScreen } from '../recap/RecapScreen';
 import { SearchScreen } from '../search/SearchScreen';
+import { LinkImportScreen } from '../import/LinkImportScreen';
 import { SourceCollectionScreen } from '../search/SourceCollectionScreen';
 import { SettingsScreen } from '../settings/SettingsScreen';
 import { TrackMenuProvider } from '../track/TrackMenuProvider';
@@ -132,6 +133,9 @@ export function RootNavigator() {
     }
     if (route.name === 'lyricPicker') {
       return <LyricPickerScreen />;
+    }
+    if (route.name === 'linkImport') {
+      return <LinkImportScreen />;
     }
     if (route.name === 'search') {
       return <SearchScreen inStack />;

@@ -117,6 +117,13 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.14 第三方分享链接导入 + 六套差异化 Logo（v0.53.0）
+
+- **链接导入歌单**：搜索页新增「粘贴好友分享的歌单链接，一键导入」入口（`linkImport` 路由）。`src/core/import/linkImport.ts` 内置酷狗 H5 签名（盐 `NVPh5oo7…`、参数字母序、**`k=v` 对之间无 `&` 分隔**——通过无头浏览器 hook 官方 `@kg_request` chunk 破案）与 MD5（自移植 blueimp 实现，不引入 crypto-js）。支持 `t1.kugou.com` 短链展开（RN fetch 跟随重定向读 `response.url`）→ `/v5/special/info_v2` 歌单元数据（名称/创建者/封面）→ `/v2/get_other_list_file` 分页拉全歌曲。
+- **音源匹配**：`matchSharedSong` 用标题/歌手归一化（去括号附注、Live/feat）+ 模糊相似度 + 时长差（>15s 记 0 分）对 B 站音源候选评分；总分 ≥0.78 且标题相似 ≥0.82 自动匹配，其余进入人工确认列表（可换候选、可跳过）。
+- **导入界面**：`LinkImportScreen` 分「粘贴 → 识别 → 逐首匹配 → 确认入歌单」四阶段，已匹配走主题色徽章，未找到的允许手动搜索指定。
+- **六套差异化 Logo**：light 保留经典「猫扑蝴蝶」，其余五套各自独立创意概念——dark 月牙酣眠、sakura 樱枝探头、mint 茶杯窝猫、amber 黑胶耳机、midnight 星窗望月；同一 matte 编辑插画质感、只换色调基调，全部保持猫与背景强对比以兼容通知栏剪影提取；mipmap 60 张与 512² JPEG 重新生成（每张 26~36 KB）。
+
 ### 3.13 启动页背景与 AI 重绘 Logo（v0.52.0）
 
 - **启动页背景**：`SplashGate` 读取 JS 持久化设置（SharedPreferences `yuune_store` / `yuune.settings.v1` 的 `appearance.backdropTheme` + `themeMode`，system 按系统深浅色解析），把对应 `src_assets_backdrop_{theme}_{mode}` 随包插画以 `CENTER_CROP` 铺满启动页，中央叠当前 Logo；首次启动无存档、主题为 none 或资源缺失时退回 Logo 主色纯背景（兜底色先铺，绝不白屏）。启动页与首屏背景从此无缝衔接。

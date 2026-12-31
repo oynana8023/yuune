@@ -27,6 +27,7 @@ import type { Track } from '../../core/types';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BackButton } from '../../design/components/BackButton';
 import { EmptyState } from '../../design/components/EmptyState';
+import { haptic } from '../../design/haptics';
 import { LoadingState } from '../../design/components/StateView';
 import { Icon } from '../../design/components/Icon';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
@@ -596,6 +597,23 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
               </Pressable>
             ) : null}
           </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="打开链接导入"
+            onPress={() => {
+              haptic('light');
+              navigation.push({ name: 'linkImport' });
+            }}
+            style={({ pressed }) => [
+              styles.linkImportRow,
+              { opacity: pressed ? 0.7 : 1 },
+            ]}
+          >
+            <Icon name="refresh" size={14} color={colors.accent} />
+            <Text style={[styles.linkImportText, { color: colors.accent }]}>
+              粘贴好友分享的歌单链接，一键导入
+            </Text>
+          </Pressable>
         </View>
 
         {!query.trim() ? (
@@ -799,6 +817,20 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
+  },
+  linkImportRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: space[12],
+    alignSelf: 'flex-start',
+    paddingHorizontal: space[8],
+    paddingVertical: space[4],
+    borderRadius: 999,
+  },
+  linkImportText: {
+    fontSize: 12.5,
+    fontWeight: '600',
   },
   header: {
     paddingHorizontal: space[20],
