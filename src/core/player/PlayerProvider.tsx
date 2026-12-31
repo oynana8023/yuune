@@ -62,6 +62,8 @@ const PREPARE_WINDOW = 3;
 const PREFETCH_INITIAL_DELAY_MS = 750;
 /** 每预解析并追加一首后的间隔，保证用户随时点歌/搜索都能快速插队。 */
 const PREFETCH_PACE_MS = 500;
+/** 待匹配曲目连续找不到音源时，最多自动跳过这么多首后停下提示。 */
+const MAX_PENDING_AUTO_SKIP = 5;
 /** 音源风控 / 限流类错误：命中后停止继续预解析与换源，避免继续撞墙放大风控。 */
 const PLAY_RISK_ERROR_RE =
   /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit|暂时繁忙|受限/i;
@@ -188,6 +190,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
    * 自动跳过时排除它们，避免在几个坏文件之间无限循环；用户重新点歌时清空。
    */
   const failedLocalRef = useRef<Set<string>>(new Set());
+  /** 连续因「未找到可播放音源」自动跳过的待匹配曲目计数，成功播放后清零 */
+  const pendingSkipRef = useRef(0);
 
   const applyStatus = useCallback((next: PlaybackStatus) => {
     statusRef.current = next;
@@ -598,6 +602,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // 原生队列只提交「起始曲目」这一项已解析项，后续由 extendNativeQueue 顺序追加，
         // 保证原生下标与 App 全量队列下标始终一一对应（原生 index 0 == App startIndex）。
         await playerPlayQueue([startTrack], 0, true, startPosition);
+        pendingSkipRef.current = 0;
         logInfo(
           'Play/request',
           `#${requestId} 已提交原生播放窗口 base=${prepared.startIndex} position=${startPosition} | ${describeTrack(startTrack)}`,
@@ -631,6 +636,33 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           `#${requestId} 播放请求失败 | ${describeTrack(startTrackForLog)}`,
           error,
         );
+        // 待匹配曲目在所有音源里都找不到时自动跳到下一首，避免整张歌单卡在一首没源的歌上；
+        // 连续多首都失败就停下并说明，避免一口气发出大量搜索请求。
+        if (
+          startTrackForLog?.source === 'pending' &&
+          message === '未找到可播放音源'
+        ) {
+          const nextIndex = safeStart + 1;
+          const attempt = pendingSkipRef.current + 1;
+          if (nextIndex < tracks.length && attempt <= MAX_PENDING_AUTO_SKIP) {
+            pendingSkipRef.current = attempt;
+            logWarn(
+              'Play/recover',
+              `待匹配曲目未找到音源，自动跳下一首 index=${safeStart} -> ${nextIndex} | ${describeTrack(startTrackForLog)}`,
+            );
+            if (attempt === 1) {
+              showNotice('未找到可播放音源，已自动跳过');
+            }
+            void playTracks(tracks, nextIndex);
+            return;
+          }
+          pendingSkipRef.current = 0;
+          if (attempt > MAX_PENDING_AUTO_SKIP) {
+            showNotice(
+              `连续 ${MAX_PENDING_AUTO_SKIP} 首未找到可播放音源，已停止自动跳过`,
+            );
+          }
+        }
         nativeLoadedRef.current = false;
         nativeBaseRef.current = -1;
         nativeCountRef.current = 0;

@@ -71,7 +71,7 @@ describe('searchEverything', () => {
 describe('pickSourceCandidates', () => {
   const target = track('plugin:a:1', '晴天', '周杰伦');
 
-  it('prefers exact title and artist matches', () => {
+  it('ranks exact title and artist matches first and keeps other versions selectable', () => {
     const groups = [
       {
         pluginId: 'b',
@@ -83,8 +83,29 @@ describe('pickSourceCandidates', () => {
       },
     ];
     const candidates = pickSourceCandidates(groups, target);
-    expect(candidates).toHaveLength(1);
     expect(candidates[0].id).toBe('plugin:b:2');
+    expect(candidates.map(item => item.id)).toContain('plugin:b:1');
+  });
+
+  it('keeps UGC candidates whose artist field is the uploader name', () => {
+    const groups = [
+      {
+        pluginId: 'yuune.bilibili',
+        pluginName: 'B站免费音源',
+        tracks: [
+          {
+            ...track('plugin:yuune.bilibili:BV1', '周杰伦 晴天', '音乐搬运工'),
+            duration: 269,
+            raw: { rawTitle: '【4K】周杰伦《晴天》', uploader: '音乐搬运工' },
+          },
+          track('plugin:yuune.bilibili:BV2', '两只老虎', '儿歌'),
+        ],
+      },
+    ];
+    const candidates = pickSourceCandidates(groups, target);
+    expect(candidates.map(item => item.id)).toEqual([
+      'plugin:yuune.bilibili:BV1',
+    ]);
   });
 
   it('falls back to all tracks when nothing matches exactly', () => {

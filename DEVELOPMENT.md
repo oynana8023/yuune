@@ -117,6 +117,16 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.21 导入匹配链路收尾修补（v0.61.0）
+
+- **待匹配曲目 id 唯一化**：`LinkImportScreen` 每次导入生成 `batch = Date.now().toString(36)`，id 改为 `pending:${batch}:${index}`；此前 id 含歌单名与序号，同一链接导入两次会撞 id，回填 / 移除会串歌单。
+- **回填覆盖收藏夹**：`resolvePendingTrack` 同时替换 `playlists` 与 `favorites` 里的待匹配条目。
+- **回填 id 与播放状态一致**：`PluginProvider.resolveTrack` 的 pending 分支返回 `id: track.id`（保留待匹配 id）、`resolved: true`、`resolvedAt`、`originalUri: ''`；`TrackMenuProvider` 手动选定候选后同样沿用原 id。歌单、队列、收藏用同一个 id 对齐，且 10 分钟后 `needsTrackResolution` 能按 `pluginRaw` 重新解析过期地址。
+- **播放失败自动跳过**：`PlayerProvider.playTracks` 捕获「未找到可播放音源」且起始曲目为 pending 时，自动改播 `index + 1`，连续跳过上限 `MAX_PENDING_AUTO_SKIP = 5`，成功播放后清零；首次跳过提示「未找到可播放音源，已自动跳过」，达上限提示后停在错误状态。
+- **手动重新匹配候选质量**：`pickSourceCandidates` 改为复用 `scoreCandidate` + `candidateExtra` 按匹配评分排序取前 12 条（不再要求标题逐字相等，UGC 标题带歌手名也能进候选），同分时标题精确匹配优先；候选行副标题由音源 id 改为「歌手 · 时长」。
+- **本地曲库匹配同步适配**：`enrichment.scoreLocalCandidate` 的标题 / 歌手评分改用 `titleSimilarity` 与 `artistSimilarity`（含候选 raw 文本），本地文件匹配 B 站类候选时不再因 UP 主名丢分。
+- **测试**：新增候选排序、UGC 候选、导入 id 唯一、收藏回填、resolved 标记与自动跳过断言，共 264 项全绿。
+
 ### 3.20 时长优先匹配与手动重新匹配入口（v0.60.0）
 
 - **5 秒容差**：`durationSimilarity` 改为误差 ≤5 秒记满分（`DURATION_TOLERANCE_MS`），5~15 秒线性递减至 0，≥15 秒记 0（`DURATION_REJECT_MS`）；评分权重调整为标题 0.45 / 歌手 0.25 / 时长 0.3，使时长成为关键匹配项。

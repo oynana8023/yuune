@@ -13,6 +13,7 @@
  * mid 只用于接口身份标识，随机生成一次并持久化即可。
  */
 import { md5 } from './md5';
+import type { Track } from '../types';
 
 /** 酷狗 H5 接口固定盐值（来自分享页 @kg_request chunk） */
 const KUGOU_SALT = 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt';
@@ -945,10 +946,29 @@ export function durationSimilarity(aMs: number, bMs: number): number {
  * 宽松归一化：只去掉空白与标点、转小写，保留括号里的内容。
  * 用于判断歌手名是否出现在候选的整段文本里（标题 / 标签 / 简介 / UP主名）。
  */
-export function normalizeLoose(text: string): string {
+function normalizeLoose(text: string): string {
   return String(text || '')
     .toLowerCase()
     .replace(/[\s:：·・\-—_/~,，。.、'’"“”!！?？|｜()（）【】[]《》]+/g, '');
+}
+
+/**
+ * 候选可检索文本：标题、歌手、原始标题、UP 主名、标签、简介，以及详情页摊平的其它文字字段。
+ * B 站音源的 artist 是 UP 主名而非演唱者，真正歌手往往写在标题/标签/简介里，
+ * 这些字段在插件运行时被摊平进 track.raw，这里聚起来交给匹配评分与换源候选排序。
+ */
+const RAW_SKIP_KEYS = /^(id|bvid|aid|cid|_cid|artwork|cover|uri|url|headers|pluginRaw)$/i;
+
+export function candidateExtra(track: Track): string {
+  const raw = track.raw ?? {};
+  const parts: string[] = [track.title, track.artist];
+  for (const [key, value] of Object.entries(raw)) {
+    if (RAW_SKIP_KEYS.test(key) || typeof value !== 'string' || !value) {
+      continue;
+    }
+    parts.push(value.slice(0, 600));
+  }
+  return parts.join(' ').slice(0, 3000);
 }
 
 export interface MatchCandidateInfo {
@@ -976,7 +996,7 @@ export interface MatchScore<T extends MatchCandidateInfo = MatchCandidateInfo> {
  * UGC 音源的标题常写成「歌手 歌名」「歌手 - 歌名 高音质」，归一化后歌名是候选标题的子串，
  * 纯二元组相似度会把这种正确结果压到 0.5 以下，因此包含时按长度余量给 0.84~0.97。
  */
-function titleSimilarity(sharedTitle: string, candTitle: string): number {
+export function titleSimilarity(sharedTitle: string, candTitle: string): number {
   if (!sharedTitle || !candTitle) {
     return 0;
   }
@@ -1003,7 +1023,7 @@ function titleSimilarity(sharedTitle: string, candTitle: string): number {
  * B 站等 UGC 音源的 artist 是 UP 主名（「音乐搬运工」），不能拿它和原唱比对；
  * 查不到歌手名时给中性偏低的 0.4，不因为「歌手对不上」直接否掉一个标题、时长都对的结果。
  */
-function artistSimilarity(
+export function artistSimilarity(
   sharedArtist: string,
   candArtist: string,
   extraText: string,

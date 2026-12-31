@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { useLibrary } from '../../core/library/LibraryProvider';
+import { formatTime } from '../../core/lyrics';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import { isCollectionTrack } from '../../core/plugins/yuuneRuntime';
@@ -163,14 +164,17 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
       setSourceError(null);
       try {
         const resolved = await resolveTrack(candidate);
-        // 待匹配曲目由用户在这里手动选定音源：结果回填歌单，之后不再重复自动匹配
+        // 待匹配曲目由用户在这里手动选定音源：结果回填歌单，之后不再重复自动匹配；
+        // 沿用原待匹配 id，歌单、队列、收藏三处保持同一个 id
+        const chosen =
+          track.source === 'pending' ? { ...resolved, id: track.id } : resolved;
         if (track.source === 'pending') {
-          resolvePendingTrack(track.id, resolved);
+          resolvePendingTrack(track.id, chosen);
         }
         if (track.id === currentTrack?.id) {
-          await replaceCurrentTrack(resolved);
+          await replaceCurrentTrack(chosen);
         } else {
-          await playTrack(resolved);
+          await playTrack(chosen);
         }
         showNotice('已切换音源');
         close();
@@ -476,7 +480,10 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                         numberOfLines={1}
                         style={[styles.rowHint, { color: colors.textMuted }]}
                       >
-                        {candidate.artist} · {candidate.pluginId ?? '本地'}
+                        {candidate.artist}
+                        {candidate.duration > 0
+                          ? ` · ${formatTime(candidate.duration * 1000)}`
+                          : ''}
                       </Text>
                     </View>
                     {busyId === candidate.id ? (

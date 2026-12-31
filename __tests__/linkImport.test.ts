@@ -830,7 +830,47 @@ describe('播放时按需匹配', () => {
     const menu = readFileSync('src/features/track/TrackMenuProvider.tsx', 'utf-8');
     expect(menu).toContain('重新匹配音源');
     expect(menu).toContain("targetTrack.source === 'pending'");
-    expect(menu).toContain('resolvePendingTrack(track.id, resolved)');
+    expect(menu).toContain('resolvePendingTrack(track.id, chosen)');
+  });
+
+  it('每次导入生成独立的待匹配 id，同一链接导入两次不会串歌单', () => {
+    const { readFileSync } = require('fs');
+    const screen = readFileSync('src/features/import/LinkImportScreen.tsx', 'utf-8');
+    expect(screen).toContain('const batch = Date.now().toString(36)');
+    expect(screen).toContain('id: `pending:${batch}:${index}`');
+  });
+
+  it('回填待匹配曲目时同时更新歌单与收藏夹', () => {
+    const { readFileSync } = require('fs');
+    const library = readFileSync(
+      'src/core/library/LibraryProvider.tsx',
+      'utf-8',
+    );
+    const start = library.indexOf('const resolvePendingTrack');
+    const body = library.slice(start, start + 1200);
+    expect(body).toContain('setPlaylists');
+    expect(body).toContain('setFavorites');
+  });
+
+  it('自动匹配回填保留原待匹配 id 并标记解析时间，歌单/队列/收藏三处对齐', () => {
+    const { readFileSync } = require('fs');
+    const plugins = readFileSync('src/core/plugins/PluginProvider.tsx', 'utf-8');
+    expect(plugins).toContain('id: track.id');
+    expect(plugins).toContain('resolved: true');
+    expect(plugins).toContain('originalUri: \'\'');
+    const menu = readFileSync('src/features/track/TrackMenuProvider.tsx', 'utf-8');
+    expect(menu).toContain('{ ...resolved, id: track.id }');
+  });
+
+  it('待匹配曲目找不到音源时自动跳下一首，连续失败达上限后停止', () => {
+    const { readFileSync } = require('fs');
+    const player = readFileSync(
+      'src/core/player/PlayerProvider.tsx',
+      'utf-8',
+    );
+    expect(player).toContain('MAX_PENDING_AUTO_SKIP');
+    expect(player).toContain('未找到可播放音源，已自动跳过');
+    expect(player).toContain("startTrackForLog?.source === 'pending'");
   });
 
   it('搜索异常时安全返回 null', async () => {

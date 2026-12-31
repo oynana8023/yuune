@@ -1,4 +1,5 @@
 import type { Track } from '../types';
+import { candidateExtra, scoreCandidate } from '../import/linkImport';
 
 export interface LocalSearchProvider {
   searchLocal(keyword: string): Track[];
@@ -57,29 +58,49 @@ export async function searchEverything(
   return { local, pluginGroups: settled };
 }
 
-/** 从多组插件结果里挑选最接近当前曲目的候选，用于同歌换源。 */
+/** 手动换源 / 重新匹配的候选数量上限 */
+const MAX_SOURCE_CANDIDATES = 12;
+
+/**
+ * 从多组插件结果里挑选最接近当前曲目的候选，用于同歌换源与待匹配曲目的「重新匹配音源」。
+ * 不再要求标题逐字相等（B 站等 UGC 标题常带歌手名/修饰词），改为按匹配评分排序取前若干条，
+ * 由用户在候选列表里自己挑。
+ */
 export function pickSourceCandidates(
   groups: PluginSearchGroup[],
   track: Track,
 ): Track[] {
+  const pool = groups
+    .flatMap(group => group.tracks)
+    .filter(item => item.id !== track.id);
+  if (pool.length === 0) {
+    return [];
+  }
+  const query = {
+    title: track.title,
+    artist: track.artist,
+    durationMs: track.duration > 0 ? track.duration * 1000 : undefined,
+  };
   const normalizedTitle = track.title.trim().toLowerCase();
-  const normalizedArtist = track.artist.trim().toLowerCase();
-  const candidates: Track[] = [];
-  for (const group of groups) {
-    for (const item of group.tracks) {
-      const titleMatch = item.title.trim().toLowerCase() === normalizedTitle;
-      const artistMatch =
-        !normalizedArtist ||
-        normalizedArtist === '未知歌手' ||
-        item.artist.trim().toLowerCase().includes(normalizedArtist) ||
-        normalizedArtist.includes(item.artist.trim().toLowerCase());
-      if (titleMatch && artistMatch) {
-        candidates.push(item);
+  const scored = pool
+    .map(item => {
+      const result = scoreCandidate(query, {
+        title: item.title,
+        artist: item.artist,
+        durationMs: item.duration > 0 ? item.duration * 1000 : undefined,
+        extra: candidateExtra(item),
+      });
+      const exactTitle = item.title.trim().toLowerCase() === normalizedTitle;
+      return { item, result, exactTitle };
+    })
+    .filter(entry => entry.result.titleSim >= 0.5 || entry.exactTitle)
+    .sort((a, b) => {
+      if (b.result.score !== a.result.score) {
+        return b.result.score - a.result.score;
       }
-    }
-  }
-  if (candidates.length > 0) {
-    return candidates;
-  }
-  return groups.flatMap(group => group.tracks).slice(0, 8);
+      return Number(b.exactTitle) - Number(a.exactTitle);
+    });
+  const picked = scored.slice(0, MAX_SOURCE_CANDIDATES).map(entry => entry.item);
+  // 一个都不沾边时给前 8 条原始结果兜底，至少让用户有东西可选
+  return picked.length > 0 ? picked : pool.slice(0, 8);
 }

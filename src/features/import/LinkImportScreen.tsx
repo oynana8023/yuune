@@ -72,8 +72,10 @@ export function LinkImportScreen() {
         return;
       }
       const baseName = resolved.name || '导入的歌单';
+      // 每次导入用独立前缀：同一链接导入两次时曲目 id 不能撞，否则回填 / 移除会串歌单
+      const batch = Date.now().toString(36);
       const tracks: Track[] = resolved.songs.map((song, index) => ({
-        id: `pending:${baseName}:${index}:${song.title}`,
+        id: `pending:${batch}:${index}`,
         source: 'pending',
         title: song.title,
         artist: song.artist,

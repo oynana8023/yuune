@@ -1,6 +1,10 @@
 import type { PluginSearchGroup } from '../search/searchAll';
 import type { Track } from '../types';
-import { DURATION_REJECT_MS, matchSharedSong } from './linkImport';
+import {
+  DURATION_REJECT_MS,
+  candidateExtra,
+  matchSharedSong,
+} from './linkImport';
 
 export interface PendingQuery {
   title: string;
@@ -13,26 +17,6 @@ export type SearchPlugins = (
   keyword: string,
   page?: number,
 ) => Promise<PluginSearchGroup[]>;
-
-/**
- * 候选可检索文本：标题、歌手、原始标题、UP 主名、标签、简介，以及详情页摊平的其它文字字段。
- * B 站音源的 artist 是 UP 主名而非演唱者，真正歌手往往写在标题/标签/简介里，
- * 这些字段在插件运行时被摊平进 track.raw，这里聚起来交给匹配评分。
- */
-/** 标识与资源地址字段不含文字信息，拼进匹配文本只会引入噪声 */
-const RAW_SKIP_KEYS = /^(id|bvid|aid|cid|_cid|artwork|cover|uri|url|headers|pluginRaw)$/i;
-
-function candidateExtra(track: Track): string {
-  const raw = track.raw ?? {};
-  const parts: string[] = [track.title, track.artist];
-  for (const [key, value] of Object.entries(raw)) {
-    if (RAW_SKIP_KEYS.test(key) || typeof value !== 'string' || !value) {
-      continue;
-    }
-    parts.push(value.slice(0, 600));
-  }
-  return parts.join(' ').slice(0, 3000);
-}
 
 /** 时长误差 15 秒以上的候选直接排除；任一方没有时长则不排除 */
 function withinDuration(query: PendingQuery, track: Track): boolean {

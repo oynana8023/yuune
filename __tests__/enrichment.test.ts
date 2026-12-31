@@ -143,6 +143,30 @@ describe('local music enrichment helpers', () => {
     ).toBeNull();
   });
 
+  it('matches UGC candidates whose artist field is the uploader name', () => {
+    const local = normalizeLocalMetadata(
+      localTrack({ title: '晴天', artist: '周杰伦', duration: 269000 }),
+    );
+    const candidates = [
+      pluginTrack({
+        id: 'plugin:yuune.bilibili:BV2',
+        title: '晴天',
+        artist: '翻唱达人',
+        duration: 269000,
+        raw: { rawTitle: '【翻唱】晴天', uploader: '翻唱达人' },
+      }),
+      pluginTrack({
+        id: 'plugin:yuune.bilibili:BV1',
+        title: '周杰伦 晴天',
+        artist: '音乐搬运工',
+        duration: 268000,
+        raw: { rawTitle: '【4K】周杰伦《晴天》', uploader: '音乐搬运工' },
+      }),
+    ];
+    const match = pickBestLocalMatch(local, candidates);
+    expect(match?.id).toBe('plugin:yuune.bilibili:BV1');
+  });
+
   it('builds search keywords and caches attempt state per plugin signature', () => {
     const local = normalizeLocalMetadata(
       localTrack({ title: '晴天', artist: '周杰伦', artworkUri: '' }),

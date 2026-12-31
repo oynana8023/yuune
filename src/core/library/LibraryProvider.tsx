@@ -505,6 +505,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
             : item,
         ),
       );
+      // 收藏夹里的同一首待匹配曲目一并回填，避免每次播放都重新匹配
+      setFavorites(prev =>
+        prev.some(track => track.id === pendingId)
+          ? prev.map(track => (track.id === pendingId ? resolved : track))
+          : prev,
+      );
     },
     [],
   );

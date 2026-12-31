@@ -1,4 +1,9 @@
 import type { Track } from '../types';
+import {
+  artistSimilarity,
+  candidateExtra,
+  titleSimilarity,
+} from '../import/linkImport';
 
 export const UNKNOWN_TITLE = '未知歌曲';
 export const UNKNOWN_ARTIST = '未知歌手';
@@ -210,38 +215,6 @@ export function normalizeForMatch(value: string): string {
     .trim();
 }
 
-function bigramSimilarity(a: string, b: string): number {
-  if (!a || !b) {
-    return 0;
-  }
-  if (a === b) {
-    return 1;
-  }
-  if (a.includes(b) || b.includes(a)) {
-    const shorter = Math.min(a.length, b.length);
-    const longer = Math.max(a.length, b.length);
-    return 0.5 + 0.5 * (shorter / longer);
-  }
-  if (a.length < 2 || b.length < 2) {
-    return 0;
-  }
-  const grams = new Map<string, number>();
-  for (let index = 0; index < a.length - 1; index += 1) {
-    const gram = a.slice(index, index + 2);
-    grams.set(gram, (grams.get(gram) ?? 0) + 1);
-  }
-  let overlap = 0;
-  for (let index = 0; index < b.length - 1; index += 1) {
-    const gram = b.slice(index, index + 2);
-    const count = grams.get(gram) ?? 0;
-    if (count > 0) {
-      grams.set(gram, count - 1);
-      overlap += 1;
-    }
-  }
-  return (2 * overlap) / (a.length - 1 + (b.length - 1));
-}
-
 function durationScore(local: Track, candidate: Track): number {
   if (local.duration <= 0 || candidate.duration <= 0) {
     return 0.5;
@@ -265,17 +238,21 @@ function durationScore(local: Track, candidate: Track): number {
 export function scoreLocalCandidate(local: Track, candidate: Track): number {
   const localTitle = normalizeForMatch(local.title);
   const candidateTitle = normalizeForMatch(candidate.title);
-  const titleScore = bigramSimilarity(localTitle, candidateTitle);
+  const titleScore = titleSimilarity(localTitle, candidateTitle);
   if (titleScore < 0.5) {
     return 0;
   }
   let artistScore = 0.65;
   if (!isUnknownArtist(local.artist)) {
     const localArtist = normalizeForMatch(local.artist);
-    const candidateArtist = normalizeForMatch(candidate.artist);
+    // 候选的 artist 可能是 UGC 音源的 UP 主名，歌手名常出现在标题/标签/简介里
     artistScore = isUnknownArtist(candidate.artist)
       ? 0.35
-      : bigramSimilarity(localArtist, candidateArtist);
+      : artistSimilarity(
+          localArtist,
+          normalizeForMatch(candidate.artist),
+          candidateExtra(candidate),
+        );
   }
   return (
     titleScore * 0.62 +

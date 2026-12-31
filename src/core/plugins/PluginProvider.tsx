@@ -364,7 +364,14 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         'Plugin/resolve',
         `播放时按需匹配成功 | ${describeTrack(track)} -> ${describeTrack(matched)}`,
       );
-      return matched;
+      return {
+        ...matched,
+        // 沿用待匹配曲目的 id：歌单、收藏、播放队列用同一 id 对齐，同一首歌重复导入也不会撞 id
+        id: track.id,
+        resolved: true,
+        resolvedAt: Date.now(),
+        originalUri: '',
+      };
     }
     if (track.source !== 'plugin') {
       return track;
