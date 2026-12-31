@@ -1,4 +1,5 @@
 import { BUILTIN_YUUNE_SOURCES } from '../src/core/plugins/builtinSources';
+import { APP_VERSION } from '../src/core/version';
 import {
   collectionBvidFromTrack,
   fetchYuuneCollection,
@@ -61,7 +62,7 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(bili!.source).not.toMatch(/require\(['"]axios['"]\)/);
     expect(bili!.source).toContain('yuune.http(');
     // v4.5：合集不再在搜索结果里展开，改为 collection 二级页按需拉取
-    expect(bili!.version).toBe('4.6.1');
+    expect(bili!.version).toBe('4.6.2');
     // v4.6：拆出真实歌手（标题解析）并保留 UP 主名，供播放时匹配使用
     expect(bili!.source).toContain('function guessArtist');
     expect(bili!.source).toContain('uploader: uploader');
@@ -81,7 +82,7 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(mockLoad).toHaveBeenCalledWith(
       'yuune.bilibili',
       plugin.yuuneSource,
-      expect.stringContaining('0.43.0'),
+      expect.stringContaining(APP_VERSION),
     );
   });
 

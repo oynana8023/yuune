@@ -18,6 +18,47 @@ export type SearchPlugins = (
   page?: number,
 ) => Promise<PluginSearchGroup[]>;
 
+/** 待匹配失败原因：播放器据此决定是跳过这一首还是停下来提示 */
+export type PendingResolveCode =
+  | 'PENDING_NOT_FOUND'
+  | 'PENDING_NO_SOURCE'
+  | 'PENDING_SEARCH_FAILED';
+
+/** 带错误码的待匹配异常（避免用中文文案做流程判断） */
+export function pendingResolveError(
+  code: PendingResolveCode,
+  message: string,
+): Error & { code: PendingResolveCode } {
+  const error = new Error(message) as Error & { code: PendingResolveCode };
+  error.code = code;
+  return error;
+}
+
+export function pendingErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') {
+    return undefined;
+  }
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * 待匹配曲目匹配成功后回填：沿用原 id，保留导入时的歌名/歌手/专辑，
+ * 只取音源的播放地址与关联信息，避免歌单被 UGC 视频标题覆盖。
+ */
+export function applyPendingResolution(pending: Track, resolved: Track): Track {
+  return {
+    ...resolved,
+    id: pending.id,
+    title: pending.title || resolved.title,
+    artist: pending.artist || resolved.artist,
+    album: pending.album || resolved.album,
+    resolved: true,
+    resolvedAt: resolved.resolvedAt ?? Date.now(),
+    originalUri: '',
+  };
+}
+
 /** 时长误差 15 秒以上的候选直接排除；任一方没有时长则不排除 */
 function withinDuration(query: PendingQuery, track: Track): boolean {
   if (!query.durationMs || track.duration <= 0) {

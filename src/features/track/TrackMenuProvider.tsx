@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { useLibrary } from '../../core/library/LibraryProvider';
+import { applyPendingResolution } from '../../core/import/pendingMatch';
 import { formatTime } from '../../core/lyrics';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
@@ -167,7 +168,9 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
         // 待匹配曲目由用户在这里手动选定音源：结果回填歌单，之后不再重复自动匹配；
         // 沿用原待匹配 id，歌单、队列、收藏三处保持同一个 id
         const chosen =
-          track.source === 'pending' ? { ...resolved, id: track.id } : resolved;
+          track.source === 'pending'
+            ? applyPendingResolution(track, resolved)
+            : resolved;
         if (track.source === 'pending') {
           resolvePendingTrack(track.id, chosen);
         }

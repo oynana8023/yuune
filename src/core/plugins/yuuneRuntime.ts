@@ -10,6 +10,7 @@ import {
 } from '../diagnostics/logger';
 import { parseDurationValue } from './pluginRuntime';
 import { normalizeMusicFreeHeaders } from './musicFreeRuntime';
+import { APP_VERSION } from '../version';
 import type {
   InstalledPlugin,
   PluginCapability,
@@ -18,7 +19,7 @@ import type {
 
 /** 予音原生音源协议 YSP v1 · 环境信息 */
 const YSP_ENV = JSON.stringify({
-  appVersion: '0.43.0',
+  appVersion: APP_VERSION,
   os: 'android',
   lang: 'zh-CN',
   language: 'zh-CN',

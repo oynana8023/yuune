@@ -39,6 +39,7 @@ import {
   pickNextLocalCandidate,
 } from './localPlayback';
 import { useLibrary } from '../library/LibraryProvider';
+import { pendingErrorCode } from '../import/pendingMatch';
 import { usePlugins } from '../plugins/PluginProvider';
 import { useSettings } from '../settings/SettingsProvider';
 import {
@@ -640,7 +641,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // 连续多首都失败就停下并说明，避免一口气发出大量搜索请求。
         if (
           startTrackForLog?.source === 'pending' &&
-          message === '未找到可播放音源'
+          pendingErrorCode(error) === 'PENDING_NOT_FOUND'
         ) {
           const nextIndex = safeStart + 1;
           const attempt = pendingSkipRef.current + 1;

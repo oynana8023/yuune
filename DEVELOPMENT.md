@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.52.0（versionCode 52，本地打磨版，待发布）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.63.0（versionCode 63）· 音源 v4.6.2 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -72,14 +72,14 @@ docs/          展示素材
 
 - 所有持久化配置只在 `SettingsScreen` 写入，播放页「功能」面板只保留操作（搜索歌词、更换歌词版本、跳转歌词），不再就地修改 `playerDisplay`。
 - 设置页分四组：应用 Logo（白底黑猫 / 暗夜白猫 / 樱粉 / 薄荷 / 暖金 / 暮蓝 / 自定义图片）、外观（背景主题、主题模式、播放页布局、横屏播放布局、横屏歌名叠在封面上、封面取色主题、减弱动效）、播放（默认播放模式、随机播放、桌面歌词）、数据（清空本地数据）；歌词外观与歌词延迟在播放页「三个点 · 歌词外观」浮层中调节（v0.51.0 起延迟按曲目独立）。
-- v0.52.0 起四组改为手风琴折叠（`SettingsGroup`，同一时间只展开一组），**默认展开最常调整的「外观」组**，其余三组只显示标题 + 当前配置摘要（`logoSummary` / `appearanceSummary` / `playbackSummary`），首屏不再是长表单。
+- 四组改为手风琴折叠（`SettingsGroup`，同一时间只展开一组），四组默认全部收起（v0.56.0 起），只显示标题 + 当前配置摘要（`logoSummary` / `appearanceSummary` / `playbackSummary`），首屏不再是长表单。
 - 统一行结构：单行设置「标题左、控件右」（`renderInlineRow`），分段与多控件设置「标题上、控件占满下方」（`renderStackRow`），行间统一 hairline 分隔线；分段胶囊按列数分行、末行补占位保持等宽整齐。
 - 设置页与各功能页不再显示辅助说明小字（hint / description），仅保留错误与状态反馈（如睡眠定时输入校验、空状态）。
 
 ### 3.7 应用 Logo 统一与自定义（v0.46.0）
 
-- 品牌标志换为「黑猫扑蝶」：白底黑猫（默认）与暗夜白猫两版内置图（`src/assets/branding/logo-*.jpg`，512 方图）。
-- 设置页顶部新增「应用 Logo」分组：实时预览 + 分段选择（白底黑猫 / 暗夜白猫 / 自定义），选中自定义会拉起系统图片选择器；`settings.branding.logo` 与 `customLogoPath` 是唯一事实来源，无自定义图时自动回退白底版。
+- 品牌标志换为「黑猫扑蝶」：六套内置图（`src/assets/branding/logo-*.jpg`，512 方图），**默认暮蓝**（v0.62.0 起，其余为白底黑猫 / 暗夜白猫 / 樱粉 / 薄荷 / 暖金）。
+- 设置页顶部「应用 Logo」分组：实时预览 + 分段选择（六套内置 + 自定义），选中自定义会拉起系统图片选择器；`settings.branding.logo` 与 `customLogoPath` 是唯一事实来源，无自定义图时自动回退暮蓝。
 - 应用内所有 Logo 统一走 `BrandLogo`（`Image` + 23% 圆角，读取 `settings.branding`）：启动页、宽屏侧栏、音乐页顶栏、设置页预览与页脚；启动页在设置加载后立即反映当前选择。
 - `RootNavigator` 在设置加载与切换时调用 `applyBrandLogo(kind, path)` 同步原生 `Branding`：State 存在同名 SharedPreferences；读取内置图或自定义图（裁方 512 PNG，存 `filesDir/brand/custom-logo.png`），生成通知栏小图标剪影（内置用预生成的猫蝶剪影，自定义按透明底 alpha / 背景色差提取）、圆角徽章（192px）；切换后 `PlaybackService.refreshBranding()` 刷新通知。
 - 通知栏小图标改为 `Icon.createWithBitmap(smallBitmap)`，大图标 / 空封面占位 / 封面右下角标（新增 `notif_brand_badge`）改用徽章位图；布局里的静态兜底也换成新 Logo 资源。
@@ -116,6 +116,16 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.23 体检修补：待匹配反馈与版本一致性（v0.63.0）
+
+- **待匹配状态可见**：`TrackRow` 对 `source: 'pending'` 的曲目在标题后显示「待匹配」徽标（播放匹配回填后自动消失）；播放页四套舞台共用 `StageFooter` 与 `MiniPlayer` 的播放键在 `status === 'loading'` 时改为 `ActivityIndicator` 并标注「正在加载」，解析音源期间不再毫无反馈。
+- **回填保留导入元信息**：新增 `applyPendingResolution(pending, resolved)`（`src/core/import/pendingMatch.ts`），自动匹配与手动「重新匹配音源」共用：沿用原待匹配 id，保留导入时的歌名 / 歌手 / 专辑，只取音源的播放地址、音源 id 与原始信息，歌单不再被 B站 UGC 标题覆盖，歌词匹配继续用干净歌名。
+- **失败原因用错误码区分**：`pendingResolveError(code, message)` / `pendingErrorCode(error)` 区分 `PENDING_NOT_FOUND`（自动跳过下一首）、`PENDING_NO_SOURCE`（未启用任何可搜索音源，直接提示启用插件）、`PENDING_SEARCH_FAILED`（搜索全部失败，提示检查网络，不自动消耗跳过次数）；`PlayerProvider` 不再比对中文错误文案。
+- **导入时长兜底**：`LinkImportScreen` 存入 `Track.duration` 前校验 `Number.isFinite`，防止来源缺字段时写入 `NaN`。
+- **版本号单一来源**：新增 `src/core/version.ts`（`APP_VERSION`），YSP 与 MusicFree 运行时环境 `appVersion` 改读该常量（此前写死 `0.43.0`）；`__tests__/versionConsistency.test.ts` 校验其与 `package.json`、`android/app/build.gradle` 同步。
+- **音源 v4.6.2**：清理 `guessArtist` 中三处多余正则转义（ESLint 零告警），`plugins/yuune-bilibili-source.js` 与 `builtinSources.ts` 同步。
+- **文档同步**：开发文档顶部版本 / 音源版本、设置页默认折叠、默认 Logo 等历史描述与现状对齐。
 
 ### 3.22 导入时长单位修复与默认暮蓝 Logo（v0.62.0）
 
@@ -208,7 +218,7 @@ docs/          展示素材
 
 搜索返回条目数组；合集返回分P数组；解析返回 `{ url, headers }` 或字符串；歌词返回 LRC 文本。`src/core/plugins/yuuneRuntime.ts` 负责映射为 `Track` 并透传 `pluginRaw`（确保 `bvid/cid` 不丢）；`fetchYuuneCollection` 负责合集分P映射并继承合集封面与 UP 主。
 
-### 4.2 内置 B站音源 v4.5.0
+### 4.2 内置 B站音源 v4.6.2
 
 - **搜索**：WBI 签名接口 `wbi/search/type`（`wts + w_rid`，密钥取 `nav` 并缓存 12h），`page_size=50` 一次填满首屏；每页对外 45 条，后续页优先消费溢出池，不足再懒加载下一页；会话缓存 10 分钟。
 - **定向召回**：单曲模式命中不足时串行补搜 `主题曲/片尾曲/插曲/OST`。
@@ -258,7 +268,7 @@ npm test
 |---|---|
 | `package.json` | `version` |
 | `android/app/build.gradle` | `versionCode`、`versionName`（含 `-lite`） |
-| `src/core/plugins/yuuneRuntime.ts` / `musicFreeRuntime.ts` | `appVersion` |
+| `src/core/version.ts` | `APP_VERSION`（插件环境 `appVersion` 取自此处，单测校验与上面两处同步） |
 | `plugins/yuune-bilibili-source.js` | `version`（音源版本） |
 | `__tests__/yuuneRuntime.test.ts` | 版本断言 |
 

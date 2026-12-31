@@ -15,7 +15,11 @@ import {
 } from '../search/searchAll';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import type { Track } from '../types';
-import { matchPendingTrack } from '../import/pendingMatch';
+import {
+  applyPendingResolution,
+  matchPendingTrack,
+  pendingResolveError,
+} from '../import/pendingMatch';
 import { pickPluginFile } from '../../native/bridge';
 import { buildSearchKeywords, pickBestLocalMatch } from '../library/enrichment';
 import {
@@ -349,29 +353,51 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
 
   const resolveTrack = useCallback(async (track: Track): Promise<Track> => {
     if (track.source === 'pending') {
+      // 没有启用任何可搜索的音源时直接说清楚，不要伪装成「这首歌找不到」
+      if (
+        !pluginsRef.current.some(
+          item => item.enabled && pluginSupports(item.manifest, 'search'),
+        )
+      ) {
+        throw pendingResolveError(
+          'PENDING_NO_SOURCE',
+          '没有可用的音源，请先启用音源插件',
+        );
+      }
+      // 记录本轮搜索是否全部失败：全部失败说明是网络/音源故障，不是这首歌没源
+      let failedSearches = 0;
+      let okSearches = 0;
       const matched = await matchPendingTrack(
         {
           title: track.title,
           artist: track.artist,
           durationMs: track.duration > 0 ? track.duration : undefined,
         },
-        searchPlugins,
+        async (keyword, page) => {
+          const groups = await searchPlugins(keyword, page);
+          if (groups.length > 0 && groups.every(group => group.error)) {
+            failedSearches += 1;
+          } else {
+            okSearches += 1;
+          }
+          return groups;
+        },
       );
       if (!matched || !matched.uri) {
-        throw new Error('未找到可播放音源');
+        if (failedSearches > 0 && okSearches === 0) {
+          throw pendingResolveError(
+            'PENDING_SEARCH_FAILED',
+            '音源搜索失败，请检查网络后重试',
+          );
+        }
+        throw pendingResolveError('PENDING_NOT_FOUND', '未找到可播放音源');
       }
       logInfo(
         'Plugin/resolve',
         `播放时按需匹配成功 | ${describeTrack(track)} -> ${describeTrack(matched)}`,
       );
-      return {
-        ...matched,
-        // 沿用待匹配曲目的 id：歌单、收藏、播放队列用同一 id 对齐，同一首歌重复导入也不会撞 id
-        id: track.id,
-        resolved: true,
-        resolvedAt: Date.now(),
-        originalUri: '',
-      };
+      // 沿用待匹配曲目的 id，并保留导入时的歌名/歌手；歌单、收藏、播放队列用同一 id 对齐
+      return applyPendingResolution(track, matched);
     }
     if (track.source !== 'plugin') {
       return track;

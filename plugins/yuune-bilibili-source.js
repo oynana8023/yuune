@@ -327,7 +327,7 @@ function guessArtist(rawTitle, songName) {
     return '';
   }
   // 括号只去掉符号、保留内容：歌手名常写在【】（）里
-  rest = rest.replace(/[【】\[\]()（）《》<>「」『』]/g, ' ');
+  rest = rest.replace(/[【】[\]()（）《》<>「」『』]/g, ' ');
   rest = rest.replace(RE.junkWord, ' ');
   var isArtist = function (s) {
     if (!s || s.length > 20) return false;
@@ -335,7 +335,7 @@ function guessArtist(rawTitle, songName) {
     if (RE_ARTIST_BAD.test(s)) return false;
     return /^[\u4e00-\u9fa5A-Za-z][\u4e00-\u9fa5A-Za-z .·&']{0,19}$/.test(s);
   };
-  var segs = rest.split(/[\-–—_|｜·:：!！?？。，,、~～\/\n]+/);
+  var segs = rest.split(/[-–—_|｜·:：!！?？。，,、~～/\n]+/);
   for (var i = 0; i < segs.length; i++) {
     var whole = segs[i].replace(/\s+/g, ' ').trim();
     if (isArtist(whole)) return whole;
@@ -1292,7 +1292,7 @@ async function getLyric(musicItem) {
   yuune.defineSource({
     id: 'yuune.bilibili',
     name: 'B站免费音源',
-    version: '4.6.1',
+    version: '4.6.2',
     author: '予音原生音源',
     description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 合集二级页 · 三源歌词 · WBI签名/自适应限速 · 点击即播',
     search: search,

@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Easing,
   Image,
@@ -1109,6 +1110,8 @@ export function StageFooter({
   sideCircle?: { backgroundColor: string; borderColor: string };
 }) {
   const playing = props.status === 'playing' || props.status === 'buffering';
+  // 解析音源（尤其是导入歌单首次匹配）需要一点时间，播放键转圈给出明确反馈
+  const loading = props.status === 'loading';
   const playSize = narrow ? 42 : compact ? 48 : 58;
   const sideSize = narrow ? 34 : 44;
   const stepSize = narrow ? 36 : 46;
@@ -1202,7 +1205,7 @@ export function StageFooter({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={playing ? '暂停' : '播放'}
+          accessibilityLabel={loading ? '正在加载' : playing ? '暂停' : '播放'}
           onPress={props.onTogglePlay}
           style={({ pressed }) => [
             styles.stageTransportPlay,
@@ -1218,11 +1221,15 @@ export function StageFooter({
             },
           ]}
         >
-          <TransportIcon
-            name={playing ? 'pause' : 'play'}
-            size={narrow ? 18 : compact ? 20 : 24}
-            color={playInk}
-          />
+          {loading ? (
+            <ActivityIndicator size="small" color={playInk} />
+          ) : (
+            <TransportIcon
+              name={playing ? 'pause' : 'play'}
+              size={narrow ? 18 : compact ? 20 : 24}
+              color={playInk}
+            />
+          )}
         </Pressable>
         <Pressable
           accessibilityRole="button"

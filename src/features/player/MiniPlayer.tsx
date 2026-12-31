@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -32,6 +33,8 @@ export function MiniPlayer() {
   }
 
   const playing = status === 'playing' || status === 'buffering';
+  // 解析音源（尤其是导入歌单首次匹配）需要一点时间，按钮转圈给出明确反馈
+  const loading = status === 'loading';
 
   return (
     <Pressable
@@ -81,7 +84,7 @@ export function MiniPlayer() {
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={playing ? '暂停' : '播放'}
+            accessibilityLabel={loading ? '正在加载' : playing ? '暂停' : '播放'}
             hitSlop={8}
             onPress={() => {
               void togglePlay();
@@ -94,11 +97,15 @@ export function MiniPlayer() {
               },
             ]}
           >
-            <TransportIcon
-              name={playing ? 'pause' : 'play'}
-              size={18}
-              color={colors.accent}
-            />
+            {loading ? (
+              <ActivityIndicator size="small" color={colors.accent} />
+            ) : (
+              <TransportIcon
+                name={playing ? 'pause' : 'play'}
+                size={18}
+                color={colors.accent}
+              />
+            )}
           </Pressable>
           <Pressable
             accessibilityRole="button"

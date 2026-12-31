@@ -9,7 +9,12 @@ import {
   durationSimilarity,
 } from '../src/core/import/linkImport';
 import { md5 } from '../src/core/import/md5';
-import { matchPendingTrack } from '../src/core/import/pendingMatch';
+import {
+  applyPendingResolution,
+  matchPendingTrack,
+  pendingErrorCode,
+  pendingResolveError,
+} from '../src/core/import/pendingMatch';
 import type { Track } from '../src/core/types';
 import type { SharedSong } from '../src/core/import/linkImport';
 
@@ -849,7 +854,8 @@ describe('播放时按需匹配', () => {
     const screen = readFileSync('src/features/import/LinkImportScreen.tsx', 'utf-8');
     // 导入时不能再把毫秒除以 1000 存成秒，否则列表按毫秒格式化会全是 0:00，
     // 播放匹配时时长又会再放大 1000 倍被 15 秒硬门槛全部排除
-    expect(screen).toContain('duration: Math.max(0, Math.round(song.durationMs))');
+    expect(screen).toContain('Number.isFinite(song.durationMs)');
+    expect(screen).toContain('Math.round(song.durationMs)');
     expect(screen).not.toContain('song.durationMs / 1000');
     const pending = readFileSync('src/core/import/pendingMatch.ts', 'utf-8');
     expect(pending).not.toContain('track.duration * 1000');
@@ -874,14 +880,61 @@ describe('播放时按需匹配', () => {
     expect(body).toContain('setFavorites');
   });
 
-  it('自动匹配回填保留原待匹配 id 并标记解析时间，歌单/队列/收藏三处对齐', () => {
+  it('自动匹配回填保留原待匹配 id 与导入时的歌名，歌单/队列/收藏三处对齐', () => {
     const { readFileSync } = require('fs');
     const plugins = readFileSync('src/core/plugins/PluginProvider.tsx', 'utf-8');
-    expect(plugins).toContain('id: track.id');
-    expect(plugins).toContain('resolved: true');
-    expect(plugins).toContain('originalUri: \'\'');
-    const menu = readFileSync('src/features/track/TrackMenuProvider.tsx', 'utf-8');
-    expect(menu).toContain('{ ...resolved, id: track.id }');
+    expect(plugins).toContain('applyPendingResolution(track, matched)');
+    const menu = readFileSync(
+      'src/features/track/TrackMenuProvider.tsx',
+      'utf-8',
+    );
+    expect(menu).toContain('applyPendingResolution(track, resolved)');
+    const helper = readFileSync(
+      'src/core/import/pendingMatch.ts',
+      'utf-8',
+    );
+    const start = helper.indexOf('export function applyPendingResolution');
+    const body = helper.slice(start, start + 500);
+    expect(body).toContain('id: pending.id');
+    expect(body).toContain('resolved: true');
+    expect(body).toContain("originalUri: ''");
+  });
+
+  it('待匹配回填保留导入歌名/歌手，不被音源 UGC 标题覆盖', () => {
+    const pending: Track = {
+      id: 'pending:abc:0',
+      source: 'pending',
+      title: '晴天',
+      artist: '周杰伦',
+      album: '',
+      duration: 269000,
+      uri: '',
+    };
+    const resolved: Track = {
+      id: 'bili:1',
+      source: 'plugin',
+      pluginId: 'yuune.bilibili',
+      title: '【高音质】周杰伦《晴天》4K修复',
+      artist: '音乐搬运工',
+      album: '',
+      duration: 269300,
+      uri: 'https://cdn.example/audio.m4a',
+    };
+    const merged = applyPendingResolution(pending, resolved);
+    expect(merged.id).toBe(pending.id);
+    expect(merged.title).toBe('晴天');
+    expect(merged.artist).toBe('周杰伦');
+    expect(merged.uri).toBe(resolved.uri);
+    expect(merged.source).toBe('plugin');
+    expect(merged.resolved).toBe(true);
+    expect(merged.originalUri).toBe('');
+  });
+
+  it('待匹配失败按错误码区分：没找到 / 没有音源 / 搜索失败', () => {
+    const notFound = pendingResolveError('PENDING_NOT_FOUND', '未找到可播放音源');
+    expect(pendingErrorCode(notFound)).toBe('PENDING_NOT_FOUND');
+    expect(pendingErrorCode(new Error('未找到可播放音源'))).toBeUndefined();
+    expect(pendingErrorCode(null)).toBeUndefined();
   });
 
   it('待匹配曲目找不到音源时自动跳下一首，连续失败达上限后停止', () => {
@@ -904,5 +957,36 @@ describe('播放时按需匹配', () => {
         },
       ),
     ).toBeNull();
+  });
+
+  it('待匹配曲目有「待匹配」徽标，解析期间播放键显示加载态', () => {
+    const { readFileSync } = require('fs');
+    const row = readFileSync('src/design/components/TrackRow.tsx', 'utf-8');
+    expect(row).toContain("track.source === 'pending' ? '待匹配'");
+    const stage = readFileSync(
+      'src/features/player/PlayerStageThemes.tsx',
+      'utf-8',
+    );
+    expect(stage).toContain("props.status === 'loading'");
+    expect(stage).toContain("loading ? '正在加载'");
+    const mini = readFileSync('src/features/player/MiniPlayer.tsx', 'utf-8');
+    expect(mini).toContain("status === 'loading'");
+    expect(mini).toContain("loading ? '正在加载'");
+  });
+
+  it('播放失败流程按错误码判断，不再比对中文文案', () => {
+    const { readFileSync } = require('fs');
+    const player = readFileSync(
+      'src/core/player/PlayerProvider.tsx',
+      'utf-8',
+    );
+    expect(player).toContain("pendingErrorCode(error) === 'PENDING_NOT_FOUND'");
+    expect(player).not.toContain("message === '未找到可播放音源'");
+    const plugins = readFileSync(
+      'src/core/plugins/PluginProvider.tsx',
+      'utf-8',
+    );
+    expect(plugins).toContain("'PENDING_NO_SOURCE'");
+    expect(plugins).toContain("'PENDING_SEARCH_FAILED'");
   });
 });

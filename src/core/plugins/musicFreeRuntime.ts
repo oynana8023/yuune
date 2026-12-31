@@ -1,5 +1,6 @@
 import { musicFreeInvoke, musicFreeLoad } from '../../native/bridge';
 import type { Track } from '../types';
+import { APP_VERSION } from '../version';
 import {
   parseDurationValue,
   type InstalledPlugin,
@@ -9,7 +10,7 @@ import {
 } from './pluginRuntime';
 
 const ENV_JSON = JSON.stringify({
-  appVersion: '0.43.0',
+  appVersion: APP_VERSION,
   os: 'android',
   lang: 'zh-CN',
   language: 'zh-CN',
