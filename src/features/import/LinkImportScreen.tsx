@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SharedSong } from '../../core/import/linkImport';
 import {
+  extractUrl,
   matchSharedSong,
   resolveShareLink,
   type MatchCandidateInfo,
@@ -29,6 +30,7 @@ import { ErrorState, LoadingState } from '../../design/components/StateView';
 import { haptic } from '../../design/haptics';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
+import { getClipboardText } from '../../native/bridge';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 
@@ -44,6 +46,8 @@ interface ImportItem {
 type ResolveState =
   | { phase: 'input' }
   | { phase: 'parsing' }
+  /** 逐首搜索与评分的进度反馈 */
+  | { phase: 'matching'; total: number; done: number; current: string }
   | { phase: 'error'; reason: string }
   | {
       phase: 'result';
@@ -104,7 +108,27 @@ export function LinkImportScreen() {
   const [state, setState] = useState<ResolveState>({ phase: 'input' });
   const [importing, setImporting] = useState(false);
   const [pickTarget, setPickTarget] = useState<ImportItem | null>(null);
+  /** 剪贴板里发现链接后已自动填入 */
+  const [autoFilled, setAutoFilled] = useState(false);
   const requestIdRef = useRef(0);
+
+  // 进入页面时若剪贴板里正好是分享链接，直接填入，省一次长按粘贴
+  useEffect(() => {
+    let cancelled = false;
+    getClipboardText().then(raw => {
+      if (cancelled) {
+        return;
+      }
+      const url = extractUrl(raw);
+      if (url && url.length > 12) {
+        setText(url);
+        setAutoFilled(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const startParse = useCallback(async () => {
     const trimmed = text.trim();
@@ -123,9 +147,19 @@ export function LinkImportScreen() {
         setState({ phase: 'error', reason: resolved.reason });
         return;
       }
-      // 逐首搜索音源候选并评分
+      // 逐首搜索音源候选并评分，实时上报进度
       const items: ImportItem[] = [];
-      for (const shared of resolved.songs) {
+      for (let index = 0; index < resolved.songs.length; index++) {
+        const shared = resolved.songs[index];
+        if (requestIdRef.current !== requestId) {
+          return;
+        }
+        setState({
+          phase: 'matching',
+          total: resolved.songs.length,
+          done: index,
+          current: shared.title,
+        });
         const candidates = await searchCandidates(searchPlugins, shared);
         const withTrack = candidates.map(
           (track): TrackCandidate => ({
@@ -243,9 +277,22 @@ export function LinkImportScreen() {
         {state.phase !== 'result' ? (
           <View style={styles.body}>
             <Text style={[styles.hint, { color: colors.textMuted }]}>
-              把好友分享的酷狗歌单链接粘贴进来，予音会读取里面的歌曲，
+              把好友分享的酷狗歌单或单曲链接粘贴进来，予音会读取里面的歌曲，
               逐首匹配到 B 站音源后导入本地歌单。
             </Text>
+            {autoFilled && state.phase === 'input' ? (
+              <View
+                style={[
+                  styles.autoFillBanner,
+                  { backgroundColor: colors.accentSoft },
+                ]}
+              >
+                <Icon name="check" size={14} color={colors.accent} />
+                <Text style={[styles.autoFillText, { color: colors.accent }]}>
+                  已从剪贴板识别到分享链接
+                </Text>
+              </View>
+            ) : null}
             <View
               style={[
                 styles.inputBox,
@@ -270,6 +317,19 @@ export function LinkImportScreen() {
                 label="正在读取链接里的歌曲…"
                 style={styles.stateBox}
               />
+            ) : state.phase === 'matching' ? (
+              <View style={[styles.matchingBox, styles.stateBox]}>
+                <ActivityIndicator color={colors.accent} />
+                <Text style={[styles.matchingTitle, { color: colors.text }]}>
+                  正在匹配音源 {state.done}/{state.total}
+                </Text>
+                <Text
+                  style={[styles.matchingCurrent, { color: colors.textMuted }]}
+                  numberOfLines={1}
+                >
+                  {state.current}
+                </Text>
+              </View>
             ) : state.phase === 'error' ? (
               <ErrorState
                 title="链接解析失败"
@@ -435,6 +495,19 @@ const styles = StyleSheet.create({
   },
   input: { flex: 1, fontSize: 14, minHeight: 40, textAlignVertical: 'top' },
   stateBox: { paddingVertical: space[32] },
+  autoFillBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[8],
+    borderRadius: 999,
+    paddingVertical: space[8],
+    paddingHorizontal: space[14],
+    alignSelf: 'flex-start',
+  },
+  autoFillText: { fontSize: 12.5, fontWeight: '600' },
+  matchingBox: { alignItems: 'center', gap: space[10] },
+  matchingTitle: { fontSize: 14.5, fontWeight: '600' },
+  matchingCurrent: { fontSize: 12, maxWidth: 280 },
   listContent: { gap: space[12], paddingBottom: space[32] },
   playlistCard: {
     flexDirection: 'row',

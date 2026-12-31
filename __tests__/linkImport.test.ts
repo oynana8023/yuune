@@ -170,3 +170,38 @@ describe('音源匹配评分', () => {
     expect(matchSharedSong(shared, []).status).toBe('none');
   });
 });
+
+describe('导入页体验：剪贴板填入与匹配进度', () => {
+  const { readFileSync, existsSync } = require('fs');
+  const { join } = require('path');
+  const root = process.cwd();
+
+  it('进入导入页自动读取剪贴板并填入分享链接', () => {
+    const file = 'src/features/import/LinkImportScreen.tsx';
+    expect(existsSync(join(root, file))).toBe(true);
+    const screen = readFileSync(join(root, file), 'utf-8');
+    expect(screen).toContain('getClipboardText');
+    expect(screen).toContain('extractUrl');
+    expect(screen).toContain('已从剪贴板识别到分享链接');
+  });
+
+  it('逐首匹配时展示进度与当前曲目', () => {
+    const screen = readFileSync(
+      join(root, 'src/features/import/LinkImportScreen.tsx'),
+      'utf-8',
+    );
+    expect(screen).toContain("phase: 'matching'");
+    expect(screen).toContain('正在匹配音源');
+  });
+
+  it('原生侧提供读取剪贴板方法且原生不可用时安全回退', () => {
+    const kt = readFileSync(
+      join(root, 'android/app/src/main/java/com/yuune/app/YuuneNativeModule.kt'),
+      'utf-8',
+    );
+    expect(kt).toContain('fun getClipboardText(promise: Promise)');
+    const bridge = readFileSync(join(root, 'src/native/bridge.ts'), 'utf-8');
+    expect(bridge).toContain('getClipboardText(): Promise<string>');
+    expect(bridge).toContain("return (await native.getClipboardText()) ?? '';");
+  });
+});

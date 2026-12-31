@@ -112,6 +112,7 @@ interface YuuneNativeModule {
   clearCrashLog(): Promise<boolean>;
   appendAppLog(level: string, tag: string, message: string): Promise<boolean>;
   copyToClipboard(text: string): Promise<boolean>;
+  getClipboardText(): Promise<string>;
   getAppVersion(): Promise<{ versionName: string; versionCode: number }>;
   recordJsError(message: string, stack: string): Promise<boolean>;
   getDevicePerformanceTier(): Promise<DevicePerformanceTier>;
@@ -793,6 +794,18 @@ export async function getAppVersion(): Promise<{
     return await native.getAppVersion();
   } catch {
     return { versionName: '', versionCode: 0 };
+  }
+}
+
+/** 读取系统剪贴板文本；原生不可用或读不到时返回空串。 */
+export async function getClipboardText(): Promise<string> {
+  if (!native) {
+    return '';
+  }
+  try {
+    return (await native.getClipboardText()) ?? '';
+  } catch {
+    return '';
   }
 }
 

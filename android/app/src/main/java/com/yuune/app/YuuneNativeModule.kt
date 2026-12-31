@@ -1155,6 +1155,19 @@ class YuuneNativeModule(
         }
     }
 
+    /** 读取系统剪贴板文本（链接导入时自动填充用），读不到返回空串。 */
+    @ReactMethod
+    fun getClipboardText(promise: Promise) {
+        try {
+            val manager =
+                reactContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val text = manager?.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
+            promise.resolve(text)
+        } catch (e: Exception) {
+            promise.resolve("")
+        }
+    }
+
     /** 清除运行日志与崩溃日志。 */
     @ReactMethod
     fun clearCrashLog(promise: Promise) {
