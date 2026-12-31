@@ -270,6 +270,7 @@ interface LeafItem {
   sway: number;
   swayDur: number;
   rotDur: number;
+  flipDur: number;
   opacity: number;
 }
 
@@ -284,7 +285,9 @@ function LeafParticle({
 }) {
   const fall = useFall(item.duration, item.phase, motion);
   const sway = useOscillate(item.swayDur, item.phase, motion);
-  const spin = useFall(item.rotDur, item.phase, motion);
+  // 真实落叶不是匀速自转，而是被风掀着翻滚：来回摆动 + 偶尔侧翻（scaleX 收拢）
+  const rock = useOscillate(item.rotDur, item.phase, motion);
+  const flip = useOscillate(item.flipDur, item.phase + 0.43, motion);
   const translateY = fall.interpolate({
     inputRange: [0, 1],
     outputRange: [-70, height + 70],
@@ -293,9 +296,13 @@ function LeafParticle({
     inputRange: [0, 1],
     outputRange: [-item.sway * WIND_BIAS, item.sway],
   });
-  const rotate = spin.interpolate({
+  const rotate = rock.interpolate({
     inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
+    outputRange: ['-38deg', '52deg'],
+  });
+  const scaleX = flip.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.42, 1],
   });
   return (
     <Animated.View
@@ -308,7 +315,12 @@ function LeafParticle({
           height: item.size,
           marginLeft: -item.size / 2,
           opacity: fallOpacity(fall, item.opacity),
-          transform: [{ translateY }, { translateX }, { rotate }],
+          transform: [
+            { translateY },
+            { translateX },
+            { rotate },
+            { scaleX },
+          ],
         },
       ]}
     >
@@ -348,7 +360,8 @@ function MapleField({ height, motion, intensity }: FieldProps) {
           phase: Math.random(),
           sway: rand(10, 26),
           swayDur: rand(3600, 6400),
-          rotDur: rand(4200, 7600),
+          rotDur: rand(3200, 5800),
+          flipDur: rand(2600, 5200),
           opacity: rand(0.68, 0.92),
         });
       }
@@ -379,6 +392,7 @@ interface PetalItem {
   sway: number;
   swayDur: number;
   rotDur: number;
+  flipDur: number;
   opacity: number;
   float?: boolean;
   floatY?: number;
@@ -397,7 +411,9 @@ function PetalParticle({
 }) {
   const fall = useFall(item.duration, item.phase, motion);
   const sway = useOscillate(item.swayDur, item.phase, motion);
-  const spin = useFall(item.rotDur, item.phase, motion);
+  // 花瓣的下坠是「翻跟头」：左右摇摆 + 翻面，而非匀速自转
+  const rock = useOscillate(item.rotDur, item.phase, motion);
+  const flip = useOscillate(item.flipDur, item.phase + 0.37, motion);
 
   if (item.float) {
     const translateX = fall.interpolate({
@@ -436,9 +452,13 @@ function PetalParticle({
     inputRange: [0, 1],
     outputRange: [-item.sway * WIND_BIAS, item.sway],
   });
-  const rotate = spin.interpolate({
+  const rotate = rock.interpolate({
     inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
+    outputRange: ['-26deg', '38deg'],
+  });
+  const scaleX = flip.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.4, 1],
   });
   return (
     <Animated.View
@@ -451,7 +471,12 @@ function PetalParticle({
           height: item.size,
           marginLeft: -item.size / 2,
           opacity: fallOpacity(fall, item.opacity),
-          transform: [{ translateY }, { translateX }, { rotate }],
+          transform: [
+            { translateY },
+            { translateX },
+            { rotate },
+            { scaleX },
+          ],
         },
       ]}
     >
@@ -496,7 +521,8 @@ function SakuraField({ width, height, dark, motion, intensity }: FieldProps) {
           phase: Math.random(),
           sway: rand(12, 30),
           swayDur: rand(3800, 6600),
-          rotDur: rand(4600, 8200),
+          rotDur: rand(3000, 5600),
+          flipDur: rand(2400, 4800),
           opacity: rand(0.72, 0.95),
         });
       }
@@ -515,6 +541,7 @@ function SakuraField({ width, height, dark, motion, intensity }: FieldProps) {
         sway: 4,
         swayDur: rand(2400, 3800),
         rotDur: 9000,
+        flipDur: 5200,
         opacity: 0.85,
         float: true,
         floatY: rand(84.5, 92),
@@ -573,13 +600,14 @@ function FlyParticle({
     inputRange: [0, 1],
     outputRange: [-item.dy, item.dy],
   });
+  // 忽明忽暗：暗下来几乎隐没，亮起时也只是柔和的光斑，不做刺眼的满亮
   const opacity = pulse.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.22, 1],
+    outputRange: [0.1, 0.9],
   });
   const scale = pulse.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.78, 1.18],
+    outputRange: [0.74, 1.14],
   });
   const rotate = moveX.interpolate({
     inputRange: [0, 1],
@@ -621,8 +649,8 @@ function FireflyField({ dark, motion, intensity }: FieldProps) {
         yDur: rand(6200, 11200),
         pulseDur: rand(1800, 3800),
         phase: Math.random(),
-        dx: rand(10, 26),
-        dy: rand(7, 18),
+        dx: rand(14, 34),
+        dy: rand(9, 22),
         tilt: rand(6, 16),
       });
     }
@@ -932,17 +960,20 @@ function MeteorStreak({
   const rad = (item.angle * Math.PI) / 180;
   const dx = -Math.cos(rad) * item.distance;
   const dy = Math.sin(rad) * item.distance;
+  // 偶发流星：一个长周期里只在前 18% 划过，剩下的时间隐藏等待下一次，
+  // 整片天空几秒才有一次流星，克制而不花哨
+  const visible = 0.18;
   const translateX = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, dx],
+    inputRange: [0, visible, 1],
+    outputRange: [0, dx, dx],
   });
   const translateY = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, dy],
+    inputRange: [0, visible, 1],
+    outputRange: [0, dy, dy],
   });
   const opacity = progress.interpolate({
-    inputRange: [0, 0.08, 0.7, 1],
-    outputRange: [0, 1, 0.85, 0],
+    inputRange: [0, 0.02, visible * 0.72, visible, 1],
+    outputRange: [0, 0.9, 0.75, 0, 0],
   });
   return (
     <Animated.View
@@ -972,53 +1003,6 @@ function MeteorStreak({
   );
 }
 
-function SmokePuff({
-  index,
-  dark,
-  motion,
-}: {
-  index: number;
-  dark: boolean;
-  motion: boolean;
-}) {
-  const progress = useFall(5200, index / 4, motion);
-  const translateY = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -76],
-  });
-  const translateX = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 20],
-  });
-  const scale = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.45, 2.2],
-  });
-  const opacity = progress.interpolate({
-    inputRange: [0, 0.18, 0.62, 1],
-    outputRange: [0, 0.5, 0.3, 0],
-  });
-  return (
-    <Animated.View
-      style={[
-        styles.dot,
-        {
-          left: '75.9%',
-          top: '76%',
-          width: 9,
-          height: 9,
-          borderRadius: 5,
-          backgroundColor: dark
-            ? 'rgba(180,196,236,1)'
-            : 'rgba(255,248,238,1)',
-          opacity,
-          transform: [{ translateX }, { translateY }, { scale }],
-        },
-      ]}
-    />
-  );
-}
-
 function MeteorField({ dark, motion, intensity }: FieldProps) {
   const k = Math.max(0.5, Math.min(1, 0.55 + intensity * 0.45));
   const stars = useMemo<StarItem[]>(() => {
@@ -1038,16 +1022,17 @@ function MeteorField({ dark, motion, intensity }: FieldProps) {
   }, [k]);
   const meteors = useMemo<MeteorItem[]>(() => {
     const list: MeteorItem[] = [];
-    const count = Math.round(7 * k);
+    // 条数少 + 周期长：任何时刻最多一两条在划落，大部分时间天空是安静的星海
+    const count = Math.round(4 * k);
     for (let i = 0; i < count; i++) {
-      const near = i % 3 === 0;
+      const near = i === 0;
       list.push({
         x: rand(52, 104),
         y: rand(3, 34),
         length: near ? rand(108, 152) : rand(64, 104),
         angle: rand(21, 31),
         distance: rand(240, 380),
-        duration: rand(950, 1500),
+        duration: rand(6400, 11800),
         phase: Math.random(),
         near,
       });
@@ -1069,9 +1054,6 @@ function MeteorField({ dark, motion, intensity }: FieldProps) {
           dark={dark}
           motion={motion}
         />
-      ))}
-      {[0, 1, 2, 3].map(i => (
-        <SmokePuff key={`p${i}`} index={i} dark={dark} motion={motion} />
       ))}
     </>
   );

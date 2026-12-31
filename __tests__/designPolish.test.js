@@ -260,3 +260,27 @@ describe('AI 定制背景插画', () => {
     expect(art).not.toContain('<Ellipse');
   });
 });
+
+describe('粒子动效精致化', () => {
+  const particles = read('src/design/backdrop/BackdropParticles.tsx');
+
+  it('花瓣与枫叶是翻滚摇摆（摆动旋转 + 翻面），不再匀速 360° 自转', () => {
+    expect(particles.match(/0deg', '360deg'/g) || []).toHaveLength(0);
+    expect(particles.match(/outputRange: \[0\.4[0-9]?, 1\],/g) || []).toHaveLength(2);
+    expect(particles).toContain("outputRange: ['-26deg', '38deg']");
+    expect(particles).toContain("outputRange: ['-38deg', '52deg']");
+  });
+
+  it('流星是偶发划落：长周期、只在周期前段可见，不再流星雨', () => {
+    expect(particles).toContain('const visible = 0.18;');
+    expect(particles).not.toContain('duration: rand(950, 1500)');
+  });
+
+  it('已删除旧矢量场景遗留的烟囱烟雾，不再凭空冒烟', () => {
+    expect(particles).not.toContain('SmokePuff');
+  });
+
+  it('萤火虫是忽明忽暗的眨眼，不做满亮呼吸', () => {
+    expect(particles).toContain('outputRange: [0.1, 0.9]');
+  });
+});
