@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.51.0（versionCode 51）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.52.0（versionCode 52，本地打磨版，待发布）· 音源 v4.5.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -72,6 +72,7 @@ docs/          展示素材
 
 - 所有持久化配置只在 `SettingsScreen` 写入，播放页「功能」面板只保留操作（搜索歌词、更换歌词版本、跳转歌词），不再就地修改 `playerDisplay`。
 - 设置页分四组：应用 Logo（白底黑猫 / 暗夜白猫 / 樱粉 / 薄荷 / 暖金 / 暮蓝 / 自定义图片）、外观（背景主题、主题模式、播放页布局、横屏播放布局、横屏歌名叠在封面上、封面取色主题、减弱动效）、播放（默认播放模式、随机播放、桌面歌词）、数据（清空本地数据）；歌词外观与歌词延迟在播放页「三个点 · 歌词外观」浮层中调节（v0.51.0 起延迟按曲目独立）。
+- v0.52.0 起四组改为手风琴折叠（`SettingsGroup`，同一时间只展开一组），**默认展开最常调整的「外观」组**，其余三组只显示标题 + 当前配置摘要（`logoSummary` / `appearanceSummary` / `playbackSummary`），首屏不再是长表单。
 - 统一行结构：单行设置「标题左、控件右」（`renderInlineRow`），分段与多控件设置「标题上、控件占满下方」（`renderStackRow`），行间统一 hairline 分隔线；分段胶囊按列数分行、末行补占位保持等宽整齐。
 - 设置页与各功能页不再显示辅助说明小字（hint / description），仅保留错误与状态反馈（如睡眠定时输入校验、空状态）。
 
@@ -115,6 +116,17 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.12 交互与视觉一致性打磨（v0.52.0）
+
+- **设置页信息架构**：四组手风琴折叠，默认展开「外观」；舞台 / 横屏布局改为 `StageThumb` / `LandscapeThumb` 可视化缩略选择，舞台改名为清透 / 封面 / 玻璃 / 圆盘；背景主题选项带 `dockTint` 主题色点（与底栏取色同源）；清空本地数据确认弹层补「不可恢复」提示。
+- **返回按钮统一**：`BackButton`（40 / 紧凑 36，图标 18，点击带轻触感）替换 PageHeader、SearchScreen、SourceCollectionScreen 三处各写一套的返回键。
+- **触感反馈**：`design/haptics.ts` 统一 `haptic(kind)`（light / tick / medium），经 `YuuneNativeModule.haptic` 走 `View.performHapticFeedback`（零权限、尊重系统开关，测试环境短路）；接入返回、底栏切页、mini 播放、播放 / 上下曲、设置分段与开关、舞台顶栏与收藏 / 更多。
+- **空态 / 加载 / 错误三态**：新增 `design/components/StateView.tsx`（`LoadingState` 转圈 + 说明、`ErrorState` 复用空态骨架并切 `tone="danger"` + 默认「重试」），图标库补 `alert`；库页 / 音乐页 / 搜索首屏 / 合集页 / 歌词预览全部改用统一组件；空态文案统一为「还没有…」口径（不再混用「暂无」）。
+- **四套舞台美术统一**（`PlayerStageThemes.tsx`）：顶栏四套都用带主题淡描边的圆形按钮；播控两侧收藏 / 更多统一加 `sideCircle` 底；头部封面缩略图抽为 `CoverThumb`（56 / 圆角 14 / 3px 描边，仅换色）；歌名统一 800 字重 + 0.2 字距、歌手统一 12.5 号 + 500 字重 + 3px 上间距。
+- **背景氛围**：`AmbientBackdrop` 主题切换交叉淡入（保留旧层 420ms）+ 双径向 `AmbientGlow` 呼吸漂移；`BackdropParticles` 统一风场 `WIND_BIAS = 0.36`、近景 `halo` 柔光、雪 / 枫叶 / 花瓣经 `fallOpacity`（0.88→1 段）落地淡出；`SceneMist` 为每个主题在屏幕底部铺一层主题色薄雾并缓慢呼吸，接住落下的粒子。
+- **危险操作二次确认**：删除歌单（`deleteVisible`）、卸载插件（`removeTarget`）先弹 `ActionSheet`，danger 项带「不可恢复」提示，与「清空本地数据」保持同一确认语言。
+- **测试**：新增 `__tests__/designPolish.test.js`（返回键 / 触感 / 背景 / 设置页 / 三态 / 确认 / 舞台统一 / 落地淡出与薄雾）；`settingsScreen.test.tsx` 改写为默认展开外观 + 手风琴逐组展开。
 
 ## 4. 音源引擎（YSP v1）
 

@@ -1299,7 +1299,7 @@ export function LyricsPlaceholder({
           ? '正在加载歌词'
           : searching
           ? '正在按音源顺序搜索歌词…'
-          : '暂无歌词'}
+          : '还没有歌词'}
       </Text>
       {!loading ? (
         <Pressable

@@ -27,6 +27,7 @@ import type { Track } from '../../core/types';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BackButton } from '../../design/components/BackButton';
 import { EmptyState } from '../../design/components/EmptyState';
+import { LoadingState } from '../../design/components/StateView';
 import { Icon } from '../../design/components/Icon';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
 import { TrackRow } from '../../design/components/TrackRow';
@@ -691,7 +692,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
                 },
               ]}
             >
-              <ActivityIndicator color={colors.accent} />
+              <LoadingState label="正在搜索…" style={styles.loadingInner} />
             </View>
           </View>
         ) : (
@@ -894,13 +895,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   loadingBox: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: space[20],
     borderRadius: radius[24],
     borderWidth: StyleSheet.hairlineWidth,
-    gap: space[12],
+  },
+  loadingInner: {
+    paddingVertical: space[20],
+    paddingHorizontal: space[24],
   },
   groupTitleRow: {
     flexDirection: 'row',

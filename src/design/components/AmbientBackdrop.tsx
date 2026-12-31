@@ -6,7 +6,14 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
+import Svg, {
+  Circle,
+  Defs,
+  LinearGradient,
+  RadialGradient,
+  Rect,
+  Stop,
+} from 'react-native-svg';
 import {
   useSettings,
   type BackdropTheme,
@@ -33,7 +40,100 @@ interface SceneBlockProps {
   weight: number;
 }
 
-/** 一层完整的背景：静态矢量场景 + 动态粒子。 */
+const MIST_TINTS: Record<
+  Exclude<BackdropTheme, 'none'>,
+  { light: string; dark: string }
+> = {
+  snow: { light: '#FFFFFF', dark: '#A9C0E0' },
+  sakura: { light: '#FFE6EE', dark: '#E08FB0' },
+  maple: { light: '#FFEEDC', dark: '#D08A5C' },
+  rain: { light: '#E8F2FD', dark: '#7FA6D8' },
+  firefly: { light: '#E4F5E8', dark: '#3E6A54' },
+  meteor: { light: '#E8ECF9', dark: '#3A4E80' },
+};
+
+/**
+ * 近地薄雾：贴着屏幕底部的一层渐变雾带。
+ * 粒子落到这个区域会淡出，像被地面接住，而不是在屏幕底边凭空消失；
+ * 雾层同时以极慢的呼吸上下轻移，抵消静态矢量场景的「贴纸感」。
+ */
+function SceneMist({
+  theme,
+  dark,
+  height,
+  motion,
+}: {
+  theme: BackdropTheme;
+  dark: boolean;
+  height: number;
+  motion: boolean;
+}) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const ride = useRef(new Animated.Value(0)).current;
+  const active = theme !== 'none';
+
+  useEffect(() => {
+    if (!motion || !active) {
+      ride.setValue(0.5);
+      return;
+    }
+    ride.setValue(0);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(ride, {
+          toValue: 1,
+          duration: 9000,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(ride, {
+          toValue: 0,
+          duration: 9000,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [ride, motion, active]);
+
+  if (theme === 'none') {
+    return null;
+  }
+  const tint = MIST_TINTS[theme][dark ? 'dark' : 'light'];
+  const shift = ride.interpolate({ inputRange: [0, 1], outputRange: [0, -10] });
+  const opacity = ride.interpolate({
+    inputRange: [0, 1],
+    outputRange: [dark ? 0.5 : 0.68, dark ? 0.78 : 0.96],
+  });
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.mist,
+        {
+          height: Math.max(120, height * 0.24),
+          opacity,
+          transform: [{ translateY: shift }],
+        },
+      ]}
+    >
+      <Svg width="100%" height="100%" preserveAspectRatio="none">
+        <Defs>
+          <LinearGradient id={`${uid}mist`} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={tint} stopOpacity="0" />
+            <Stop offset="0.55" stopColor={tint} stopOpacity="0.14" />
+            <Stop offset="1" stopColor={tint} stopOpacity="0.32" />
+          </LinearGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${uid}mist)`} />
+      </Svg>
+    </Animated.View>
+  );
+}
+
+/** 一层完整的背景：静态矢量场景 + 近地薄雾 + 动态粒子。 */
 function SceneBlock({
   theme,
   dark,
@@ -55,6 +155,7 @@ function SceneBlock({
         landscape={landscape}
         aspect={aspect}
       />
+      <SceneMist theme={theme} dark={dark} height={height} motion={motion} />
       <BackdropParticles
         theme={theme}
         width={width}
@@ -316,5 +417,11 @@ const styles = StyleSheet.create({
   },
   glow: {
     position: 'absolute',
+  },
+  mist: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: -1,
   },
 });

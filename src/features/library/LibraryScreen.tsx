@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Linking,
   Pressable,
@@ -16,6 +15,7 @@ import type { Track } from '../../core/types';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
+import { LoadingState } from '../../design/components/StateView';
 import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
 import { TrackRow } from '../../design/components/TrackRow';
@@ -285,12 +285,7 @@ export function LibraryScreen() {
   const renderBody = () => {
     if (scanning && tracks.length === 0) {
       return (
-        <View style={styles.centerBox}>
-          <ActivityIndicator color={colors.accent} />
-          <Text style={[styles.centerText, { color: colors.textMuted }]}>
-            扫描中…
-          </Text>
-        </View>
+        <LoadingState label="正在扫描本地音乐…" style={styles.centerBox} />
       );
     }
     if (permissionGranted === false || tracks.length === 0) {
@@ -322,7 +317,7 @@ export function LibraryScreen() {
         renderAlbums()
       ) : (
         <View style={styles.emptyWrap}>
-          <EmptyState icon="disc" title="暂无专辑" />
+          <EmptyState icon="disc" title="还没有专辑" />
         </View>
       );
     }
@@ -331,7 +326,7 @@ export function LibraryScreen() {
         renderArtists()
       ) : (
         <View style={styles.emptyWrap}>
-          <EmptyState icon="user" title="暂无歌手" />
+          <EmptyState icon="user" title="还没有歌手" />
         </View>
       );
     }
@@ -527,13 +522,6 @@ const styles = StyleSheet.create({
   },
   centerBox: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: space[32],
-    gap: space[12],
-  },
-  centerText: {
-    fontSize: 13,
   },
   emptyWrap: {
     flex: 1,

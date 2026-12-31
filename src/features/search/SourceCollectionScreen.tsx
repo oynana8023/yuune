@@ -5,13 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
@@ -19,7 +13,9 @@ import type { Track } from '../../core/types';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BackButton } from '../../design/components/BackButton';
 import { Cover } from '../../design/components/Cover';
+import { EmptyState } from '../../design/components/EmptyState';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
+import { ErrorState, LoadingState } from '../../design/components/StateView';
 import { TrackRow } from '../../design/components/TrackRow';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -169,24 +165,17 @@ export function SourceCollectionScreen({ route }: { route: CollectionRoute }) {
   );
 
   const emptyNode = loading ? (
-    <View style={styles.stateBox}>
-      <ActivityIndicator color={colors.accent} />
-      <Text style={[styles.stateText, { color: colors.textMuted }]}>
-        正在读取合集曲目…
-      </Text>
-    </View>
+    <LoadingState label="正在读取合集曲目…" style={styles.stateBox} />
   ) : error ? (
-    <View style={styles.stateBox}>
-      <Text style={[styles.stateText, { color: colors.textMuted }]}>
-        {error}
-      </Text>
-      <PrimaryButton label="重试" variant="soft" compact onPress={load} />
-    </View>
+    <ErrorState
+      title="曲目读取失败"
+      description={error}
+      onAction={load}
+      style={styles.stateBox}
+    />
   ) : (
     <View style={styles.stateBox}>
-      <Text style={[styles.stateText, { color: colors.textMuted }]}>
-        这个合集里还没有可播放的歌曲
-      </Text>
+      <EmptyState icon="music" title="这个合集里还没有可播放的歌曲" />
     </View>
   );
 
@@ -326,14 +315,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   stateBox: {
-    alignItems: 'center',
-    gap: space[12],
-    paddingVertical: space[32],
-  },
-  stateText: {
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
+    paddingVertical: space[16],
   },
   miniWrap: {
     position: 'absolute',

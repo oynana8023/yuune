@@ -108,7 +108,7 @@ export function CrashLogModal({
               </Text>
               <Text style={[styles.sub, { color: colors.textMuted }]}>
                 {empty
-                  ? '暂无播放或崩溃记录'
+                  ? '还没有播放或崩溃记录'
                   : `${trimmed.length.toLocaleString()} 字符 · 播放失败 / 音源解析 / 网络 / 崩溃`}
               </Text>
             </View>
@@ -144,7 +144,7 @@ export function CrashLogModal({
               ]}
             >
               {empty
-                ? '暂无运行日志'
+                ? '还没有运行日志'
                 : trimmed}
             </Text>
           </ScrollView>

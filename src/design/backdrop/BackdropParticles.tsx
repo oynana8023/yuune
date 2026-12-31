@@ -28,6 +28,17 @@ const rand = (min: number, max: number) => min + Math.random() * (max - min);
  */
 const WIND_BIAS = 0.36;
 
+/**
+ * 落地淡出：下落进度走到最后一段时透明度收拢，
+ * 让雪 / 花瓣 / 落叶像融进地面薄雾，而不是在屏幕底部凭空消失。
+ */
+function fallOpacity(fall: Animated.Value, opacity: number) {
+  return fall.interpolate({
+    inputRange: [0, 0.05, 0.88, 1],
+    outputRange: [0, opacity, opacity, 0],
+  });
+}
+
 /** 自上而下循环下落：progress 0→1；phase 用来错开起始时刻，避免整屏同步 */
 function useFall(duration: number, phase: number, motion: boolean) {
   const value = useRef(new Animated.Value(motion ? 0 : phase)).current;
@@ -139,7 +150,7 @@ function SnowParticle({
             height: item.size,
             borderRadius: item.size / 2,
             backgroundColor: color,
-            opacity: item.opacity,
+            opacity: fallOpacity(fall, item.opacity),
             transform: [{ translateY }, { translateX }],
           },
         ]}
@@ -161,7 +172,7 @@ function SnowParticle({
           width: item.size,
           height: item.size,
           marginLeft: -item.size / 2,
-          opacity: item.opacity,
+          opacity: fallOpacity(fall, item.opacity),
           transform: [{ translateY }, { translateX }, { rotate }],
         },
       ]}
@@ -296,7 +307,7 @@ function LeafParticle({
           width: item.size,
           height: item.size,
           marginLeft: -item.size / 2,
-          opacity: item.opacity,
+          opacity: fallOpacity(fall, item.opacity),
           transform: [{ translateY }, { translateX }, { rotate }],
         },
       ]}
@@ -439,7 +450,7 @@ function PetalParticle({
           width: item.size,
           height: item.size,
           marginLeft: -item.size / 2,
-          opacity: item.opacity,
+          opacity: fallOpacity(fall, item.opacity),
           transform: [{ translateY }, { translateX }, { rotate }],
         },
       ]}

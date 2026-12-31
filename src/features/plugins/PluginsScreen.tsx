@@ -18,6 +18,7 @@ import {
   CAPABILITY_LABELS,
   type PluginCapability,
 } from '../../core/plugins/pluginRuntime';
+import { ActionSheet } from '../../design/components/ActionSheet';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { EmptyState } from '../../design/components/EmptyState';
 import { Icon } from '../../design/components/Icon';
@@ -51,6 +52,11 @@ export function PluginsScreen() {
   const [candidates, setCandidates] = useState<PluginSourceCandidate[]>([]);
   const [candidatesRepo, setCandidatesRepo] = useState('');
   const [installingPath, setInstallingPath] = useState<string | null>(null);
+  // 卸载不可恢复，先走一次确认弹层再执行
+  const [removeTarget, setRemoveTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   const handleInstall = (value: string) => {
     const mode = installMode;
@@ -258,10 +264,12 @@ export function PluginsScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={`卸载 ${manifest.name}`}
                       hitSlop={8}
-                      onPress={() => {
-                        removePlugin(manifest.id);
-                        showNotice(`已卸载「${manifest.name}」`);
-                      }}
+                      onPress={() =>
+                        setRemoveTarget({
+                          id: manifest.id,
+                          name: manifest.name,
+                        })
+                      }
                     >
                       <Text style={[styles.removeText, { color: colors.danger }]}>
                         卸载
@@ -297,6 +305,27 @@ export function PluginsScreen() {
           }
         }}
         onSelect={handleSelectCandidate}
+      />
+
+      <ActionSheet
+        visible={removeTarget !== null}
+        title={removeTarget ? `卸载「${removeTarget.name}」` : undefined}
+        onClose={() => setRemoveTarget(null)}
+        actions={[
+          {
+            label: '确认卸载',
+            hint: '不可恢复',
+            danger: true,
+            onPress: () => {
+              if (!removeTarget) {
+                return;
+              }
+              removePlugin(removeTarget.id);
+              showNotice(`已卸载「${removeTarget.name}」`);
+            },
+          },
+          { label: '取消', onPress: () => {} },
+        ]}
       />
     </View>
   );

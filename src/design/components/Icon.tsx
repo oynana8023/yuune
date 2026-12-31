@@ -43,7 +43,8 @@ export type IconName =
   | 'lock'
   | 'stage'
   | 'refresh'
-  | 'image';
+  | 'image'
+  | 'alert';
 
 interface IconProps {
   name: IconName;
@@ -69,6 +70,14 @@ export function Icon({ name, size = 22, color, filled = false }: IconProps) {
 
   const render = () => {
     switch (name) {
+      case 'alert':
+        return (
+          <>
+            <Circle cx={12} cy={12} r={8.5} {...strokeProps} />
+            <Line x1={12} y1={7.6} x2={12} y2={12.8} {...strokeProps} />
+            <Circle cx={12} cy={16.2} r={1.1} fill={color} />
+          </>
+        );
       case 'search':
         return (
           <>

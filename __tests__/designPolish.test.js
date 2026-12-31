@@ -142,3 +142,79 @@ describe('播放页四套舞台美术统一', () => {
     expect(stages).toContain("haptic('light')");
   });
 });
+
+describe('空态 / 加载 / 错误三态统一', () => {
+  it('统一的 LoadingState / ErrorState 入口存在，错误态带 danger 色调与重试', () => {
+    const stateView = read('src/design/components/StateView.tsx');
+    expect(stateView).toContain('export function LoadingState');
+    expect(stateView).toContain('export function ErrorState');
+    expect(stateView).toContain('tone="danger"');
+    expect(stateView).toContain("actionLabel = '重试'");
+    // 图标库补齐 alert，错误态不再是裸文字
+    expect(read('src/design/components/Icon.tsx')).toContain("| 'alert'");
+    expect(read('src/design/components/EmptyState.tsx')).toContain(
+      "tone?: 'accent' | 'danger'",
+    );
+  });
+
+  it('各页面统一使用三态组件，不再各写一套转圈 + 小字', () => {
+    const library = read('src/features/library/LibraryScreen.tsx');
+    const collection = read('src/features/search/SourceCollectionScreen.tsx');
+    const search = read('src/features/search/SearchScreen.tsx');
+    const music = read('src/features/music/MusicScreen.tsx');
+    expect(library).toContain('<LoadingState');
+    expect(collection).toContain('<LoadingState');
+    expect(collection).toContain('<ErrorState');
+    expect(search).toContain('<LoadingState');
+    expect(music).toContain('<LoadingState');
+    // 库页 / 音乐页的原生转圈已移除
+    expect(library).not.toContain('ActivityIndicator');
+    expect(music).not.toContain('ActivityIndicator');
+    expect(collection).not.toContain('ActivityIndicator');
+  });
+
+  it('空态文案统一为「还没有」口径，不再混用「暂无」', () => {
+    const files = [
+      'src/features/library/LibraryScreen.tsx',
+      'src/features/player/PlayerStageThemes.tsx',
+      'src/features/me/CrashLogModal.tsx',
+    ];
+    files.forEach(file => {
+      expect(read(file)).not.toContain('暂无');
+    });
+  });
+});
+
+describe('危险操作二次确认', () => {
+  it('删除歌单与卸载插件都先经过带「不可恢复」提示的确认弹层', () => {
+    const playlist = read('src/features/playlist/PlaylistScreen.tsx');
+    const plugins = read('src/features/plugins/PluginsScreen.tsx');
+    expect(playlist).toContain('deleteVisible');
+    expect(playlist).toContain("label: '确认删除'");
+    expect(plugins).toContain('removeTarget');
+    expect(plugins).toContain("label: '确认卸载'");
+    [playlist, plugins].forEach(source => {
+      expect(source).toContain("hint: '不可恢复'");
+    });
+  });
+});
+
+describe('背景落点反馈与薄雾', () => {
+  it('雪 / 枫叶 / 花瓣落地前淡出，不再在屏幕底边凭空消失', () => {
+    const particles = read('src/design/backdrop/BackdropParticles.tsx');
+    expect(particles).toContain('function fallOpacity');
+    expect(particles).toContain('inputRange: [0, 0.05, 0.88, 1]');
+    // 定义 1 处 + 雪（远/近）、枫叶、花瓣 4 处调用
+    expect(particles.match(/fallOpacity\(fall,/g) || []).toHaveLength(4);
+  });
+
+  it('每个背景主题都叠一层贴地薄雾，随深浅色换色并缓慢呼吸', () => {
+    const backdrop = read('src/design/components/AmbientBackdrop.tsx');
+    expect(backdrop).toContain('function SceneMist');
+    expect(backdrop).toContain('MIST_TINTS');
+    expect(backdrop).toContain('<SceneMist theme={theme}');
+    ['snow', 'sakura', 'maple', 'rain', 'firefly', 'meteor'].forEach(theme => {
+      expect(backdrop).toContain(`${theme}: {`);
+    });
+  });
+});

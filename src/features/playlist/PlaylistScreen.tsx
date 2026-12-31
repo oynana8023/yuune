@@ -30,6 +30,8 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
   const { openTrackMenu } = useTrackMenu();
   const [menuVisible, setMenuVisible] = useState(false);
   const [renameVisible, setRenameVisible] = useState(false);
+  // 删除歌单不可恢复，先走一次确认弹层再执行
+  const [deleteVisible, setDeleteVisible] = useState(false);
   const playing = status === 'playing' || status === 'buffering';
   const shadowStyle =
     mode === 'dark' ? { shadowOpacity: 0.42 } : { shadowOpacity: 0.1 };
@@ -185,10 +187,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
           {
             label: '删除歌单',
             danger: true,
-            onPress: () => {
-              deletePlaylist(playlist.id);
-              navigation.pop();
-            },
+            onPress: () => setDeleteVisible(true),
           },
         ]}
       />
@@ -201,6 +200,24 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
         confirmLabel="保存"
         onCancel={() => setRenameVisible(false)}
         onConfirm={name => renamePlaylist(playlist.id, name)}
+      />
+
+      <ActionSheet
+        visible={deleteVisible}
+        title={`删除「${playlist.name}」`}
+        onClose={() => setDeleteVisible(false)}
+        actions={[
+          {
+            label: '确认删除',
+            hint: '不可恢复',
+            danger: true,
+            onPress: () => {
+              deletePlaylist(playlist.id);
+              navigation.pop();
+            },
+          },
+          { label: '取消', onPress: () => {} },
+        ]}
       />
     </View>
   );

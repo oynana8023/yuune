@@ -1,6 +1,5 @@
 import React, { useMemo } from 'react';
 import {
-  ActivityIndicator,
   Linking,
   Pressable,
   ScrollView,
@@ -21,6 +20,7 @@ import { Cover } from '../../design/components/Cover';
 import { EqualizerBars } from '../../design/components/EqualizerBars';
 import { Icon } from '../../design/components/Icon';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
+import { LoadingState } from '../../design/components/StateView';
 import { TransportIcon } from '../../design/components/TransportIcon';
 import { contentMaxWidth, radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
@@ -236,7 +236,7 @@ export function MusicScreen() {
             </View>
             <View style={styles.emptyAction}>
               {scanning ? (
-                <ActivityIndicator color={colors.accent} />
+                <LoadingState label="正在扫描…" style={styles.emptyLoading} />
               ) : (
                 <PrimaryButton
                   label={
@@ -667,6 +667,11 @@ const styles = StyleSheet.create({
     marginTop: space[16],
     minHeight: 36,
     justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  emptyLoading: {
+    paddingVertical: 0,
+    paddingHorizontal: 0,
     alignItems: 'flex-start',
   },
   entryCard: {

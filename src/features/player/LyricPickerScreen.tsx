@@ -31,6 +31,7 @@ import { useCardTint } from '../../design/backdrop/cardTint';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { CardDecor } from '../../design/components/CardDecor';
 import { EmptyState } from '../../design/components/EmptyState';
+import { LoadingState } from '../../design/components/StateView';
 import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
 import { radius, space } from '../../design/tokens';
@@ -384,7 +385,10 @@ export function LyricPickerScreen() {
             </View>
             <ScrollView style={styles.lyricPreview} showsVerticalScrollIndicator={false}>
               {preview.loading ? (
-                <ActivityIndicator color={cardTint.ink} />
+                <LoadingState
+                  label="正在加载歌词预览…"
+                  style={styles.previewLoading}
+                />
               ) : preview.lines.length > 0 ? (
                 preview.lines.map((line, index) => (
                   <Text key={index} style={[styles.lyricLine, { color: colors.text }]}>
@@ -512,6 +516,10 @@ const styles = StyleSheet.create({
   sheetTitleCol: { flex: 1 },
   sheetTitle: { fontSize: 18, fontWeight: '800' },
   sheetSub: { marginTop: 2, fontSize: 12, fontWeight: '700' },
+  previewLoading: {
+    paddingVertical: space[20],
+    paddingHorizontal: 0,
+  },
   lyricPreview: { maxHeight: 260 },
   lyricLine: { fontSize: 15, lineHeight: 26, marginBottom: space[2] },
   confirmButton: {
