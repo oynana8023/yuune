@@ -1,4 +1,5 @@
-export type TrackSource = 'local' | 'plugin';
+/** pending：第三方链接导入的待匹配曲目，仅保存歌名/歌手，播放时才匹配音源 */
+export type TrackSource = 'local' | 'plugin' | 'pending';
 
 export interface Track {
   id: string;

@@ -15,6 +15,7 @@ import {
 } from '../search/searchAll';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import type { Track } from '../types';
+import { matchPendingTrack } from '../import/pendingMatch';
 import { pickPluginFile } from '../../native/bridge';
 import { buildSearchKeywords, pickBestLocalMatch } from '../library/enrichment';
 import {
@@ -347,6 +348,24 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resolveTrack = useCallback(async (track: Track): Promise<Track> => {
+    if (track.source === 'pending') {
+      const matched = await matchPendingTrack(
+        {
+          title: track.title,
+          artist: track.artist,
+          durationMs: track.duration > 0 ? track.duration * 1000 : undefined,
+        },
+        searchPlugins,
+      );
+      if (!matched || !matched.uri) {
+        throw new Error('未找到可播放音源');
+      }
+      logInfo(
+        'Plugin/resolve',
+        `播放时按需匹配成功 | ${describeTrack(track)} -> ${describeTrack(matched)}`,
+      );
+      return matched;
+    }
     if (track.source !== 'plugin') {
       return track;
     }
@@ -405,7 +424,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       );
       throw error;
     }
-  }, []);
+  }, [searchPlugins]);
 
   const findBestMatch = useCallback(
     async (track: Track): Promise<Track | null | undefined> => {

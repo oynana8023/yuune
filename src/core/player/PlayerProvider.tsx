@@ -135,7 +135,7 @@ interface SessionData {
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { settings, loaded: settingsLoaded } = useSettings();
-  const { recordPlay, recordListenTime } = useLibrary();
+  const { recordPlay, recordListenTime, resolvePendingTrack } = useLibrary();
   const { resolveTrack, findSourceCandidates } = usePlugins();
 
   const [sessionReady, setSessionReady] = useState(false);
@@ -353,6 +353,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           );
           throw error;
         }
+        if (startTrack.source === 'pending') {
+          resolvePendingTrack(startTrack.id, startResolved);
+        }
       } else {
         startResolved = startTrack;
       }
@@ -360,7 +363,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       prepared[safeStart] = startResolved;
       return { tracks: prepared, startIndex: safeStart };
     },
-    [resolveTrack],
+    [resolveTrack, resolvePendingTrack],
   );
 
   /**
@@ -440,6 +443,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             break;
           }
           if (playable !== track) {
+            if (track.source === 'pending') {
+              resolvePendingTrack(track.id, playable);
+            }
             const latest =
               queueRef.current[nextIndex]?.id === track.id
                 ? queueRef.current.map((item, i) =>
@@ -462,7 +468,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [applyQueue, resolveTrack],
+    [applyQueue, resolveTrack, resolvePendingTrack],
   );
 
   /** 把原生队列下标映射回 App 全量队列下标（优先按 mediaId 校准，避免任何边界错位）。 */

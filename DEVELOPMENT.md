@@ -117,6 +117,12 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.18 链接导入改为「先建歌单、播放时匹配」（v0.58.0）
+
+- **导入阶段只解析不搜索**：`LinkImportScreen` 移除逐首匹配进度、候选 ActionSheet、手动搜索 BottomSheet 与确认按钮；解析成功后用 `createPlaylistWithTracks` 一次性把全部歌曲以 `source: 'pending'` 占位曲目写入新歌单，直接跳转到歌单页。大歌单不再在导入时发起成百上千次音源搜索。
+- **播放阶段按需自动匹配**：`TrackSource` 新增 `'pending'`；`needsTrackResolution` 将其纳入解析链，`PluginProvider.resolveTrack` 遇到 pending 曲目调用 `matchPendingTrack`（复用 `matchSharedSong` 评分，自动选最佳候选，无合适结果提示「未找到可播放音源」，无需用户确认）。`PlayerProvider` 在起始曲目与后台预解析窗口匹配成功后调用 `resolvePendingTrack` 回填歌单，下次播放不重复搜索。
+- **测试**：`__tests__/linkImport.test.ts` 更新导入页行为断言并新增 `matchPendingTrack` 四组用例（自动最佳、标题回退、低分拒绝、异常安全回退），共 251 项全绿。
+
 ### 3.17 背景插画完整展示与粒子去容器（v0.57.0）
 
 - **背景插画原比例完整展示**：`AmbientBackdrop` 的主背景图由 `resizeMode="cover"`（等比放大裁切，底部山野/地面等细节被切掉）改为按 `BACKDROP_ART_RATIO = 720/1260` 计算 contain 尺寸、贴底居中完整展示，屏幕比画幅更修长时上方空隙用插画顶边色（`BACKDROP_EDGE`）铺底与天空自然衔接；矢量 `SceneLayer` 仍作解码失败兜底。

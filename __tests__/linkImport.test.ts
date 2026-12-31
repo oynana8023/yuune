@@ -9,6 +9,8 @@ import {
   durationSimilarity,
 } from '../src/core/import/linkImport';
 import { md5 } from '../src/core/import/md5';
+import { matchPendingTrack } from '../src/core/import/pendingMatch';
+import type { Track } from '../src/core/types';
 import type { SharedSong } from '../src/core/import/linkImport';
 
 describe('MD5 基准', () => {
@@ -326,20 +328,28 @@ describe('导入页体验：剪贴板填入与匹配进度', () => {
     expect(search).not.toContain('一键导入');
   });
 
-  it('逐首匹配时展示进度与当前曲目', () => {
-    const screen = readFileSync(
-      'src/features/import/LinkImportScreen.tsx',
-      'utf-8',
-    );
-    expect(screen).toContain("phase: 'matching'");
-    expect(screen).toContain('正在匹配音源');
+  it('导入即整批建歌单，不在导入阶段逐首匹配或让用户确认', () => {
+    const screen = readFileSync('src/features/import/LinkImportScreen.tsx', 'utf-8');
+    expect(screen).toContain('createPlaylistWithTracks');
+    expect(screen).toContain("source: 'pending'");
+    expect(screen).toContain("navigation.push({ name: 'playlist'");
+    expect(screen).not.toContain("phase: 'matching'");
+    expect(screen).not.toContain('searchPlugins');
+    expect(screen).not.toContain('手动搜索');
+    expect(screen).not.toContain('待确认');
   });
 
-  it('待确认与未找到的歌曲支持手动搜索指定音源版本', () => {
-    const screen = readFileSync('src/features/import/LinkImportScreen.tsx', 'utf-8');
-    expect(screen).toContain('手动搜索其它音源');
-    expect(screen).toContain('runManualSearch');
-    expect(screen).toContain('<BottomSheet');
+  it('播放时才按需匹配音源，并把结果回填到歌单', () => {
+    const queue = readFileSync('src/core/player/queue.ts', 'utf-8');
+    expect(queue).toContain("track.source === 'pending'");
+    const plugins = readFileSync('src/core/plugins/PluginProvider.tsx', 'utf-8');
+    expect(plugins).toContain('matchPendingTrack');
+    expect(plugins).toContain('播放时按需匹配成功');
+    const player = readFileSync('src/core/player/PlayerProvider.tsx', 'utf-8');
+    expect(player).toContain('resolvePendingTrack');
+    const library = readFileSync('src/core/library/LibraryProvider.tsx', 'utf-8');
+    expect(library).toContain('createPlaylistWithTracks');
+    expect(library).toContain('resolvePendingTrack');
   });
 
   it('原生侧提供读取剪贴板方法且原生不可用时安全回退', () => {
@@ -633,5 +643,77 @@ describe('短链展开稳健性', () => {
     const screen = readFileSync('src/features/settings/SettingsScreen.tsx', 'utf-8');
     expect(screen).toContain("useState<string | null>(null)");
     expect(screen).not.toContain("useState<string | null>('appearance')");
+  });
+});
+
+
+describe('播放时按需匹配', () => {
+  const makeTrack = (title: string, artist: string, duration: number): Track => ({
+    id: `t:${title}`,
+    source: 'plugin',
+    title,
+    artist,
+    album: '',
+    duration,
+    uri: 'https://example.com/audio.m4a',
+    pluginId: 'yuune',
+  });
+
+  it('自动挑最佳候选，不需要用户确认', async () => {
+    const chosen = await matchPendingTrack(
+      { title: '晴天', artist: '周杰伦', durationMs: 269000 },
+      async () => [
+        {
+          pluginId: 'yuune',
+          pluginName: '予音',
+          tracks: [
+            makeTrack('晴天 (摇滚版)', '别的乐队', 269),
+            makeTrack('晴天', '周杰伦', 269),
+          ],
+        },
+      ],
+    );
+    expect(chosen?.title).toBe('晴天');
+    expect(chosen?.artist).toBe('周杰伦');
+  });
+
+  it('歌名+歌手无结果时仅按歌名再搜', async () => {
+    const keywords: string[] = [];
+    const chosen = await matchPendingTrack(
+      { title: '晴天', artist: '周杰伦', durationMs: 269000 },
+      async keyword => {
+        keywords.push(keyword);
+        return keyword === '晴天'
+          ? [{ pluginId: 'yuune', pluginName: '予音', tracks: [makeTrack('晴天', '周杰伦', 269)] }]
+          : [];
+      },
+    );
+    expect(keywords).toEqual(['晴天 周杰伦', '晴天']);
+    expect(chosen?.title).toBe('晴天');
+  });
+
+  it('无候选或分数过低返回 null，不播放无关曲目', async () => {
+    expect(
+      await matchPendingTrack({ title: '晴天', artist: '周杰伦' }, async () => []),
+    ).toBeNull();
+    expect(
+      await matchPendingTrack(
+        { title: '晴天', artist: '周杰伦', durationMs: 269000 },
+        async () => [
+          { pluginId: 'yuune', pluginName: '予音', tracks: [makeTrack('两只老虎', '儿歌', 60)] },
+        ],
+      ),
+    ).toBeNull();
+  });
+
+  it('搜索异常时安全返回 null', async () => {
+    expect(
+      await matchPendingTrack(
+        { title: '晴天', artist: '周杰伦' },
+        async () => {
+          throw new Error('network');
+        },
+      ),
+    ).toBeNull();
   });
 });

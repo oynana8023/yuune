@@ -26,7 +26,7 @@ export type Route =
     }
   | { name: 'lyricPicker' }
   | { name: 'search' }
-  /** 链接导入：第三方分享链接 → 识别歌曲 → 匹配音源 → 建歌单 */
+  /** 链接导入：第三方分享链接 → 直接建歌单，播放时按需匹配音源 */
   | { name: 'linkImport' }
   /** 音源合集二级页：展示合集内全部分P曲目 */
   | { name: 'sourceCollection'; track: Track; fromPlayer?: boolean };

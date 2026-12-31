@@ -9,6 +9,10 @@ export function isDirectPlayableUri(uri: string): boolean {
 
 /** 判断曲目在加入原生播放队列前是否需要向插件解析（或重新解析）播放地址。 */
 export function needsTrackResolution(track: Track, now = Date.now()): boolean {
+  // 导入歌单里的占位曲目在播放时才按歌名/歌手匹配音源，不在导入阶段逐首搜索
+  if (track.source === 'pending') {
+    return true;
+  }
   if (track.source !== 'plugin') {
     return false;
   }

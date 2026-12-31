@@ -52,7 +52,9 @@ function isValidTrack(value: unknown): value is Track {
     typeof track.id === 'string' &&
     typeof track.title === 'string' &&
     typeof track.uri === 'string' &&
-    (track.source === 'local' || track.source === 'plugin')
+    (track.source === 'local' ||
+      track.source === 'plugin' ||
+      track.source === 'pending')
   );
 }
 
@@ -89,10 +91,14 @@ interface LibraryContextValue {
   isFavorite: (trackId: string) => boolean;
   toggleFavorite: (track: Track) => void;
   createPlaylist: (name: string) => Playlist | null;
+  /** 一次性创建含整批曲目的歌单，避免导入大歌单时逐首 setState */
+  createPlaylistWithTracks: (name: string, tracks: Track[]) => Playlist | null;
   renamePlaylist: (playlistId: string, name: string) => void;
   deletePlaylist: (playlistId: string) => void;
   addToPlaylist: (playlistId: string, track: Track) => void;
   removeFromPlaylist: (playlistId: string, trackId: string) => void;
+  /** 播放时匹配的音源回填到歌单里的待匹配曲目，下次播放无需重搜 */
+  resolvePendingTrack: (pendingId: string, resolved: Track) => void;
   recordPlay: (track: Track) => number;
   recordListenTime: (playedAt: number, deltaMs: number) => void;
   resetUserData: () => Promise<void>;
@@ -459,22 +465,49 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
-  const createPlaylist = useCallback((name: string): Playlist | null => {
-    const trimmed = name.trim();
-    if (!trimmed) {
-      return null;
-    }
-    const now = Date.now();
-    const playlist: Playlist = {
-      id: `playlist-${now}-${Math.floor(Math.random() * 1000)}`,
-      name: trimmed,
-      tracks: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    setPlaylists(prev => [...prev, playlist]);
-    return playlist;
-  }, []);
+  const createPlaylistWithTracks = useCallback(
+    (name: string, initialTracks: Track[]): Playlist | null => {
+      const trimmed = name.trim();
+      if (!trimmed) {
+        return null;
+      }
+      const now = Date.now();
+      const playlist: Playlist = {
+        id: `playlist-${now}-${Math.floor(Math.random() * 1000)}`,
+        name: trimmed,
+        tracks: initialTracks,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setPlaylists(prev => [...prev, playlist]);
+      return playlist;
+    },
+    [],
+  );
+
+  const createPlaylist = useCallback(
+    (name: string): Playlist | null => createPlaylistWithTracks(name, []),
+    [createPlaylistWithTracks],
+  );
+
+  const resolvePendingTrack = useCallback(
+    (pendingId: string, resolved: Track) => {
+      setPlaylists(prev =>
+        prev.map(item =>
+          item.tracks.some(track => track.id === pendingId)
+            ? {
+                ...item,
+                tracks: item.tracks.map(track =>
+                  track.id === pendingId ? resolved : track,
+                ),
+                updatedAt: Date.now(),
+              }
+            : item,
+        ),
+      );
+    },
+    [],
+  );
 
   const renamePlaylist = useCallback((playlistId: string, name: string) => {
     const trimmed = name.trim();
@@ -601,10 +634,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       isFavorite,
       toggleFavorite,
       createPlaylist,
+      createPlaylistWithTracks,
       renamePlaylist,
       deletePlaylist,
       addToPlaylist,
       removeFromPlaylist,
+      resolvePendingTrack,
       recordPlay,
       recordListenTime,
       resetUserData,
@@ -626,10 +661,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       isFavorite,
       toggleFavorite,
       createPlaylist,
+      createPlaylistWithTracks,
       renamePlaylist,
       deletePlaylist,
       addToPlaylist,
       removeFromPlaylist,
+      resolvePendingTrack,
       recordPlay,
       recordListenTime,
       resetUserData,
