@@ -86,10 +86,11 @@ describe('背景主题打磨', () => {
 });
 
 describe('设置页信息架构', () => {
-  it('分组可折叠并带当前配置摘要，默认只展开最常用的「外观」组', () => {
+  it('分组可折叠并带当前配置摘要，默认全部收起由用户自行点开', () => {
     const settings = read('src/features/settings/SettingsScreen.tsx');
     const group = read('src/features/settings/SettingsGroup.tsx');
-    expect(settings).toContain("useState<string | null>('appearance')");
+    expect(settings).toContain('useState<string | null>(null)');
+    expect(settings).not.toContain("useState<string | null>('appearance')");
     expect(settings).toContain('toggleGroup');
     expect(group).toContain('accessibilityState={{ expanded }}');
     expect(group).toContain('summary');

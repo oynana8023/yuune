@@ -117,6 +117,13 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.16 酷狗短链修复与原生品牌图同步（v0.56.0）
+
+- **酷狗短链解析修复**：`defaultFetch` 之前丢弃了 fetch 返回的 `response.url`（跟随 302 后的最终地址），导致 `t1.kugou.com/...` 短链永远解析不到 `specialid`，报「链接里没有可识别的歌曲或歌单」。现已透传最终地址并补 `User-Agent`；另加一层兜底：拿不到 `response.url` 时从落地页 HTML 里提取 `specialid / global_specialid`。
+- **酷狗接口签名参数补全**：对齐官方 `infSign` 实现，`kugouGet` 将签名用到的公共参数（`srcappid=2919`、`clientver=20000`、`clienttime`、`mid`、`uuid`、`dfid`）随 query 一并发送，修复 `error clientver`（20010）与 `errcode 1001`。实测 `t1.kugou.com/7HxEVb3G8V2` 解析出歌单「回忆启航…」82 首。
+- **设置页默认全部收起**：移除「外观」分组默认展开，四组均为标题 + 当前配置摘要，由用户自行点开。
+- **原生品牌图与新 Logo 对齐**：启动过渡层 `brand_logo_{light,dark,sakura,mint,amber,midnight}.jpg`、通知小图标剪影 `brand_silhouette.png` 与 `ic_stat_yuune.png`（五密度）、通知默认封面 `ic_brand_badge.png`、自适应图标前景/单色与默认 `ic_launcher*.png` 全部按新 Logo 重新生成。
+
 ### 3.15 入口归拢与界面文案清理（v0.55.0）
 
 - **链接导入入口归位**：从搜索页输入框下方（散落入口）移除，改放到「我的 > 歌单」区标题右侧，与「新建」并排为「导入」胶囊按钮——与「新建歌单」同域，符合「导入即生成歌单」的操作心智，全应用仅此一处入口。

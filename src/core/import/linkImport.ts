@@ -53,13 +53,28 @@ export type LinkResolveResult =
 type FetchLike = (
   url: string,
   options?: { headers?: Record<string, string> },
-) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+) => Promise<{
+  ok: boolean;
+  status: number;
+  text(): Promise<string>;
+  /** 跟随重定向后的最终地址（短链展开依赖它）；测试 mock 可省略 */
+  url?: string;
+}>;
+
+const H5_UA =
+  'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36';
 
 const defaultFetch: FetchLike = (url, options) =>
-  fetch(url, options).then(response => ({
+  fetch(url, {
+    ...options,
+    headers: { 'User-Agent': H5_UA, ...(options?.headers ?? {}) },
+  }).then(response => ({
     ok: response.ok,
     status: response.status,
     text: () => response.text(),
+    // RN 原生 fetch 会跟随 302 并把最终地址写到 response.url，
+    // 之前这里丢弃了它，导致 t1.kugou.com 等短链永远解析不到歌单参数。
+    url: response.url || url,
   }));
 
 /** 从粘贴文本里提取第一个 http(s) 链接（酷狗分享文本常夹在文案里） */
@@ -123,7 +138,15 @@ async function kugouGet({
 }: KugouRequestInit): Promise<Record<string, unknown> | null> {
   const ts = Date.now();
   const signature = kugouH5Sign(params, ts, mid);
+  // 官方 H5 请求会把签名用的公共参数（srcappid/clientver/clienttime/mid/uuid/dfid）
+  // 一并放进 query，服务端按签名串回验；缺了 clientver 会直接报 error clientver。
   const query = new URLSearchParams();
+  query.set('srcappid', '2919');
+  query.set('clientver', '20000');
+  query.set('clienttime', String(ts));
+  query.set('mid', mid);
+  query.set('uuid', String(ts));
+  query.set('dfid', '-');
   for (const [key, value] of Object.entries(params)) {
     query.set(key, String(value));
   }
@@ -300,8 +323,33 @@ export async function expandShareLink(
 ): Promise<string | null> {
   try {
     const response = await fetchImpl(url);
-    const finalUrl =
-      ((response as unknown as { url?: string }).url as string) || url;
+    const finalUrl = response.url || url;
+    if (finalUrl !== url) {
+      return finalUrl;
+    }
+    // 兜底：个别运行时拿不到 response.url 时，从落地页 HTML 里找跳转线索
+    // （meta refresh / location.replace / 内联参数），避免短链直接判死。
+    let body = '';
+    try {
+      body = await response.text();
+    } catch {
+      body = '';
+    }
+    const jump = body.match(
+      /(?:https?:)?\/\/[A-Za-z0-9.-]*kugou\.com\/[^\s"'<>]+/,
+    );
+    if (jump && jump[0].includes('specialid=')) {
+      return jump[0].startsWith('//') ? `https:${jump[0]}` : jump[0];
+    }
+    const special = body.match(/(?:^|[?&])specialid=(\d+)/);
+    if (special) {
+      const gid = body.match(/global_specialid=([A-Za-z0-9_]+)/);
+      const params = [`specialid=${special[1]}`];
+      if (gid) {
+        params.push(`global_specialid=${gid[1]}`);
+      }
+      return `https://activity.kugou.com/share/index.html?${params.join('&')}`;
+    }
     return finalUrl;
   } catch {
     return null;
@@ -533,9 +581,6 @@ async function resolveNeteaseShare(
 }
 
 /* ---------------- QQ 音乐 ---------------- */
-
-const H5_UA =
-  'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36';
 
 /** QQ / 酷我公开 H5 接口（无需签名，需带 Referer） */
 async function publicH5Get(

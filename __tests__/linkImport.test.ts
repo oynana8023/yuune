@@ -1,4 +1,5 @@
 import {
+  expandShareLink,
   extractUrl,
   kugouH5Sign,
   matchSharedSong,
@@ -115,6 +116,10 @@ describe('链接提取与解析', () => {
     // 第 0 次是短链展开；数据接口请求带 signature 与 mid 头
     expect(calls.length).toBeGreaterThanOrEqual(3);
     expect(calls[1]).toContain('signature=');
+    // 签名用的公共参数必须随 query 一起发给服务端，缺 clientver 会被拒
+    expect(calls[1]).toContain('clientver=20000');
+    expect(calls[1]).toContain('srcappid=2919');
+    expect(calls[1]).toContain('clienttime=');
     expect((fetchImpl.mock.calls[1]?.[1] as { headers?: { mid?: string } })?.headers?.mid).toBe(
       'TESTMIDTESTMIDTESTMIDTESTMID12',
     );
@@ -600,5 +605,33 @@ describe('QQ 音乐与酷我音乐分享链接', () => {
       expect(bad.reason).toContain('QQ 音乐');
       expect(bad.reason).toContain('酷我音乐');
     }
+  });
+});
+
+describe('短链展开稳健性', () => {
+  it('默认 fetch 保留重定向后的最终地址，短链才能解析到歌单参数', () => {
+    const { readFileSync } = require('fs');
+    const src = readFileSync('src/core/import/linkImport.ts', 'utf-8');
+    expect(src).toContain('url: response.url || url');
+  });
+
+  it('拿不到 response.url 时从落地页 HTML 兜底提取特殊参数', async () => {
+    const fetchImpl = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      url: 'https://t1.kugou.com/7HxEVb3G8V2',
+      text: async () =>
+        '<script>location.href="https://activity.kugou.com/share/v-x/index.html?specialid=9003543&global_specialid=collection_3_1635558674_34_0"</script>',
+    }));
+    const expanded = await expandShareLink('https://t1.kugou.com/7HxEVb3G8V2', fetchImpl as never);
+    expect(expanded).toContain('specialid=9003543');
+    expect(expanded).toContain('global_specialid=collection_3_1635558674_34_0');
+  });
+
+  it('设置页默认不展开任何分组，由用户自行点开', () => {
+    const { readFileSync } = require('fs');
+    const screen = readFileSync('src/features/settings/SettingsScreen.tsx', 'utf-8');
+    expect(screen).toContain("useState<string | null>(null)");
+    expect(screen).not.toContain("useState<string | null>('appearance')");
   });
 });
