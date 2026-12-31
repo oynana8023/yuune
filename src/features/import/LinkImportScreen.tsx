@@ -23,6 +23,7 @@ import type { PluginSearchGroup } from '../../core/search/searchAll';
 import type { Track } from '../../core/types';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { ActionSheet } from '../../design/components/ActionSheet';
+import { BottomSheet } from '../../design/components/BottomSheet';
 import { BackButton } from '../../design/components/BackButton';
 import { Icon } from '../../design/components/Icon';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
@@ -110,6 +111,11 @@ export function LinkImportScreen() {
   const [pickTarget, setPickTarget] = useState<ImportItem | null>(null);
   /** 剪贴板里发现链接后已自动填入 */
   const [autoFilled, setAutoFilled] = useState(false);
+  /** 手动搜索指定音源 */
+  const [manualTarget, setManualTarget] = useState<ImportItem | null>(null);
+  const [manualQuery, setManualQuery] = useState('');
+  const [manualResults, setManualResults] = useState<Track[]>([]);
+  const [manualLoading, setManualLoading] = useState(false);
   const requestIdRef = useRef(0);
 
   // 进入页面时若剪贴板里正好是分享链接，直接填入，省一次长按粘贴
@@ -233,27 +239,64 @@ export function LinkImportScreen() {
     setPickTarget(item);
   }, []);
 
-  const chooseCandidate = useCallback((candidate: Track) => {
-    setPickTarget(prev => {
-      const target = prev;
-      if (target) {
-        setState(prevState => {
-          if (prevState.phase !== 'result') {
-            return prevState;
-          }
-          return {
-            ...prevState,
-            items: prevState.items.map(item =>
-              item === target
-                ? { ...item, chosen: candidate, status: 'auto' as const }
-                : item,
-            ),
-          };
-        });
+  const chooseCandidate = useCallback((target: ImportItem, candidate: Track) => {
+    setState(prevState => {
+      if (prevState.phase !== 'result') {
+        return prevState;
       }
-      return null;
+      return {
+        ...prevState,
+        items: prevState.items.map(item =>
+          item === target
+            ? { ...item, chosen: candidate, status: 'auto' as const }
+            : item,
+        ),
+      };
     });
+    setPickTarget(null);
+    setManualTarget(null);
   }, []);
+
+  const runManualSearch = useCallback(
+    async (keyword: string) => {
+      const q = keyword.trim();
+      if (!q) {
+        return;
+      }
+      haptic('light');
+      setManualLoading(true);
+      try {
+        const groups = await searchPlugins(q, 1);
+        const seen = new Set<string>();
+        const list: Track[] = [];
+        for (const track of groups.flatMap(group => group.tracks)) {
+          const key = `${track.title}|${track.artist}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            list.push(track);
+          }
+        }
+        setManualResults(list.slice(0, 12));
+      } catch {
+        setManualResults([]);
+      } finally {
+        setManualLoading(false);
+      }
+    },
+    [searchPlugins],
+  );
+
+  const openManual = useCallback((item: ImportItem) => {
+    haptic('light');
+    setPickTarget(null);
+    setManualTarget(item);
+    const query = item.shared.artist
+      ? `${item.shared.title} ${item.shared.artist}`
+      : item.shared.title;
+    setManualQuery(query);
+    setManualResults([]);
+    runManualSearch(query);
+  }, [runManualSearch]);
 
   return (
     <View style={styles.flex}>
@@ -277,7 +320,7 @@ export function LinkImportScreen() {
         {state.phase !== 'result' ? (
           <View style={styles.body}>
             <Text style={[styles.hint, { color: colors.textMuted }]}>
-              把好友分享的酷狗歌单或单曲链接粘贴进来，予音会读取里面的歌曲，
+              把好友分享的酷狗 / 网易云歌单或单曲链接粘贴进来，予音会读取里面的歌曲，
               逐首匹配到 B 站音源后导入本地歌单。
             </Text>
             {autoFilled && state.phase === 'input' ? (
@@ -387,7 +430,9 @@ export function LinkImportScreen() {
                 key={`${item.shared.title}-${index}`}
                 item={item}
                 colors={colors}
-                onPick={() => openPick(item)}
+                onPick={() =>
+                  item.candidates.length > 0 ? openPick(item) : openManual(item)
+                }
               />
             ))}
 
@@ -412,13 +457,81 @@ export function LinkImportScreen() {
         onClose={() => setPickTarget(null)}
         actions={
           pickTarget
-            ? pickTarget.candidates.slice(0, 6).map(candidate => ({
-                label: `${candidate.title} — ${candidate.artist}`,
-                onPress: () => chooseCandidate(candidate),
-              }))
+            ? [
+                ...pickTarget.candidates.slice(0, 6).map(candidate => ({
+                  label: `${candidate.title} — ${candidate.artist}`,
+                  onPress: () => chooseCandidate(pickTarget, candidate),
+                })),
+                {
+                  label: '手动搜索其它音源…',
+                  hint: '指定准确版本',
+                  onPress: () => openManual(pickTarget),
+                },
+              ]
             : []
         }
       />
+
+      <BottomSheet
+        visible={manualTarget !== null}
+        title={manualTarget ? `手动指定「${manualTarget.shared.title}」` : undefined}
+        onClose={() => setManualTarget(null)}
+      >
+        <View style={styles.manualBox}>
+          <View
+            style={[
+              styles.inputBox,
+              { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+            ]}
+          >
+            <Icon name="search" size={16} color={colors.textMuted} />
+            <TextInput
+              value={manualQuery}
+              onChangeText={setManualQuery}
+              accessibilityLabel="手动搜索音源关键词"
+              placeholder="歌名 歌手 / 版本"
+              placeholderTextColor={colors.textMuted}
+              autoCorrect={false}
+              style={[styles.manualInput, { color: colors.text }]}
+              onSubmitEditing={() => runManualSearch(manualQuery)}
+            />
+          </View>
+          <PrimaryButton
+            label="搜索音源"
+            onPress={() => runManualSearch(manualQuery)}
+            disabled={!manualQuery.trim() || manualLoading}
+            icon="search"
+          />
+          {manualLoading ? <ActivityIndicator color={colors.accent} /> : null}
+          {!manualLoading && manualTarget && manualResults.length === 0 ? (
+            <Text style={[styles.manualHint, { color: colors.textMuted }]}>
+              没有搜到结果，试试只填歌名或加上版本关键词
+            </Text>
+          ) : null}
+          {manualResults.map((track, index) => (
+            <Pressable
+              key={`${track.id}-${index}`}
+              accessibilityRole="button"
+              accessibilityLabel={`选用 ${track.title} ${track.artist}`}
+              onPress={() => manualTarget && chooseCandidate(manualTarget, track)}
+              style={({ pressed }) => [
+                styles.manualRow,
+                { opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              <View style={styles.rowInfo}>
+                <Text style={[styles.sharedTitle, { color: colors.text }]} numberOfLines={1}>
+                  {track.title}
+                </Text>
+                <Text style={[styles.sharedArtist, { color: colors.textMuted }]} numberOfLines={1}>
+                  {track.artist}
+                </Text>
+              </View>
+              <Icon name="check" size={16} color={colors.accent} />
+            </Pressable>
+          ))}
+        </View>
+      </BottomSheet>
     </View>
   );
 }
@@ -508,6 +621,15 @@ const styles = StyleSheet.create({
   matchingBox: { alignItems: 'center', gap: space[10] },
   matchingTitle: { fontSize: 14.5, fontWeight: '600' },
   matchingCurrent: { fontSize: 12, maxWidth: 280 },
+  manualBox: { gap: space[12], paddingBottom: space[8] },
+  manualInput: { flex: 1, fontSize: 14, minHeight: 24 },
+  manualHint: { fontSize: 12.5, textAlign: 'center', paddingVertical: space[8] },
+  manualRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[12],
+    paddingVertical: space[10],
+  },
   listContent: { gap: space[12], paddingBottom: space[32] },
   playlistCard: {
     flexDirection: 'row',

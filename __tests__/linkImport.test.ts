@@ -171,15 +171,141 @@ describe('音源匹配评分', () => {
   });
 });
 
+describe('网易云音乐分享链接', () => {
+  it('解析歌单/单曲链接参数与类型提示', () => {
+    const pl = parseShareUrl(
+      'https://y.music.163.com/m/playlist?id=3778678&userid=1',
+    );
+    expect(pl?.platform).toBe('netease');
+    expect(pl?.neteaseId).toBe('3778678');
+    expect(pl?.neteaseKindHint).toBe('playlist');
+
+    const song = parseShareUrl('https://music.163.com/#/song?id=2163210456');
+    expect(song?.platform).toBe('netease');
+    expect(song?.neteaseId).toBe('2163210456');
+    expect(song?.neteaseKindHint).toBe('song');
+  });
+
+  it('解析歌单：详情 n=100 + trackIds 批量补拉，返回标准化歌曲', async () => {
+    const calls: string[] = [];
+    const fetchImpl = jest.fn(async (url: string) => {
+      calls.push(url);
+      if (url.startsWith('https://t1.kugou.com/') || url.includes('163cn.tv')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '',
+          url: 'https://y.music.163.com/m/playlist?id=3778678',
+        } as never;
+      }
+      if (url.includes('/api/v3/playlist/detail')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              code: 200,
+              playlist: {
+                name: '热歌榜',
+                creator: { nickname: '网易云音乐' },
+                coverImgUrl: 'http://img/cover.jpg',
+                tracks: [
+                  {
+                    id: 111,
+                    name: '两 难',
+                    dt: 170000,
+                    artists: [{ name: '加木' }],
+                    album: { picUrl: 'http://img/a.jpg' },
+                  },
+                ],
+                trackIds: [{ id: 111 }, { id: 222 }],
+              },
+            }),
+        } as never;
+      }
+      if (url.includes('/api/song/detail')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              code: 200,
+              songs: [
+                {
+                  id: 222,
+                  name: '因为你还喜欢',
+                  duration: 188823,
+                  artists: [{ name: '知晏' }],
+                },
+              ],
+            }),
+        } as never;
+      }
+      throw new Error('unexpected ' + url);
+    });
+    const result = await resolveShareLink(
+      'https://163cn.tv/abc',
+      fetchImpl as never,
+    );
+    expect(result.kind).toBe('playlist');
+    if (result.kind === 'playlist') {
+      expect(result.name).toBe('热歌榜');
+      expect(result.creator).toBe('网易云音乐');
+      expect(result.songs).toHaveLength(2);
+      expect(result.songs[0]).toMatchObject({
+        title: '两 难',
+        artist: '加木',
+        durationMs: 170000,
+      });
+      expect(result.songs[1]).toMatchObject({
+        title: '因为你还喜欢',
+        artist: '知晏',
+        durationMs: 188823,
+      });
+    }
+    expect(calls.some(u => u.includes('Referer') === false)).toBe(true);
+  });
+
+  it('解析单曲链接优先走 song/detail', async () => {
+    const fetchImpl = jest.fn(async (url: string) => {
+      if (url.includes('y.music.163.com')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '',
+          url: 'https://music.163.com/#/song?id=2163210456',
+        } as never;
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            code: 200,
+            songs: [{ name: '晴天', duration: 269000, artists: [{ name: '周杰伦' }] }],
+          }),
+      } as never;
+    });
+    const result = await resolveShareLink(
+      'https://music.163.com/#/song?id=2163210456',
+      fetchImpl as never,
+    );
+    expect(result.kind).toBe('single');
+    if (result.kind === 'single') {
+      expect(result.name).toBe('晴天');
+      expect(result.songs[0].artist).toBe('周杰伦');
+    }
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('导入页体验：剪贴板填入与匹配进度', () => {
   const { readFileSync, existsSync } = require('fs');
-  const { join } = require('path');
-  const root = process.cwd();
 
   it('进入导入页自动读取剪贴板并填入分享链接', () => {
     const file = 'src/features/import/LinkImportScreen.tsx';
-    expect(existsSync(join(root, file))).toBe(true);
-    const screen = readFileSync(join(root, file), 'utf-8');
+    expect(existsSync(file)).toBe(true);
+    const screen = readFileSync(file, 'utf-8');
     expect(screen).toContain('getClipboardText');
     expect(screen).toContain('extractUrl');
     expect(screen).toContain('已从剪贴板识别到分享链接');
@@ -187,20 +313,27 @@ describe('导入页体验：剪贴板填入与匹配进度', () => {
 
   it('逐首匹配时展示进度与当前曲目', () => {
     const screen = readFileSync(
-      join(root, 'src/features/import/LinkImportScreen.tsx'),
+      'src/features/import/LinkImportScreen.tsx',
       'utf-8',
     );
     expect(screen).toContain("phase: 'matching'");
     expect(screen).toContain('正在匹配音源');
   });
 
+  it('待确认与未找到的歌曲支持手动搜索指定音源版本', () => {
+    const screen = readFileSync('src/features/import/LinkImportScreen.tsx', 'utf-8');
+    expect(screen).toContain('手动搜索其它音源');
+    expect(screen).toContain('runManualSearch');
+    expect(screen).toContain('<BottomSheet');
+  });
+
   it('原生侧提供读取剪贴板方法且原生不可用时安全回退', () => {
     const kt = readFileSync(
-      join(root, 'android/app/src/main/java/com/yuune/app/YuuneNativeModule.kt'),
+      'android/app/src/main/java/com/yuune/app/YuuneNativeModule.kt',
       'utf-8',
     );
     expect(kt).toContain('fun getClipboardText(promise: Promise)');
-    const bridge = readFileSync(join(root, 'src/native/bridge.ts'), 'utf-8');
+    const bridge = readFileSync('src/native/bridge.ts', 'utf-8');
     expect(bridge).toContain('getClipboardText(): Promise<string>');
     expect(bridge).toContain("return (await native.getClipboardText()) ?? '';");
   });

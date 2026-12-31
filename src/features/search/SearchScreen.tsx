@@ -611,7 +611,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
           >
             <Icon name="refresh" size={14} color={colors.accent} />
             <Text style={[styles.linkImportText, { color: colors.accent }]}>
-              粘贴好友分享的歌单链接，一键导入
+              粘贴酷狗 / 网易云分享链接，一键导入
             </Text>
           </Pressable>
         </View>

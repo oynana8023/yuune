@@ -1,9 +1,9 @@
 /**
- * 第三方分享链接导入（酷狗为主）。
+ * 第三方分享链接导入（酷狗 / 网易云音乐）。
  *
- * 流程：粘贴文本 → 提取 URL → 展开短链（t1.kugou.com 等）→ 从最终地址解析
- * 歌单参数（specialid / global_collection_id）或单曲 hash → 调酷狗 H5 公开
- * 接口拉取歌单元数据与歌曲列表 → 返回标准化歌曲，供音源匹配后导入本地歌单。
+ * 流程：粘贴文本 → 提取 URL → 展开短链（t1.kugou.com / 163cn.tv 等）→ 从最终地址解析
+ * 平台与歌单/单曲参数 → 调各平台公开接口拉取歌单元数据与歌曲列表 → 返回标准化歌曲，
+ * 供音源匹配后导入本地歌单。
  *
  * 签名（逆向自酷狗分享页 @kg_request chunk）：
  *   1. 参数合并默认值 { srcappid:2919, clientver:20000, clienttime, mid, uuid, dfid:- }
@@ -144,9 +144,12 @@ async function kugouGet({
 }
 
 interface ParsedShare {
+  platform: 'kugou' | 'netease';
   specialId: string;
   globalCollectionId: string;
   hash: string;
+  neteaseId: string;
+  neteaseKindHint: 'song' | 'playlist' | '';
 }
 
 /** 从展开后的分享页地址解析歌单 / 单曲参数 */
@@ -158,15 +161,45 @@ export function parseShareUrl(url: string): ParsedShare | null {
     return null;
   }
   const host = parsed.hostname.toLowerCase();
-  if (!host.endsWith('kugou.com')) {
-    return null;
-  }
   const query = parsed.searchParams;
-  return {
-    specialId: query.get('specialid') ?? '',
-    globalCollectionId: query.get('global_specialid') ?? query.get('global_collection_id') ?? '',
-    hash: query.get('hash') ?? query.get('h1') ?? '',
+  const empty = {
+    specialId: '',
+    globalCollectionId: '',
+    hash: '',
+    neteaseId: '',
+    neteaseKindHint: '' as const,
   };
+  if (host.endsWith('kugou.com')) {
+    return {
+      ...empty,
+      platform: 'kugou',
+      specialId: query.get('specialid') ?? '',
+      globalCollectionId:
+        query.get('global_specialid') ?? query.get('global_collection_id') ?? '',
+      hash: query.get('hash') ?? query.get('h1') ?? '',
+    };
+  }
+  // y.music.163.com/m/song?id=…、music.163.com/#/playlist?id=…、163cn.tv 跳转后落地到 music.163.com
+  if (host === 'music.163.com' || host.endsWith('.music.163.com') || host.endsWith('163cn.tv')) {
+    const pathAndHash = `${parsed.pathname} ${parsed.hash}`;
+    let hint: 'song' | 'playlist' | '' = '';
+    if (/\b(song|\/song\b)/i.test(pathAndHash)) {
+      hint = 'song';
+    } else if (/playlist/i.test(pathAndHash)) {
+      hint = 'playlist';
+    }
+    // 网易云老版分享地址形如 music.163.com/#/song?id=123，参数在 hash 里
+    const hashQuery = parsed.hash.includes('?')
+      ? new URLSearchParams(parsed.hash.slice(parsed.hash.indexOf('?') + 1))
+      : null;
+    return {
+      ...empty,
+      platform: 'netease',
+      neteaseId: query.get('id') ?? hashQuery?.get('id') ?? '',
+      neteaseKindHint: hint,
+    };
+  }
+  return null;
 }
 
 /** 展开短链：跟随重定向，取最终地址 */
@@ -292,9 +325,142 @@ async function fetchKugouSongByHash(
   return song;
 }
 
+/* ---------------- 网易云音乐 ---------------- */
+
+/** 网易云公开 H5 接口（无需签名，需带 Referer） */
+async function neteaseGet(
+  path: string,
+  fetchImpl: FetchLike,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const response = await fetchImpl(`https://music.163.com${path}`, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+        Referer: 'https://music.163.com/',
+      },
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const parsed = JSON.parse(await response.text()) as Record<string, unknown>;
+    return parsed && typeof parsed.code !== 'undefined' && parsed.code !== 200
+      ? null
+      : parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** 把网易云歌曲对象标准化；artists 可能是数组或单个对象 */
+function normalizeNeteaseSong(raw: Record<string, unknown>): SharedSong | null {
+  const title = String(raw.name ?? '').trim();
+  if (!title) {
+    return null;
+  }
+  const artists = Array.isArray(raw.artists)
+    ? raw.artists
+    : Array.isArray(raw.ar)
+      ? raw.ar
+      : [];
+  const artist = artists
+    .map(a => String((a as Record<string, unknown>)?.name ?? '').trim())
+    .filter(Boolean)
+    .join(' / ');
+  const duration = Number(raw.duration ?? raw.dt ?? 0);
+  const album = raw.album as Record<string, unknown> | undefined;
+  return {
+    title,
+    artist: artist || '未知歌手',
+    durationMs: Number.isFinite(duration) && duration > 0 ? duration : 0,
+    cover: typeof album?.picUrl === 'string' ? album.picUrl : undefined,
+  };
+}
+
+/** 用 trackIds 批量补拉歌曲（歌单详情 n=100 封顶时的兜底） */
+async function fetchNeteaseByIds(
+  ids: number[],
+  fetchImpl: FetchLike,
+): Promise<SharedSong[]> {
+  const out: SharedSong[] = [];
+  for (let i = 0; i < ids.length; i += 40) {
+    const chunk = ids.slice(i, i + 40);
+    const data = await neteaseGet(
+      `/api/song/detail?ids=${encodeURIComponent('[' + chunk.join(',') + ']')}`,
+      fetchImpl,
+    );
+    const songs = Array.isArray(data?.songs) ? (data.songs as Record<string, unknown>[]) : [];
+    for (const raw of songs) {
+      const song = normalizeNeteaseSong(raw);
+      if (song) {
+        out.push(song);
+      }
+    }
+  }
+  return out;
+}
+
+/** 解析网易云单曲 / 歌单分享链接 */
+async function resolveNeteaseShare(
+  share: ParsedShare,
+  fetchImpl: FetchLike,
+): Promise<LinkResolveResult> {
+  const id = share.neteaseId;
+  if (!/^\d+$/.test(id)) {
+    return { kind: 'unsupported', reason: '链接里没有可识别的歌曲或歌单编号' };
+  }
+  const trySingle = async () => {
+    const data = await neteaseGet(
+      `/api/song/detail?ids=${encodeURIComponent('[' + id + ']')}`,
+      fetchImpl,
+    );
+    const songs = Array.isArray(data?.songs) ? (data.songs as Record<string, unknown>[]) : [];
+    const song = songs[0] ? normalizeNeteaseSong(songs[0]) : null;
+    return song;
+  };
+  if (share.neteaseKindHint === 'song') {
+    const song = await trySingle();
+    if (song) {
+      return { kind: 'single', name: song.title, creator: song.artist, songs: [song] };
+    }
+  }
+  // 歌单详情：n=100 是风控安全上限，超出部分用 trackIds 批量补拉
+  const data = await neteaseGet(`/api/v3/playlist/detail?id=${id}&n=100`, fetchImpl);
+  const playlist = (data?.playlist ?? {}) as Record<string, unknown>;
+  const rawTracks = Array.isArray(playlist.tracks)
+    ? (playlist.tracks as Record<string, unknown>[])
+    : [];
+  let songs = rawTracks.map(normalizeNeteaseSong).filter((x): x is SharedSong => x !== null);
+  const trackIds = Array.isArray(playlist.trackIds)
+    ? (playlist.trackIds as Record<string, unknown>[])
+        .map(item => Number((item as Record<string, unknown>)?.id))
+        .filter(n => Number.isFinite(n) && n > 0)
+    : [];
+  if (trackIds.length > songs.length) {
+    const loaded = new Set(rawTracks.map(t => Number(t.id)));
+    const rest = trackIds.filter(tid => !loaded.has(tid));
+    songs = songs.concat(await fetchNeteaseByIds(rest, fetchImpl));
+  }
+  if (songs.length > 0) {
+    const creator = playlist.creator as Record<string, unknown> | undefined;
+    return {
+      kind: 'playlist',
+      name: String(playlist.name ?? '导入的歌单').trim(),
+      creator: String(creator?.nickname ?? '').trim(),
+      cover: typeof playlist.coverImgUrl === 'string' ? playlist.coverImgUrl : undefined,
+      songs,
+    };
+  }
+  const song = await trySingle();
+  if (song) {
+    return { kind: 'single', name: song.title, creator: song.artist, songs: [song] };
+  }
+  return { kind: 'unsupported', reason: '没能读取到这个链接里的歌曲，请检查是否需要登录或重试' };
+}
+
 /**
- * 解析酷狗分享链接：支持歌单（specialid / global_collection_id）与单曲（hash）。
- * 返回标准化结果；不支持的链接（非酷狗、缺参数）返回 kind:'unsupported'，
+ * 解析第三方分享链接：酷狗（歌单 / 单曲）与网易云音乐（歌单 / 单曲）。
+ * 返回标准化结果；不支持的链接（非支持平台、缺参数）返回 kind:'unsupported'，
  * 由 UI 给出明确文案，绝不静默失败。
  */
 export async function resolveShareLink(
@@ -312,7 +478,10 @@ export async function resolveShareLink(
   }
   const share = parseShareUrl(expanded);
   if (!share) {
-    return { kind: 'unsupported', reason: '暂时只支持酷狗音乐分享链接' };
+    return { kind: 'unsupported', reason: '暂时只支持酷狗、网易云音乐分享链接' };
+  }
+  if (share.platform === 'netease') {
+    return resolveNeteaseShare(share, fetchImpl);
   }
 
   if (share.specialId || share.globalCollectionId) {
