@@ -1,7 +1,7 @@
 /**
- * 第三方分享链接导入（酷狗 / 网易云音乐）。
+ * 第三方分享链接导入（酷狗 / 网易云 / QQ 音乐 / 酷我音乐）。
  *
- * 流程：粘贴文本 → 提取 URL → 展开短链（t1.kugou.com / 163cn.tv 等）→ 从最终地址解析
+ * 流程：粘贴文本 → 提取 URL → 展开短链（t1.kugou.com / 163cn.tv / url.cn 等）→ 从最终地址解析
  * 平台与歌单/单曲参数 → 调各平台公开接口拉取歌单元数据与歌曲列表 → 返回标准化歌曲，
  * 供音源匹配后导入本地歌单。
  *
@@ -144,12 +144,31 @@ async function kugouGet({
 }
 
 interface ParsedShare {
-  platform: 'kugou' | 'netease';
+  platform: 'kugou' | 'netease' | 'qq' | 'kuwo';
   specialId: string;
   globalCollectionId: string;
   hash: string;
   neteaseId: string;
   neteaseKindHint: 'song' | 'playlist' | '';
+  qqPlaylistId: string;
+  qqSongMid: string;
+  qqKindHint: 'song' | 'playlist' | '';
+  kuwoPlaylistId: string;
+  kuwoSongId: string;
+  kuwoKindHint: 'song' | 'playlist' | '';
+}
+
+/** 取 URL hash 里的查询参数（兼容 music.163.com/#/song?id=…、y.qq.com/#type=…） */
+function hashQueryOf(parsed: URL): URLSearchParams | null {
+  if (!parsed.hash.includes('?') && !parsed.hash.includes('type=')) {
+    return null;
+  }
+  const raw = parsed.hash.startsWith('#?')
+    ? parsed.hash.slice(2)
+    : parsed.hash.includes('?')
+      ? parsed.hash.slice(parsed.hash.indexOf('?') + 1)
+      : parsed.hash.slice(1);
+  return new URLSearchParams(raw);
 }
 
 /** 从展开后的分享页地址解析歌单 / 单曲参数 */
@@ -168,12 +187,22 @@ export function parseShareUrl(url: string): ParsedShare | null {
     hash: '',
     neteaseId: '',
     neteaseKindHint: '' as const,
+    qqPlaylistId: '',
+    qqSongMid: '',
+    qqKindHint: '' as const,
+    kuwoPlaylistId: '',
+    kuwoSongId: '',
+    kuwoKindHint: '' as const,
   };
   if (host.endsWith('kugou.com')) {
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const last = segments[segments.length - 1] ?? '';
+    const specialFromPath =
+      /special|collection/i.test(parsed.pathname) && /^\d+$/.test(last) ? last : '';
     return {
       ...empty,
       platform: 'kugou',
-      specialId: query.get('specialid') ?? '',
+      specialId: query.get('specialid') ?? specialFromPath,
       globalCollectionId:
         query.get('global_specialid') ?? query.get('global_collection_id') ?? '',
       hash: query.get('hash') ?? query.get('h1') ?? '',
@@ -197,6 +226,68 @@ export function parseShareUrl(url: string): ParsedShare | null {
       platform: 'netease',
       neteaseId: query.get('id') ?? hashQuery?.get('id') ?? '',
       neteaseKindHint: hint,
+    };
+  }
+  // QQ 音乐：y.qq.com/n/ryqq/playlist/<id>、songDetail/<mid>、#type=playlist&id=…、url.cn 短链展开后落地
+  if (host === 'qq.com' || host.endsWith('.qq.com')) {
+    const hashQuery = hashQueryOf(parsed);
+    const cleanPath = parsed.pathname.replace(/\.html$/i, '');
+    const segments = cleanPath.split('/').filter(Boolean);
+    const last = segments[segments.length - 1] ?? '';
+    const isSongPath = /songDetail|playsong|\/song\b/i.test(cleanPath);
+    const isPlaylistPath = /playlist|playsquare/i.test(cleanPath);
+    const playlistCandidate =
+      query.get('id') ??
+      query.get('playlistid') ??
+      hashQuery?.get('id') ??
+      (isPlaylistPath ? last : '') ??
+      '';
+    const songCandidate =
+      query.get('songmid') ??
+      hashQuery?.get('songmid') ??
+      (isSongPath ? last : '') ??
+      '';
+    const qqPlaylistId = /^\d+$/.test(playlistCandidate) ? playlistCandidate : '';
+    const qqSongMid = /^[A-Za-z0-9]{10,}$/.test(songCandidate) ? songCandidate : '';
+    let hint: 'song' | 'playlist' | '' = '';
+    if (isSongPath || (qqSongMid && !qqPlaylistId)) {
+      hint = 'song';
+    } else if (isPlaylistPath || qqPlaylistId) {
+      hint = 'playlist';
+    }
+    return {
+      ...empty,
+      platform: 'qq',
+      qqPlaylistId,
+      qqSongMid,
+      qqKindHint: hint,
+    };
+  }
+  // 酷我音乐：www.kuwo.cn/playlist_detail/<pid>、m.kuwo.cn/newh5app/playlist_detail/<pid>、?mid=<rid>
+  if (host === 'kuwo.cn' || host.endsWith('.kuwo.cn')) {
+    const cleanPath = parsed.pathname.replace(/\.html$/i, '');
+    const segments = cleanPath.split('/').filter(Boolean);
+    const last = segments[segments.length - 1] ?? '';
+    const isPlaylistPath = /playlist|collection|bodian/i.test(cleanPath);
+    const isSongPath = /song|music/i.test(cleanPath);
+    const playlistCandidate =
+      query.get('pid') ?? query.get('playlistId') ?? (isPlaylistPath ? last : '');
+    const songCandidate =
+      query.get('mid') ?? query.get('rid') ?? query.get('musicrid') ?? (isSongPath ? last : '');
+    const kuwoPlaylistId = /^\d+$/.test(playlistCandidate ?? '') ? playlistCandidate ?? '' : '';
+    const songDigits = /^(?:MUSIC_)?(\d+)$/i.exec(songCandidate ?? '')?.[1] ?? '';
+    let hint: 'song' | 'playlist' | '' = '';
+    if (isSongPath || (songDigits && !kuwoPlaylistId)) {
+      hint = 'song';
+    } else if (isPlaylistPath || kuwoPlaylistId) {
+      hint = 'playlist';
+    }
+    return {
+      ...empty,
+      platform: 'kuwo',
+      kuwoPlaylistId,
+      kuwoSongId: songDigits,
+      kuwoKindHint: hint,
     };
   }
   return null;
@@ -458,8 +549,235 @@ async function resolveNeteaseShare(
   return { kind: 'unsupported', reason: '没能读取到这个链接里的歌曲，请检查是否需要登录或重试' };
 }
 
+/* ---------------- QQ 音乐 ---------------- */
+
+const H5_UA =
+  'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36';
+
+/** QQ / 酷我公开 H5 接口（无需签名，需带 Referer） */
+async function publicH5Get(
+  url: string,
+  referer: string,
+  fetchImpl: FetchLike,
+  okCode: number,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const response = await fetchImpl(url, {
+      headers: { 'User-Agent': H5_UA, Referer: referer },
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const parsed = JSON.parse(await response.text()) as Record<string, unknown>;
+    return parsed && parsed.code === okCode ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 把秒级时长转为毫秒（部分平台偶尔直接给毫秒） */
+function toDurationMs(value: unknown): number {
+  const n = Number(value ?? 0);
+  if (!Number.isFinite(n) || n <= 0) {
+    return 0;
+  }
+  return n < 10000 ? Math.round(n * 1000) : Math.round(n);
+}
+
+/** 把歌手数组标准化为「歌手 A / 歌手 B」 */
+function joinArtists(raw: unknown): string {
+  if (Array.isArray(raw)) {
+    return raw
+      .map(item => String((item as Record<string, unknown>)?.name ?? '').trim())
+      .filter(Boolean)
+      .join(' / ');
+  }
+  return String(raw ?? '').trim();
+}
+
+/** QQ 音乐歌曲 → 标准歌曲 */
+function normalizeQQSong(raw: Record<string, unknown>): SharedSong | null {
+  const title = String(raw.title ?? raw.songname ?? '').trim();
+  if (!title) {
+    return null;
+  }
+  const album = raw.album as Record<string, unknown> | undefined;
+  return {
+    title,
+    artist: joinArtists(raw.singer) || '未知歌手',
+    durationMs: toDurationMs(raw.interval),
+    cover: typeof album?.pic === 'string' ? album.pic : undefined,
+  };
+}
+
+/** 解析 QQ 音乐歌单 / 单曲分享链接 */
+async function resolveQQShare(
+  share: ParsedShare,
+  fetchImpl: FetchLike,
+): Promise<LinkResolveResult> {
+  const referer = 'https://y.qq.com/';
+  const preferSong = share.qqKindHint === 'song';
+  if (preferSong && share.qqSongMid) {
+    const data = await publicH5Get(
+      `https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songmid=${encodeURIComponent(share.qqSongMid)}&format=json&platform=yqq.json`,
+      referer,
+      fetchImpl,
+      0,
+    );
+    const list = Array.isArray(data?.data) ? (data.data as Record<string, unknown>[]) : [];
+    const song = list[0] ? normalizeQQSong(list[0]) : null;
+    if (song) {
+      return { kind: 'single', name: song.title, creator: song.artist, songs: [song] };
+    }
+  }
+  if (share.qqPlaylistId) {
+    const fetchPlaylist = (n: number) =>
+      publicH5Get(
+        `https://c.y.qq.com/v8/fcg-bin/fcg_v8_playlist_cp.fcg?id=${encodeURIComponent(share.qqPlaylistId)}&format=json&platform=yqq.json&n=${n}`,
+        referer,
+        fetchImpl,
+        0,
+      );
+    let payload = await fetchPlaylist(100);
+    const firstData = (payload?.data ?? {}) as Record<string, unknown>;
+    const cdlist = Array.isArray(firstData.cdlist)
+      ? (firstData.cdlist as Record<string, unknown>[])
+      : [];
+    let cd = cdlist[0];
+    let rawSongs = Array.isArray(cd?.songlist)
+      ? (cd.songlist as Record<string, unknown>[])
+      : [];
+    // 大歌单在 n=100 可能被截断，放宽一次上限补齐
+    if (
+      cd &&
+      Number(cd.total_song_num ?? 0) > rawSongs.length &&
+      rawSongs.length >= 100
+    ) {
+      payload = await fetchPlaylist(1000);
+      const retryData = (payload?.data ?? {}) as Record<string, unknown>;
+      const retryList = Array.isArray(retryData.cdlist)
+        ? (retryData.cdlist as Record<string, unknown>[])
+        : [];
+      cd = retryList[0] ?? cd;
+      rawSongs = Array.isArray(cd?.songlist)
+        ? (cd.songlist as Record<string, unknown>[])
+        : rawSongs;
+    }
+    const songs = rawSongs.map(normalizeQQSong).filter((x): x is SharedSong => x !== null);
+    if (songs.length > 0) {
+      return {
+        kind: 'playlist',
+        name: String(cd?.dissname ?? '导入的歌单').trim(),
+        creator: String(cd?.nickname ?? '').trim(),
+        cover: typeof cd?.logo === 'string' ? cd.logo : undefined,
+        songs,
+      };
+    }
+  }
+  if (share.qqSongMid) {
+    const data = await publicH5Get(
+      `https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songmid=${encodeURIComponent(share.qqSongMid)}&format=json&platform=yqq.json`,
+      referer,
+      fetchImpl,
+      0,
+    );
+    const list = Array.isArray(data?.data) ? (data.data as Record<string, unknown>[]) : [];
+    const song = list[0] ? normalizeQQSong(list[0]) : null;
+    if (song) {
+      return { kind: 'single', name: song.title, creator: song.artist, songs: [song] };
+    }
+  }
+  return { kind: 'unsupported', reason: '没能读取到这个 QQ 音乐链接里的歌曲，请重试' };
+}
+
+/* ---------------- 酷我音乐 ---------------- */
+
+/** 酷我歌曲 → 标准歌曲（duration 单位为秒） */
+function normalizeKuwoSong(raw: Record<string, unknown>): SharedSong | null {
+  const title = String(raw.name ?? '').trim();
+  if (!title) {
+    return null;
+  }
+  return {
+    title,
+    artist: String(raw.artist ?? '').trim() || '未知歌手',
+    durationMs: toDurationMs(raw.duration),
+    cover: typeof raw.pic === 'string' ? raw.pic : undefined,
+  };
+}
+
+/** 解析酷我音乐歌单 / 单曲分享链接 */
+async function resolveKuwoShare(
+  share: ParsedShare,
+  fetchImpl: FetchLike,
+): Promise<LinkResolveResult> {
+  const referer = 'https://www.kuwo.cn/';
+  const get = (path: string) =>
+    publicH5Get(`https://wapi.kuwo.cn${path}`, referer, fetchImpl, 200);
+  if (share.kuwoKindHint === 'song' && share.kuwoSongId) {
+    const payload = await get(`/api/www/music/musicInfo?mid=${encodeURIComponent(share.kuwoSongId)}`);
+    const song = payload?.data
+      ? normalizeKuwoSong(payload.data as Record<string, unknown>)
+      : null;
+    if (song) {
+      return { kind: 'single', name: song.title, creator: song.artist, songs: [song] };
+    }
+  }
+  if (share.kuwoPlaylistId) {
+    const songs: SharedSong[] = [];
+    const seen = new Set<string>();
+    let meta: Record<string, unknown> = {};
+    let total = 0;
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const payload = await get(
+        `/api/www/playlist/playListInfo?pid=${encodeURIComponent(share.kuwoPlaylistId)}&pn=${page}&rn=100`,
+      );
+      const data = (payload?.data ?? {}) as Record<string, unknown>;
+      if (page === 1) {
+        meta = data;
+        total = Number(data.total ?? 0);
+      }
+      const list = Array.isArray(data.musicList)
+        ? (data.musicList as Record<string, unknown>[])
+        : [];
+      for (const item of list) {
+        const song = normalizeKuwoSong(item);
+        if (song) {
+          const key = `${song.title}|${song.artist}|${song.durationMs}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            songs.push(song);
+          }
+        }
+      }
+      if (list.length < 100 || (total > 0 && songs.length >= total)) {
+        break;
+      }
+    }
+    if (songs.length > 0) {
+      return {
+        kind: 'playlist',
+        name: String(meta.name ?? '导入的歌单').trim(),
+        creator: String(meta.uname ?? meta.userName ?? '').trim(),
+        cover: typeof meta.img === 'string' ? meta.img : undefined,
+        songs,
+      };
+    }
+  }
+  if (share.kuwoSongId) {
+    const payload = await get(`/api/www/music/musicInfo?mid=${encodeURIComponent(share.kuwoSongId)}`);
+    const song = payload?.data
+      ? normalizeKuwoSong(payload.data as Record<string, unknown>)
+      : null;
+    if (song) {
+      return { kind: 'single', name: song.title, creator: song.artist, songs: [song] };
+    }
+  }
+  return { kind: 'unsupported', reason: '没能读取到这个酷我音乐链接里的歌曲，请重试' };
+}
+
 /**
- * 解析第三方分享链接：酷狗（歌单 / 单曲）与网易云音乐（歌单 / 单曲）。
+ * 解析第三方分享链接：酷狗 / 网易云 / QQ 音乐 / 酷我音乐（歌单 / 单曲）。
  * 返回标准化结果；不支持的链接（非支持平台、缺参数）返回 kind:'unsupported'，
  * 由 UI 给出明确文案，绝不静默失败。
  */
@@ -478,10 +796,16 @@ export async function resolveShareLink(
   }
   const share = parseShareUrl(expanded);
   if (!share) {
-    return { kind: 'unsupported', reason: '暂时只支持酷狗、网易云音乐分享链接' };
+    return { kind: 'unsupported', reason: '暂时只支持酷狗、网易云、QQ 音乐、酷我音乐分享链接' };
   }
   if (share.platform === 'netease') {
     return resolveNeteaseShare(share, fetchImpl);
+  }
+  if (share.platform === 'qq') {
+    return resolveQQShare(share, fetchImpl);
+  }
+  if (share.platform === 'kuwo') {
+    return resolveKuwoShare(share, fetchImpl);
   }
 
   if (share.specialId || share.globalCollectionId) {

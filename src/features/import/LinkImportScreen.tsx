@@ -320,7 +320,7 @@ export function LinkImportScreen() {
         {state.phase !== 'result' ? (
           <View style={styles.body}>
             <Text style={[styles.hint, { color: colors.textMuted }]}>
-              把好友分享的酷狗 / 网易云歌单或单曲链接粘贴进来，予音会读取里面的歌曲，
+              把好友分享的酷狗 / QQ 音乐 / 酷我 / 网易云歌单或单曲链接粘贴进来，予音会读取里面的歌曲，
               逐首匹配到 B 站音源后导入本地歌单。
             </Text>
             {autoFilled && state.phase === 'input' ? (

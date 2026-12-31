@@ -338,3 +338,257 @@ describe('导入页体验：剪贴板填入与匹配进度', () => {
     expect(bridge).toContain("return (await native.getClipboardText()) ?? '';");
   });
 });
+
+describe('QQ 音乐与酷我音乐分享链接', () => {
+  it('解析 QQ 音乐新版 / 旧版 / hash 路由与酷我歌单、单曲链接', () => {
+    expect(
+      parseShareUrl('https://y.qq.com/n/ryqq/playlist/3777764830'),
+    ).toMatchObject({
+      platform: 'qq',
+      qqPlaylistId: '3777764830',
+      qqKindHint: 'playlist',
+    });
+    expect(
+      parseShareUrl('https://y.qq.com/n/ryqq/songDetail/002SgWl92GK7T8'),
+    ).toMatchObject({
+      platform: 'qq',
+      qqSongMid: '002SgWl92GK7T8',
+      qqKindHint: 'song',
+    });
+    expect(parseShareUrl('https://y.qq.com/#type=playlist&id=3777764830')).toMatchObject({
+      platform: 'qq',
+      qqPlaylistId: '3777764830',
+    });
+    expect(
+      parseShareUrl('https://y.qq.com/n/yqq/playsquare/3777764830.html'),
+    ).toMatchObject({ platform: 'qq', qqPlaylistId: '3777764830' });
+    expect(
+      parseShareUrl('https://www.kuwo.cn/playlist_detail/2867496601'),
+    ).toMatchObject({
+      platform: 'kuwo',
+      kuwoPlaylistId: '2867496601',
+      kuwoKindHint: 'playlist',
+    });
+    expect(
+      parseShareUrl('https://m.kuwo.cn/newh5app/playlist_detail/2867496601'),
+    ).toMatchObject({ platform: 'kuwo', kuwoPlaylistId: '2867496601' });
+    expect(
+      parseShareUrl('https://www.kuwo.cn/song_detail/668801544'),
+    ).toMatchObject({ platform: 'kuwo', kuwoSongId: '668801544', kuwoKindHint: 'song' });
+    expect(
+      parseShareUrl('https://www.kugou.com/yy/html/special.html?specialid=9003543'),
+    ).toMatchObject({ platform: 'kugou', specialId: '9003543' });
+  });
+
+  it('解析 QQ 歌单：读取歌单元信息与 songlist（秒级时长换算毫秒）', async () => {
+    const fetchImpl = jest.fn(async (url: string) => {
+      if (url.includes('y.qq.com/n/ryqq/playlist/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '',
+          url,
+        } as never;
+      }
+      expect(url).toContain('c.y.qq.com/v8/fcg-bin/fcg_v8_playlist_cp.fcg');
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            code: 0,
+            data: {
+              cdlist: [
+                {
+                  dissname: '我的歌单',
+                  nickname: '阿予',
+                  logo: 'http://img/qq.jpg',
+                  total_song_num: 2,
+                  songlist: [
+                    {
+                      songname: '再一次想你',
+                      interval: 227,
+                      singer: [{ name: '李克勤' }],
+                      album: { name: '再一次想你' },
+                    },
+                    {
+                      songname: '晴天',
+                      interval: 269,
+                      singer: [{ name: '周杰伦' }, { name: '合唱' }],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+      } as never;
+    });
+    const result = await resolveShareLink(
+      'https://y.qq.com/n/ryqq/playlist/3777764830',
+      fetchImpl as never,
+    );
+    expect(result.kind).toBe('playlist');
+    if (result.kind === 'playlist') {
+      expect(result.name).toBe('我的歌单');
+      expect(result.creator).toBe('阿予');
+      expect(result.cover).toBe('http://img/qq.jpg');
+      expect(result.songs).toEqual([
+        { title: '再一次想你', artist: '李克勤', durationMs: 227000, cover: undefined },
+        { title: '晴天', artist: '周杰伦 / 合唱', durationMs: 269000, cover: undefined },
+      ]);
+    }
+  });
+
+  it('解析 QQ 单曲链接', async () => {
+    const fetchImpl = jest.fn(async (url: string) => {
+      if (url.includes('y.qq.com/n/ryqq/songDetail/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '',
+          url,
+        } as never;
+      }
+      expect(url).toContain('fcg_play_single_song.fcg');
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            code: 0,
+            data: [
+              {
+                title: '再一次想你',
+                interval: 227,
+                singer: [{ name: '李克勤' }],
+              },
+            ],
+          }),
+      } as never;
+    });
+    const result = await resolveShareLink(
+      'https://y.qq.com/n/ryqq/songDetail/002SgWl92GK7T8',
+      fetchImpl as never,
+    );
+    expect(result.kind).toBe('single');
+    if (result.kind === 'single') {
+      expect(result.name).toBe('再一次想你');
+      expect(result.songs[0]).toMatchObject({ artist: '李克勤', durationMs: 227000 });
+    }
+  });
+
+  it('解析酷我歌单：按页拉取、按 rid 去重并换算时长', async () => {
+    const calls: string[] = [];
+    const firstPage = Array.from({ length: 100 }, (_, i) => ({
+      name: i === 99 ? '最伟大的作品' : `歌曲${i}`,
+      artist: '周杰伦',
+      duration: 200,
+    }));
+    firstPage[0] = {
+      name: '最伟大的作品',
+      artist: '周杰伦',
+      duration: 244,
+    };
+    firstPage[99] = { ...firstPage[0] };
+    const fetchImpl = jest.fn(async (url: string) => {
+      calls.push(url);
+      if (url.includes('kuwo.cn/playlist_detail/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '',
+          url,
+        } as never;
+      }
+      const page = new URL(url).searchParams.get('pn');
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            code: 200,
+            data: {
+              name: '周杰伦精选',
+              uname: '小予',
+              img: 'http://img/kuwo.jpg',
+              total: 101,
+              musicList:
+                page === '1'
+                  ? firstPage
+                  : [
+                      {
+                        name: '最伟大的作品',
+                        artist: '周杰伦',
+                        duration: 244,
+                      },
+                      {
+                        name: '晴天',
+                        artist: '周杰伦',
+                        duration: 269,
+                      },
+                    ],
+            },
+          }),
+      } as never;
+    });
+    const result = await resolveShareLink(
+      'https://www.kuwo.cn/playlist_detail/2867496601',
+      fetchImpl as never,
+    );
+    expect(calls.length).toBe(3);
+    expect(result.kind).toBe('playlist');
+    if (result.kind === 'playlist') {
+      expect(result.name).toBe('周杰伦精选');
+      expect(result.creator).toBe('小予');
+      expect(result.cover).toBe('http://img/kuwo.jpg');
+      expect(result.songs).toHaveLength(100);
+      expect(result.songs.filter(s => s.title === '最伟大的作品')).toHaveLength(1);
+      expect(result.songs.some(s => s.title === '晴天')).toBe(true);
+      expect(result.songs[0].durationMs).toBe(244000);
+    }
+  });
+
+  it('解析酷我单曲链接与不支持平台文案', async () => {
+    const fetchImpl = jest.fn(async (url: string) => {
+      if (url.includes('kuwo.cn/song_detail/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '',
+          url,
+        } as never;
+      }
+      expect(url).toContain('/api/www/music/musicInfo?mid=668801544');
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            code: 200,
+            data: { name: '慌啥子嘛', artist: '赵本山', duration: 189 },
+          }),
+      } as never;
+    });
+    const result = await resolveShareLink(
+      'https://www.kuwo.cn/song_detail/668801544',
+      fetchImpl as never,
+    );
+    expect(result.kind).toBe('single');
+    if (result.kind === 'single') {
+      expect(result.name).toBe('慌啥子嘛');
+      expect(result.songs[0]).toMatchObject({ artist: '赵本山', durationMs: 189000 });
+    }
+    const plainFetch = jest.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      text: async () => '',
+      url,
+    }));
+    const bad = await resolveShareLink('https://example.com/foo', plainFetch as never);
+    expect(bad.kind).toBe('unsupported');
+    if (bad.kind === 'unsupported') {
+      expect(bad.reason).toContain('QQ 音乐');
+      expect(bad.reason).toContain('酷我音乐');
+    }
+  });
+});
