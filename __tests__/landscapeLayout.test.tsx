@@ -71,9 +71,9 @@ describe('横屏布局默认项', () => {
       'src/features/settings/SettingsScreen.tsx',
       'utf8',
     );
-    ['split', 'drawer', 'threepane', 'immersive'].forEach(value => {
-      expect(source).toContain(`value: '${value}'`);
-    });
+    expect(source).toContain(
+      "['split', 'drawer', 'threepane', 'immersive']",
+    );
     expect(source).toContain('landscapeLayout');
     expect(source).toContain('landscapeTitleOnCover');
   });

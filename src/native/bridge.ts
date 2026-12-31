@@ -57,6 +57,7 @@ interface YuuneNativeModule {
   pinBrandShortcut(): Promise<boolean>;
   clearBrandLogo(): Promise<boolean>;
   hideBrandSplash(): Promise<boolean>;
+  haptic(kind: string): Promise<boolean>;
   yuuneLoad(
     pluginId: string,
     source: string,
@@ -258,6 +259,21 @@ export async function pinBrandShortcut(): Promise<boolean> {
   }
   try {
     return await native.pinBrandShortcut();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 轻触感反馈（走系统 View.performHapticFeedback，不需要额外权限，
+ * 会遵守用户在系统里关闭触感反馈的设置）。
+ */
+export async function nativeHaptic(kind: string): Promise<boolean> {
+  if (!native || Platform.OS !== 'android') {
+    return false;
+  }
+  try {
+    return await native.haptic(kind);
   } catch {
     return false;
   }

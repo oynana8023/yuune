@@ -17,6 +17,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import com.facebook.react.bridge.ActivityEventListener
@@ -590,6 +591,32 @@ class YuuneNativeModule(
                 promise.resolve(pinned)
             } catch (e: Exception) {
                 promise.reject("E_BRAND_SHORTCUT", e.message ?: "无法添加到桌面", e)
+            }
+        }
+    }
+
+    /**
+     * 轻触感反馈：走系统 HapticFeedback，无需 VIBRATE 权限，
+     * 且遵循用户在系统设置里对触感反馈的开关。
+     */
+    @ReactMethod
+    fun haptic(kind: String, promise: Promise) {
+        mainHandler.post {
+            try {
+                val view = reactContext.currentActivity?.window?.decorView
+                if (view == null) {
+                    promise.resolve(false)
+                    return@post
+                }
+                val constant = when (kind) {
+                    "medium" -> HapticFeedbackConstants.CONTEXT_CLICK
+                    "tick" -> HapticFeedbackConstants.CLOCK_TICK
+                    "long" -> HapticFeedbackConstants.LONG_PRESS
+                    else -> HapticFeedbackConstants.KEYBOARD_TAP
+                }
+                promise.resolve(view.performHapticFeedback(constant))
+            } catch (e: Exception) {
+                promise.resolve(false)
             }
         }
     }

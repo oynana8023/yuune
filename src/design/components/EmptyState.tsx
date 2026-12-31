@@ -41,7 +41,7 @@ export function EmptyState({
               },
             ]}
           >
-            <Icon name={icon} size={22} color={colors.accent} />
+            <Icon name={icon} size={20} color={colors.accent} />
           </View>
         </View>
       </View>
@@ -67,23 +67,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[24],
   },
   orbOuter: {
-    width: 104,
-    height: 104,
-    borderRadius: 52,
+    width: 92,
+    height: 92,
+    borderRadius: 46,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: space[20],
   },
   orbMid: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
+    width: 66,
+    height: 66,
+    borderRadius: 33,
     alignItems: 'center',
     justifyContent: 'center',
   },
   orbInner: {
-    width: 48,
-    height: 48,
+    width: 44,
+    height: 44,
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',

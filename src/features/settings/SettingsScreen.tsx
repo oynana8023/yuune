@@ -22,15 +22,18 @@ import {
 import type { PlayerLayout, RepeatMode } from '../../core/types';
 import { withAlpha } from '../../design/color';
 import { useCardTint } from '../../design/backdrop/cardTint';
+import { dockTint } from '../../design/backdrop/dockTint';
+import { haptic } from '../../design/haptics';
 import { ActionSheet } from '../../design/components/ActionSheet';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import {
   BrandLogo,
   brandLogoFileUri,
 } from '../../design/components/BrandLogo';
-import { CardDecor } from '../../design/components/CardDecor';
 import { Icon, type IconName } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
+import { LandscapeThumb, StageThumb } from './LayoutThumb';
+import { SettingsGroup } from './SettingsGroup';
 import { contentMaxWidth, radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import {
@@ -51,7 +54,34 @@ import { clearSearchCache } from '../search/searchSession';
 interface Option {
   value: string;
   label: string;
+  /** 选项前的小色点（如背景主题的主题色） */
+  dot?: string;
+  /** 选项上方的布局缩略示意（如播放页舞台） */
+  thumb?: React.ReactNode;
 }
+
+const THEME_LABELS: Record<string, string> = {
+  snow: '飘雪',
+  meteor: '流星雨',
+  maple: '枫叶',
+  sakura: '樱花',
+  firefly: '萤火',
+  rain: '雨夜',
+  none: '关闭',
+};
+
+const STAGE_LABELS: Record<string, string> = {
+  minimal: '清透',
+  theater: '封面',
+  cover: '玻璃',
+  disc: '圆盘',
+};
+
+const REPEAT_LABELS: Record<string, string> = {
+  off: '顺序播放',
+  all: '列表循环',
+  one: '单曲循环',
+};
 
 /** 六套内置图标（前两套为品牌原图，其余为同图不同配色），桌面主图标可即时切换。 */
 const LOGO_OPTIONS: Option[] = [
@@ -74,6 +104,10 @@ export function SettingsScreen() {
   const { resetPlugins } = usePlugins();
   const { resetPlayer, showNotice } = usePlayer();
   const [clearVisible, setClearVisible] = useState(false);
+  // 同一时间只展开一个分组，收起时整页只显示四行标题与当前配置摘要
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const toggleGroup = (key: string) =>
+    setOpenGroup(prev => (prev === key ? null : key));
   const [logoPicking, setLogoPicking] = useState(false);
   const [appVersion, setAppVersion] = useState('');
   useEffect(() => {
@@ -109,40 +143,47 @@ export function SettingsScreen() {
     };
   }, [settings.playback.desktopLyrics, updateSettings]);
 
+  // 折叠时的当前配置摘要：不展开也能一眼看到现在选了什么
+  const logoSummary =
+    LOGO_OPTIONS.find(o => o.value === settings.branding.logo)?.label ?? '';
+  const appearanceSummary = `${
+    THEME_LABELS[settings.appearance.backdropTheme] ?? ''
+  } · ${STAGE_LABELS[settings.appearance.defaultLayout] ?? ''}`;
+  const playbackSummary = `${
+    REPEAT_LABELS[settings.playback.defaultRepeat] ?? ''
+  }${settings.playback.defaultShuffle ? ' · 随机' : ''}`;
+
+  const themeOptions: Option[] = (
+    ['snow', 'meteor', 'maple', 'sakura', 'firefly', 'rain', 'none'] as const
+  ).map(value => ({
+    value,
+    label: THEME_LABELS[value],
+    dot: dockTint(value, mode).primary,
+  }));
+
+  const thumbTint = { ink: cardTint.ink, surface: colors.surface };
+  const stageOptions: Option[] = (
+    ['minimal', 'theater', 'cover', 'disc'] as const
+  ).map(value => ({
+    value,
+    label: STAGE_LABELS[value],
+    thumb: <StageThumb kind={value} {...thumbTint} />,
+  }));
+
+  const landscapeOptions: Option[] = (
+    ['split', 'drawer', 'threepane', 'immersive'] as const
+  ).map(value => ({
+    value,
+    label: { split: '双栏', drawer: '抽屉', threepane: '三栏', immersive: '沉浸' }[
+      value
+    ],
+    thumb: <LandscapeThumb kind={value} {...thumbTint} />,
+  }));
+
   const dividerStyle = {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
   };
-
-  /** 一组设置：图标 + 标题 + 主题化卡片 */
-  const renderGroup = (
-    icon: IconName,
-    title: string,
-    children: React.ReactNode,
-  ) => (
-    <View style={styles.group}>
-      <View style={styles.groupTitleRow}>
-        <View
-          style={[
-            styles.groupIcon,
-            { backgroundColor: withAlpha(cardTint.ink, 0.16) },
-          ]}
-        >
-          <Icon name={icon} size={15} color={cardTint.ink} />
-        </View>
-        <Text style={[styles.groupTitle, { color: colors.text }]}>{title}</Text>
-      </View>
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-        ]}
-      >
-        <CardDecor borderRadius={radius[24]} blobSize={180} wash={0.1} />
-        {children}
-      </View>
-    </View>
-  );
 
   /** 单行设置：标题在左、控件在右 */
   const renderInlineRow = (
@@ -188,15 +229,20 @@ export function SettingsScreen() {
           <View key={`row-${rowIndex}`} style={styles.segmentRow}>
             {row.map(option => {
               const active = option.value === current;
+              const stacked = Boolean(option.thumb);
               return (
                 <Pressable
                   key={option.value}
                   accessibilityRole="button"
                   accessibilityLabel={option.label}
                   accessibilityState={{ selected: active }}
-                  onPress={() => onSelect(option.value)}
+                  onPress={() => {
+                    haptic('light');
+                    onSelect(option.value);
+                  }}
                   style={[
                     styles.segment,
+                    stacked ? styles.segmentStack : null,
                     {
                       backgroundColor: active
                         ? withAlpha(cardTint.ink, mode === 'dark' ? 0.28 : 0.16)
@@ -205,7 +251,13 @@ export function SettingsScreen() {
                     },
                   ]}
                 >
-                  {active ? (
+                  {stacked ? (
+                    option.thumb
+                  ) : option.dot ? (
+                    <View
+                      style={[styles.segmentDot, { backgroundColor: option.dot }]}
+                    />
+                  ) : active ? (
                     <View
                       style={[
                         styles.segmentDot,
@@ -216,6 +268,7 @@ export function SettingsScreen() {
                   <Text
                     style={[
                       styles.segmentText,
+                      stacked ? styles.segmentTextStack : null,
                       { color: active ? cardTint.ink : colors.textMuted },
                     ]}
                   >
@@ -245,7 +298,10 @@ export function SettingsScreen() {
       label,
       <Switch
         value={value}
-        onValueChange={onChange}
+        onValueChange={next => {
+          haptic('light');
+          onChange(next);
+        }}
         trackColor={{ false: colors.border, true: cardTint.ink }}
         thumbColor={colors.surface}
       />,
@@ -414,12 +470,22 @@ export function SettingsScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {renderGroup(
-          'image',
-          '应用 Logo',
-          <>
+        <SettingsGroup
+          icon="image"
+          title="应用 Logo"
+          summary={logoSummary}
+          expanded={openGroup === 'brand'}
+          onToggle={() => toggleGroup('brand')}
+        >
             <View style={styles.logoPreviewRow}>
-              <BrandLogo size={60} />
+              <View
+                style={[
+                  styles.logoStage,
+                  { backgroundColor: withAlpha(cardTint.ink, 0.09) },
+                ]}
+              >
+                <BrandLogo size={56} />
+              </View>
             </View>
             {renderSegmented(
               'Logo',
@@ -500,24 +566,18 @@ export function SettingsScreen() {
               </Pressable>
               </>
             ) : null}
-          </>,
-        )}
+        </SettingsGroup>
 
-        {renderGroup(
-          'sparkle',
-          '外观',
-          <>
+        <SettingsGroup
+          icon="sparkle"
+          title="外观"
+          summary={appearanceSummary}
+          expanded={openGroup === 'appearance'}
+          onToggle={() => toggleGroup('appearance')}
+        >
             {renderSegmented(
               '背景主题',
-              [
-                { value: 'snow', label: '飘雪' },
-                { value: 'meteor', label: '流星雨' },
-                { value: 'maple', label: '枫叶' },
-                { value: 'sakura', label: '樱花' },
-                { value: 'firefly', label: '萤火' },
-                { value: 'rain', label: '雨夜' },
-                { value: 'none', label: '关闭' },
-              ],
+              themeOptions,
               settings.appearance.backdropTheme,
               value => {
                 updateSettings(prev => ({
@@ -552,12 +612,7 @@ export function SettingsScreen() {
             )}
             {renderSegmented(
               '播放页布局',
-              [
-                { value: 'minimal', label: '舞台 1' },
-                { value: 'theater', label: '舞台 2' },
-                { value: 'cover', label: '舞台 3' },
-                { value: 'disc', label: '舞台 4' },
-              ],
+              stageOptions,
               settings.appearance.defaultLayout,
               value => {
                 updateSettings(prev => ({
@@ -572,12 +627,7 @@ export function SettingsScreen() {
             )}
             {renderSegmented(
               '横屏播放布局',
-              [
-                { value: 'split', label: '双栏' },
-                { value: 'drawer', label: '抽屉' },
-                { value: 'threepane', label: '三栏' },
-                { value: 'immersive', label: '沉浸' },
-              ],
+              landscapeOptions,
               settings.appearance.landscapeLayout,
               value => {
                 updateSettings(prev => ({
@@ -623,13 +673,15 @@ export function SettingsScreen() {
                 }));
               },
             )}
-          </>,
-        )}
+        </SettingsGroup>
 
-        {renderGroup(
-          'play',
-          '播放',
-          <>
+        <SettingsGroup
+          icon="play"
+          title="播放"
+          summary={playbackSummary}
+          expanded={openGroup === 'playback'}
+          onToggle={() => toggleGroup('playback')}
+        >
             {renderSegmented(
               '默认播放模式',
               [
@@ -665,20 +717,22 @@ export function SettingsScreen() {
               settings.playback.desktopLyrics,
               handleDesktopLyrics,
             )}
-          </>,
-        )}
+        </SettingsGroup>
 
-        {renderGroup(
-          'trash',
-          '数据',
-          renderActionRow(
+        <SettingsGroup
+          icon="trash"
+          title="数据"
+          expanded={openGroup === 'data'}
+          onToggle={() => toggleGroup('data')}
+        >
+          {renderActionRow(
             'trash',
             '清空本地数据',
             () => setClearVisible(true),
             'danger',
             true,
-          ),
-        )}
+          )}
+        </SettingsGroup>
 
         <View style={styles.footerBrand}>
           <BrandLogo size={22} />
@@ -695,6 +749,7 @@ export function SettingsScreen() {
         actions={[
           {
             label: '确认清空',
+            hint: '不可恢复',
             danger: true,
             onPress: handleClearData,
           },
@@ -721,35 +776,6 @@ const styles = StyleSheet.create({
     maxWidth: contentMaxWidth,
     alignSelf: 'center',
   },
-  group: { marginTop: space[18] },
-  groupTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[8],
-    marginBottom: space[10],
-    paddingLeft: space[2],
-  },
-  groupIcon: {
-    width: 26,
-    height: 26,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  groupTitle: { fontSize: 15, fontWeight: '800', letterSpacing: 0.4 },
-  card: {
-    position: 'relative',
-    borderRadius: radius[24],
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space[16],
-    paddingVertical: space[4],
-    overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOpacity: 0.07,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 3,
-  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -775,9 +801,16 @@ const styles = StyleSheet.create({
     borderRadius: radius[14],
     borderWidth: StyleSheet.hairlineWidth,
   },
+  segmentStack: {
+    flexDirection: 'column',
+    gap: space[6],
+    paddingHorizontal: space[4],
+    paddingVertical: space[10],
+  },
   segmentPad: { flex: 1 },
   segmentDot: { width: 6, height: 6, borderRadius: 3 },
   segmentText: { fontSize: 13, fontWeight: '600' },
+  segmentTextStack: { fontSize: 12 },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -789,6 +822,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: space[14],
     paddingBottom: space[12],
+  },
+  logoStage: {
+    padding: space[10],
+    borderRadius: radius[20],
   },
   logoPickRow: {
     flexDirection: 'row',

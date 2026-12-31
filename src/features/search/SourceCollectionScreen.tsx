@@ -8,7 +8,6 @@ import React, {
 import {
   ActivityIndicator,
   FlatList,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -18,8 +17,8 @@ import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import type { Track } from '../../core/types';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { BackButton } from '../../design/components/BackButton';
 import { Cover } from '../../design/components/Cover';
-import { Icon } from '../../design/components/Icon';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
 import { TrackRow } from '../../design/components/TrackRow';
 import { radius, space } from '../../design/tokens';
@@ -210,24 +209,7 @@ export function SourceCollectionScreen({ route }: { route: CollectionRoute }) {
         <View
           style={[styles.header, { paddingTop: insets.top + space[12] }]}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="返回搜索"
-            hitSlop={8}
-            onPress={navigation.pop}
-            style={({ pressed }) => [
-              styles.backButton,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                shadowColor: colors.shadow,
-                shadowOpacity: mode === 'dark' ? 0.35 : 0.1,
-                transform: [{ scale: pressed ? 0.92 : 1 }],
-              },
-            ]}
-          >
-            <Icon name="back" size={19} color={colors.text} />
-          </Pressable>
+          <BackButton label="返回搜索" onPress={navigation.pop} />
           <Text style={[styles.heading, { color: colors.text }]}>合集</Text>
           <View style={styles.headingSpacer} />
         </View>
@@ -291,17 +273,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space[20],
     paddingBottom: space[8],
-  },
-  backButton: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
   },
   heading: {
     flex: 1,

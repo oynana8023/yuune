@@ -21,6 +21,13 @@ interface FieldProps {
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
+/**
+ * 统一风场：所有飘落物都向下风（右）偏移，摆幅不再左右对称。
+ * 每颗粒子各自左右对称摆动时整体会显得「乱」；共享一个风向与偏置后，
+ * 整屏的雪 / 花瓣 / 落叶会像被同一阵风带着走，观感立刻真实很多。
+ */
+const WIND_BIAS = 0.36;
+
 /** 自上而下循环下落：progress 0→1；phase 用来错开起始时刻，避免整屏同步 */
 function useFall(duration: number, phase: number, motion: boolean) {
   const value = useRef(new Animated.Value(motion ? 0 : phase)).current;
@@ -118,7 +125,7 @@ function SnowParticle({
   });
   const translateX = sway.interpolate({
     inputRange: [0, 1],
-    outputRange: [-item.sway, item.sway],
+    outputRange: [-item.sway * WIND_BIAS, item.sway],
   });
 
   if (item.far) {
@@ -159,6 +166,21 @@ function SnowParticle({
         },
       ]}
     >
+      {item.size >= 15 ? (
+        <View
+          style={[
+            styles.halo,
+            {
+              width: item.size * 2.2,
+              height: item.size * 2.2,
+              borderRadius: item.size * 1.1,
+              left: -item.size * 0.6,
+              top: -item.size * 0.6,
+              backgroundColor: color,
+            },
+          ]}
+        />
+      ) : null}
       <SnowflakeArt color={color} size={item.size} />
     </Animated.View>
   );
@@ -258,7 +280,7 @@ function LeafParticle({
   });
   const translateX = sway.interpolate({
     inputRange: [0, 1],
-    outputRange: [-item.sway, item.sway],
+    outputRange: [-item.sway * WIND_BIAS, item.sway],
   });
   const rotate = spin.interpolate({
     inputRange: [0, 1],
@@ -279,6 +301,21 @@ function LeafParticle({
         },
       ]}
     >
+      {item.size >= 28 ? (
+        <View
+          style={[
+            styles.halo,
+            {
+              width: item.size * 1.5,
+              height: item.size * 1.5,
+              borderRadius: item.size * 0.75,
+              left: -item.size * 0.25,
+              top: -item.size * 0.25,
+              backgroundColor: item.color,
+            },
+          ]}
+        />
+      ) : null}
       <MapleArt color={item.color} vein={item.vein} size={item.size} />
     </Animated.View>
   );
@@ -386,7 +423,7 @@ function PetalParticle({
   });
   const translateX = sway.interpolate({
     inputRange: [0, 1],
-    outputRange: [-item.sway, item.sway],
+    outputRange: [-item.sway * WIND_BIAS, item.sway],
   });
   const rotate = spin.interpolate({
     inputRange: [0, 1],
@@ -407,6 +444,21 @@ function PetalParticle({
         },
       ]}
     >
+      {item.size >= 22 ? (
+        <View
+          style={[
+            styles.halo,
+            {
+              width: item.size * 1.6,
+              height: item.size * 1.6,
+              borderRadius: item.size * 0.8,
+              left: -item.size * 0.3,
+              top: -item.size * 0.3,
+              backgroundColor: item.color,
+            },
+          ]}
+        />
+      ) : null}
       <PetalArt color={item.color} size={item.size} />
     </Animated.View>
   );
@@ -1070,5 +1122,9 @@ const styles = StyleSheet.create({
   },
   dot: {
     position: 'absolute',
+  },
+  halo: {
+    position: 'absolute',
+    opacity: 0.14,
   },
 });

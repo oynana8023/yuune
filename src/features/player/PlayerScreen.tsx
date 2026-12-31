@@ -35,6 +35,7 @@ import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { startSearch } from '../search/searchSession';
 import { useTrackMenu } from '../track/TrackMenuProvider';
+import { haptic } from '../../design/haptics';
 import { LyricAppearanceSheet } from './LyricAppearanceSheet';
 import { PlayerLandscape } from './PlayerLandscape';
 import { PlayerPortrait } from './PlayerPortrait';
@@ -184,14 +185,17 @@ export function PlayerScreen() {
   }, [navigation]);
 
   const handleTogglePlay = useCallback(() => {
+    haptic('medium');
     void togglePlay();
   }, [togglePlay]);
 
   const handleNext = useCallback(() => {
+    haptic('tick');
     void next();
   }, [next]);
 
   const handlePrevious = useCallback(() => {
+    haptic('tick');
     void previous();
   }, [previous]);
 

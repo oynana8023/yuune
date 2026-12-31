@@ -1,14 +1,8 @@
 import React from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
-import { radius, space } from '../tokens';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { space } from '../tokens';
 import { useTheme } from '../theme';
-import { Icon } from './Icon';
+import { BackButton } from './BackButton';
 
 interface PageHeaderProps {
   title: string;
@@ -23,7 +17,7 @@ export function PageHeader({
   onBack,
   right,
 }: PageHeaderProps) {
-  const { colors, mode } = useTheme();
+  const { colors } = useTheme();
   const { width, height } = useWindowDimensions();
   const landscapeCompact = width > height && height < 520;
   return (
@@ -33,32 +27,7 @@ export function PageHeader({
         landscapeCompact ? { minHeight: 48, paddingVertical: 4 } : null,
       ]}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="返回"
-        hitSlop={8}
-        onPress={onBack}
-        style={({ pressed }) => [
-          styles.back,
-          landscapeCompact ? { width: 36, height: 36 } : null,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            shadowColor: colors.shadow,
-            shadowOpacity: mode === 'dark' ? 0.35 : 0.08,
-            shadowRadius: 8,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: 3,
-            transform: [{ scale: pressed ? 0.92 : 1 }],
-          },
-        ]}
-      >
-        <Icon
-          name="back"
-          size={landscapeCompact ? 18 : 20}
-          color={colors.text}
-        />
-      </Pressable>
+      <BackButton onPress={onBack} compact={landscapeCompact} />
       <View style={styles.titleCol}>
         <Text
           numberOfLines={1}
@@ -92,14 +61,6 @@ const styles = StyleSheet.create({
     paddingVertical: space[8],
     minHeight: 60,
   },
-  back: {
-    width: 42,
-    height: 42,
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   titleCol: {
     flex: 1,
     marginLeft: space[12],
@@ -114,7 +75,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   right: {
-    minWidth: 42,
+    minWidth: 40,
     alignItems: 'flex-end',
   },
 });

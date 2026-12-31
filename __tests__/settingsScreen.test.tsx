@@ -144,14 +144,31 @@ async function renderAppearanceSheet() {
 }
 
 describe('设置页信息架构', () => {
-  it('分组与设置项齐全，且没有任何说明小字', async () => {
+  it('分组默认折叠并显示当前配置摘要，展开后设置项齐全', async () => {
     const tree = await renderSettings();
-    const texts = textsOf(tree);
-    const all = texts.join('|');
 
+    // 默认全部折叠：只显示四组标题与当前配置摘要，页面不再被拉得很长
+    const collapsed = textsOf(tree).join('|');
     ['应用 Logo', '外观', '播放', '数据'].forEach(group => {
-      expect(texts).toContain(group);
+      expect(collapsed).toContain(group);
     });
+    expect(collapsed).toContain('白底黑猫');
+    expect(collapsed).toContain('飘雪 · 玻璃');
+    expect(collapsed).toContain('列表循环');
+    expect(collapsed).not.toContain('背景主题');
+    expect(collapsed).not.toContain('清空本地数据');
+
+    // 逐组展开（手风琴：展开一组时自动收起上一组），收集所有设置项
+    const allTexts: string[] = [];
+    for (const group of ['应用 Logo', '外观', '播放', '数据']) {
+      await ReactTestRenderer.act(async () => {
+        press(tree, group).props.onPress();
+        await flush();
+      });
+      allTexts.push(...textsOf(tree));
+    }
+    const all = Array.from(new Set(allTexts)).join('|');
+
     [
       'Logo',
       '白底黑猫',
@@ -170,6 +187,14 @@ describe('设置页信息架构', () => {
       '清空本地数据',
     ].forEach(label => {
       expect(all).toContain(label);
+    });
+
+    // 舞台不再用「舞台 1/2/3/4」这种内部代号，改为有意义的名称
+    ['清透', '封面', '玻璃', '圆盘'].forEach(label => {
+      expect(all).toContain(label);
+    });
+    ['舞台 1', '舞台 2', '舞台 3', '舞台 4'].forEach(label => {
+      expect(all).not.toContain(label);
     });
 
     // 歌词显示配置已迁到播放页「功能」面板，设置页不再出现

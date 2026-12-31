@@ -167,6 +167,11 @@ async function renderSettings() {
     );
     await flush();
   });
+  // 设置页分组默认折叠：先展开「应用 Logo」分组再操作
+  await ReactTestRenderer.act(async () => {
+    press(tree!, '应用 Logo').props.onPress();
+    await flush();
+  });
   return tree!;
 }
 

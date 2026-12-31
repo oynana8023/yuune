@@ -1,9 +1,20 @@
-import React from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import { useSettings } from '../../core/settings/SettingsProvider';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
+import {
+  useSettings,
+  type BackdropTheme,
+} from '../../core/settings/SettingsProvider';
 import { motionEnabled } from '../motion';
 import { useTheme } from '../theme';
 import { BackdropParticles } from '../backdrop/BackdropParticles';
+import { dockTint } from '../backdrop/dockTint';
 import { SceneLayer } from '../backdrop/SceneLayer';
 
 interface AmbientBackdropProps {
@@ -11,32 +22,38 @@ interface AmbientBackdropProps {
   intensity?: number;
 }
 
-/**
- * 全局主题背景：远景/中景/近景分层的矢量场景 + 动态粒子。
- * 主题在「设置 → 外观 → 背景主题」里切换，深浅色各有一套完整配色。
- */
-export function AmbientBackdrop({ intensity = 1 }: AmbientBackdropProps) {
-  const { mode, reducedMotion } = useTheme();
-  const { settings } = useSettings();
-  const { width, height } = useWindowDimensions();
-  const theme = settings.appearance.backdropTheme;
+interface SceneBlockProps {
+  theme: BackdropTheme;
+  dark: boolean;
+  landscape: boolean;
+  aspect: number;
+  width: number;
+  height: number;
+  motion: boolean;
+  weight: number;
+}
 
+/** 一层完整的背景：静态矢量场景 + 动态粒子。 */
+function SceneBlock({
+  theme,
+  dark,
+  landscape,
+  aspect,
+  width,
+  height,
+  motion,
+  weight,
+}: SceneBlockProps) {
   if (theme === 'none') {
     return null;
   }
-
-  const dark = mode === 'dark';
-  const motion = motionEnabled(reducedMotion);
-  const weight = Math.min(1, Math.max(0, intensity));
-  const opacity = 0.62 + 0.38 * weight;
-
   return (
-    <View pointerEvents="none" style={[styles.root, { opacity }]}>
+    <>
       <SceneLayer
         theme={theme}
         mode={dark ? 'dark' : 'light'}
-        landscape={width > height}
-        aspect={height > 0 ? width / height : 0.46}
+        landscape={landscape}
+        aspect={aspect}
       />
       <BackdropParticles
         theme={theme}
@@ -46,6 +63,244 @@ export function AmbientBackdrop({ intensity = 1 }: AmbientBackdropProps) {
         motion={motion}
         intensity={weight}
       />
+    </>
+  );
+}
+
+/**
+ * 氛围光晕：两个超大径向渐变光斑缓慢呼吸、轻微漂移。
+ *
+ * 静态矢量场景本身不会动，只有粒子在动时整体仍像一张贴纸；
+ * 叠一层极慢的光晕后，画面有了「空气感」，同时把主题色带到画面上，
+ * 让背景与卡片、底栏的取色自然连成一体。成本只是两个 SVG 圆。
+ */
+function AmbientGlow({
+  theme,
+  dark,
+  width,
+  height,
+  motion,
+}: {
+  theme: BackdropTheme;
+  dark: boolean;
+  width: number;
+  height: number;
+  motion: boolean;
+}) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const tint = dockTint(theme, dark ? 'dark' : 'light');
+  const a = useRef(new Animated.Value(0)).current;
+  const b = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!motion) {
+      a.setValue(0.5);
+      b.setValue(0.5);
+      return;
+    }
+    a.setValue(0);
+    b.setValue(0);
+    const loopA = Animated.loop(
+      Animated.sequence([
+        Animated.timing(a, {
+          toValue: 1,
+          duration: 9000,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(a, {
+          toValue: 0,
+          duration: 9000,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    const loopB = Animated.loop(
+      Animated.sequence([
+        Animated.timing(b, {
+          toValue: 1,
+          duration: 13000,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(b, {
+          toValue: 0,
+          duration: 13000,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loopA.start();
+    const timer = setTimeout(() => loopB.start(), 2200);
+    return () => {
+      clearTimeout(timer);
+      loopA.stop();
+      loopB.stop();
+    };
+  }, [a, b, motion]);
+
+  const size = Math.max(width, height) * 1.15;
+  const glowOpacity = dark ? 0.3 : 0.15;
+  const topShift = a.interpolate({ inputRange: [0, 1], outputRange: [0, -26] });
+  const sideShift = b.interpolate({ inputRange: [0, 1], outputRange: [0, 22] });
+  const topOpacity = a.interpolate({
+    inputRange: [0, 1],
+    outputRange: [glowOpacity * 0.75, glowOpacity],
+  });
+  const sideOpacity = b.interpolate({
+    inputRange: [0, 1],
+    outputRange: [glowOpacity * 0.6, glowOpacity * 0.9],
+  });
+
+  return (
+    <>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.glow,
+          {
+            width: size,
+            height: size,
+            top: -size * 0.55,
+            left: -size * 0.25,
+            opacity: topOpacity,
+            transform: [{ translateY: topShift }],
+          },
+        ]}
+      >
+        <Svg width={size} height={size}>
+          <Defs>
+            <RadialGradient id={`${uid}ga`} cx="50%" cy="50%" r="50%">
+              <Stop offset="0" stopColor={tint.primary} stopOpacity="0.55" />
+              <Stop offset="0.55" stopColor={tint.primary} stopOpacity="0.16" />
+              <Stop offset="1" stopColor={tint.primary} stopOpacity="0" />
+            </RadialGradient>
+          </Defs>
+          <Circle
+            cx={size / 2}
+            cy={size / 2}
+            r={size / 2}
+            fill={`url(#${uid}ga)`}
+          />
+        </Svg>
+      </Animated.View>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.glow,
+          {
+            width: size,
+            height: size,
+            bottom: -size * 0.62,
+            right: -size * 0.35,
+            opacity: sideOpacity,
+            transform: [{ translateX: sideShift }],
+          },
+        ]}
+      >
+        <Svg width={size} height={size}>
+          <Defs>
+            <RadialGradient id={`${uid}gb`} cx="50%" cy="50%" r="50%">
+              <Stop offset="0" stopColor={tint.secondary} stopOpacity="0.5" />
+              <Stop offset="0.6" stopColor={tint.secondary} stopOpacity="0.14" />
+              <Stop offset="1" stopColor={tint.secondary} stopOpacity="0" />
+            </RadialGradient>
+          </Defs>
+          <Circle
+            cx={size / 2}
+            cy={size / 2}
+            r={size / 2}
+            fill={`url(#${uid}gb)`}
+          />
+        </Svg>
+      </Animated.View>
+    </>
+  );
+}
+
+/**
+ * 全局主题背景：远景/中景/近景分层的矢量场景 + 动态粒子 + 氛围光晕。
+ * 主题在「设置 → 外观 → 背景主题」里切换，深浅色各有一套完整配色；
+ * 切换时新旧两层交叉淡入淡出，避免背景硬切造成的突兀感。
+ */
+export function AmbientBackdrop({ intensity = 1 }: AmbientBackdropProps) {
+  const { mode, reducedMotion } = useTheme();
+  const { settings } = useSettings();
+  const { width, height } = useWindowDimensions();
+  const theme = settings.appearance.backdropTheme;
+
+  const [shown, setShown] = useState<BackdropTheme>(theme);
+  const [previous, setPrevious] = useState<BackdropTheme | null>(null);
+  const fade = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (theme === shown) {
+      return;
+    }
+    setPrevious(shown);
+    setShown(theme);
+    fade.setValue(0);
+    const anim = Animated.timing(fade, {
+      toValue: 1,
+      duration: 420,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+    anim.start(({ finished }) => {
+      if (finished) {
+        setPrevious(null);
+      }
+    });
+    return () => anim.stop();
+  }, [theme, shown, fade]);
+
+  const dark = mode === 'dark';
+  const motion = motionEnabled(reducedMotion);
+  const weight = Math.min(1, Math.max(0, intensity));
+  const opacity = 0.62 + 0.38 * weight;
+
+  const blockProps = useMemo(
+    () => ({
+      dark,
+      landscape: width > height,
+      aspect: height > 0 ? width / height : 0.46,
+      width,
+      height,
+      motion,
+      weight,
+    }),
+    [dark, width, height, motion, weight],
+  );
+
+  if (shown === 'none' && !previous) {
+    return null;
+  }
+
+  return (
+    <View pointerEvents="none" style={[styles.root, { opacity }]}>
+      {previous && previous !== 'none' ? (
+        <View style={StyleSheet.absoluteFill}>
+          <SceneBlock theme={previous} {...blockProps} />
+        </View>
+      ) : null}
+      <Animated.View
+        style={[StyleSheet.absoluteFill, { opacity: previous ? fade : 1 }]}
+      >
+        {shown !== 'none' ? (
+          <>
+            <SceneBlock theme={shown} {...blockProps} />
+            <AmbientGlow
+              theme={shown}
+              dark={dark}
+              width={width}
+              height={height}
+              motion={motion}
+            />
+          </>
+        ) : null}
+      </Animated.View>
     </View>
   );
 }
@@ -58,5 +313,8 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     overflow: 'hidden',
+  },
+  glow: {
+    position: 'absolute',
   },
 });

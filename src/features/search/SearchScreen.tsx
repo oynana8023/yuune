@@ -25,6 +25,7 @@ import type { UnifiedSearchResult } from '../../core/search/searchAll';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../../core/storage';
 import type { Track } from '../../core/types';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { BackButton } from '../../design/components/BackButton';
 import { EmptyState } from '../../design/components/EmptyState';
 import { Icon } from '../../design/components/Icon';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
@@ -550,24 +551,9 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
       >
         <View style={[styles.header, { paddingTop: insets.top + space[16] }]}>
           <View style={styles.headingRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="返回"
-              hitSlop={8}
+            <BackButton
               onPress={inStack ? navigation.pop : navigation.backFromSearch}
-              style={({ pressed }) => [
-                styles.searchBack,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  shadowColor: colors.shadow,
-                  shadowOpacity: mode === 'dark' ? 0.35 : 0.1,
-                  transform: [{ scale: pressed ? 0.92 : 1 }],
-                },
-              ]}
-            >
-              <Icon name="back" size={19} color={colors.text} />
-            </Pressable>
+            />
             <Text style={[styles.heading, { color: colors.text }]}>搜索</Text>
           </View>
           <View
@@ -822,17 +808,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space[12],
     marginBottom: space[14],
-  },
-  searchBack: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
   },
   heading: {
     fontSize: 28,

@@ -18,6 +18,7 @@ import { dockTint } from '../../design/backdrop/dockTint';
 import { ThemeParticles } from '../../design/backdrop/ThemeParticles';
 import { Cover } from '../../design/components/Cover';
 import { EqualizerBars } from '../../design/components/EqualizerBars';
+import { haptic } from '../../design/haptics';
 import { Icon } from '../../design/components/Icon';
 import { TransportIcon } from '../../design/components/TransportIcon';
 import { radius, space } from '../../design/tokens';
@@ -201,9 +202,11 @@ export function LiquidDock() {
 
   // 小标签显示的是「另一页」，点它就切到那一页（未播放时两标签都在，逻辑一致）
   const onDiscoverPress = () => {
+    haptic('tick');
     navigation.setTab('music');
   };
   const onMinePress = () => {
+    haptic('tick');
     navigation.setTab('me');
   };
 
@@ -388,7 +391,10 @@ export function LiquidDock() {
             accessibilityRole="button"
             accessibilityLabel={playing ? '暂停' : '播放'}
             hitSlop={8}
-            onPress={() => void togglePlay()}
+            onPress={() => {
+              haptic('medium');
+              void togglePlay();
+            }}
             style={styles.miniBtn}
           >
             <TransportIcon name={playing ? 'pause' : 'play'} size={18} color={colors.text} />
@@ -397,7 +403,10 @@ export function LiquidDock() {
             accessibilityRole="button"
             accessibilityLabel="下一首"
             hitSlop={8}
-            onPress={() => void next()}
+            onPress={() => {
+              haptic('tick');
+              void next();
+            }}
             style={styles.miniBtn}
           >
             <TransportIcon name="next" size={18} color={colors.text} />
