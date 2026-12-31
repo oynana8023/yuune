@@ -117,6 +117,31 @@ describe('Logo 全局统一（桌面 / 通知栏 / 锁屏 / 应用内）', () =>
     expect(gate).toContain('FALLBACK_HIDE_MS');
   });
 
+  it('启动页铺上次退出时保存的背景主题插画，读不到存档才退回纯色', () => {
+    const gate = read('android/app/src/main/java/com/yuune/app/SplashGate.kt');
+    // 与 JS 设置存储同源：yuune_store / yuune.settings.v1 / appearance
+    expect(gate).toContain('STORE_PREFS = "yuune_store"');
+    expect(gate).toContain('SETTINGS_KEY = "yuune.settings.v1"');
+    expect(gate).toContain('optJSONObject("appearance")');
+    expect(gate).toContain('backdropTheme');
+    // system 深浅色跟随系统；none / 首次启动退回纯色
+    expect(gate).toContain('UI_MODE_NIGHT_YES');
+    expect(gate).toContain('src_assets_backdrop_${theme}_${mode}');
+    expect(gate).toContain('BitmapFactory.decodeResource(res, id)');
+    expect(gate).toContain('ScaleType.CENTER_CROP');
+  });
+
+  it('六套 AI 重绘 Logo 与全部桌面 mipmap 图标随包提供', () => {
+    const { existsSync } = require('fs');
+    for (const kind of ['light', 'dark', 'sakura', 'mint', 'amber', 'midnight']) {
+      expect(existsSync(join(root, `src/assets/branding/logo-${kind}.jpg`))).toBe(true);
+      for (const dpi of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+        expect(existsSync(join(root, `android/app/src/main/res/mipmap-${dpi}/ic_launcher_${kind}.png`))).toBe(true);
+        expect(existsSync(join(root, `android/app/src/main/res/mipmap-${dpi}/ic_launcher_round_${kind}.png`))).toBe(true);
+      }
+    }
+  });
+
   it('清空本地数据时恢复默认 Logo 并清理自定义图片', () => {
     const bridge = read('src/native/bridge.ts');
     const settings = read('src/features/settings/SettingsScreen.tsx');

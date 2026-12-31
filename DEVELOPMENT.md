@@ -117,6 +117,11 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.13 启动页背景与 AI 重绘 Logo（v0.52.0）
+
+- **启动页背景**：`SplashGate` 读取 JS 持久化设置（SharedPreferences `yuune_store` / `yuune.settings.v1` 的 `appearance.backdropTheme` + `themeMode`，system 按系统深浅色解析），把对应 `src_assets_backdrop_{theme}_{mode}` 随包插画以 `CENTER_CROP` 铺满启动页，中央叠当前 Logo；首次启动无存档、主题为 none 或资源缺失时退回 Logo 主色纯背景（兜底色先铺，绝不白屏）。启动页与首屏背景从此无缝衔接。
+- **AI 重绘六套 Logo**：统一「猫扑蝴蝶」构图重新生成（2048² 生成 → 512² JPEG 约 24~37 KB / 张），保持猫与背景强对比以兼容通知栏剪影对比度提取；桌面 mipmap 六套 × 5 密度 × 方形（22% 圆角，与 SplashGate / 徽章同比例）+ 圆形共 60 张 PNG 全部由脚本重生成。
+
 ### 3.12 交互与视觉一致性打磨（v0.52.0）
 
 - **设置页信息架构**：四组手风琴折叠，默认展开「外观」；舞台 / 横屏布局改为 `StageThumb` / `LandscapeThumb` 可视化缩略选择，舞台改名为清透 / 封面 / 玻璃 / 圆盘；背景主题选项带 `dockTint` 主题色点（与底栏取色同源）；清空本地数据确认弹层补「不可恢复」提示。
