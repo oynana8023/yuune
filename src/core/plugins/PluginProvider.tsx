@@ -351,54 +351,8 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     throw new Error('当前音源不支持合集浏览');
   }, []);
 
-  const resolveTrack = useCallback(async (track: Track): Promise<Track> => {
-    if (track.source === 'pending') {
-      // 没有启用任何可搜索的音源时直接说清楚，不要伪装成「这首歌找不到」
-      if (
-        !pluginsRef.current.some(
-          item => item.enabled && pluginSupports(item.manifest, 'search'),
-        )
-      ) {
-        throw pendingResolveError(
-          'PENDING_NO_SOURCE',
-          '没有可用的音源，请先启用音源插件',
-        );
-      }
-      // 记录本轮搜索是否全部失败：全部失败说明是网络/音源故障，不是这首歌没源
-      let failedSearches = 0;
-      let okSearches = 0;
-      const matched = await matchPendingTrack(
-        {
-          title: track.title,
-          artist: track.artist,
-          durationMs: track.duration > 0 ? track.duration : undefined,
-        },
-        async (keyword, page) => {
-          const groups = await searchPlugins(keyword, page);
-          if (groups.length > 0 && groups.every(group => group.error)) {
-            failedSearches += 1;
-          } else {
-            okSearches += 1;
-          }
-          return groups;
-        },
-      );
-      if (!matched || !matched.uri) {
-        if (failedSearches > 0 && okSearches === 0) {
-          throw pendingResolveError(
-            'PENDING_SEARCH_FAILED',
-            '音源搜索失败，请检查网络后重试',
-          );
-        }
-        throw pendingResolveError('PENDING_NOT_FOUND', '未找到可播放音源');
-      }
-      logInfo(
-        'Plugin/resolve',
-        `播放时按需匹配成功 | ${describeTrack(track)} -> ${describeTrack(matched)}`,
-      );
-      // 沿用待匹配曲目的 id，并保留导入时的歌名/歌手；歌单、收藏、播放队列用同一 id 对齐
-      return applyPendingResolution(track, matched);
-    }
+  /** 解析已选定的音源曲目（B站等 UGC 音源的搜索结果只有曲目信息，需要再解析一次播放地址）。 */
+  const resolvePluginTrack = useCallback(async (track: Track): Promise<Track> => {
     if (track.source !== 'plugin') {
       return track;
     }
@@ -457,7 +411,61 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       );
       throw error;
     }
-  }, [searchPlugins]);
+  }, []);
+
+  const resolveTrack = useCallback(async (track: Track): Promise<Track> => {
+    if (track.source === 'pending') {
+      // 没有启用任何可搜索的音源时直接说清楚，不要伪装成「这首歌找不到」
+      if (
+        !pluginsRef.current.some(
+          item => item.enabled && pluginSupports(item.manifest, 'search'),
+        )
+      ) {
+        throw pendingResolveError(
+          'PENDING_NO_SOURCE',
+          '没有可用的音源，请先启用音源插件',
+        );
+      }
+      // 记录本轮搜索是否全部失败：全部失败说明是网络/音源故障，不是这首歌没源
+      let failedSearches = 0;
+      let okSearches = 0;
+      const matched = await matchPendingTrack(
+        {
+          title: track.title,
+          artist: track.artist,
+          durationMs: track.duration > 0 ? track.duration : undefined,
+        },
+        async (keyword, page) => {
+          const groups = await searchPlugins(keyword, page);
+          if (groups.length > 0 && groups.every(group => group.error)) {
+            failedSearches += 1;
+          } else {
+            okSearches += 1;
+          }
+          return groups;
+        },
+      );
+      if (!matched) {
+        if (failedSearches > 0 && okSearches === 0) {
+          throw pendingResolveError(
+            'PENDING_SEARCH_FAILED',
+            '音源搜索失败，请检查网络后重试',
+          );
+        }
+        throw pendingResolveError('PENDING_NOT_FOUND', '未找到可播放音源');
+      }
+      // 搜索结果里的曲目还没有可播放地址（B站要再走一次 playurl 解析），
+      // 继续走插件解析拿到直链；只匹配到曲目信息不解析的话会永远报「未找到可播放音源」
+      const resolved = await resolvePluginTrack(matched);
+      logInfo(
+        'Plugin/resolve',
+        `播放时按需匹配成功 | ${describeTrack(track)} -> ${describeTrack(resolved)}`,
+      );
+      // 沿用待匹配曲目的 id，并保留导入时的歌名/歌手；歌单、收藏、播放队列用同一 id 对齐
+      return applyPendingResolution(track, resolved);
+    }
+    return resolvePluginTrack(track);
+  }, [resolvePluginTrack, searchPlugins]);
 
   const findBestMatch = useCallback(
     async (track: Track): Promise<Track | null | undefined> => {

@@ -883,7 +883,13 @@ describe('播放时按需匹配', () => {
   it('自动匹配回填保留原待匹配 id 与导入时的歌名，歌单/队列/收藏三处对齐', () => {
     const { readFileSync } = require('fs');
     const plugins = readFileSync('src/core/plugins/PluginProvider.tsx', 'utf-8');
-    expect(plugins).toContain('applyPendingResolution(track, matched)');
+    expect(plugins).toContain('applyPendingResolution(track, resolved)');
+    // 搜索命中的只是曲目信息（B站搜索结果没有播放地址），必须继续解析拿到直链再回填
+    expect(plugins).toContain('const resolved = await resolvePluginTrack(matched)');
+    const resolveStart = plugins.indexOf('const resolvePluginTrack');
+    const resolveBody = plugins.slice(resolveStart, resolveStart + 2200);
+    expect(resolveBody).toContain("track.source !== 'plugin'");
+    expect(resolveBody).toContain('resolveYuuneTrack(installed, baseTrack)');
     const menu = readFileSync(
       'src/features/track/TrackMenuProvider.tsx',
       'utf-8',
@@ -987,6 +993,8 @@ describe('播放时按需匹配', () => {
       'utf-8',
     );
     expect(plugins).toContain("'PENDING_NO_SOURCE'");
+    // 待匹配分支不能再用 matched.uri 判定成功：搜索结果本身不带播放地址
+    expect(plugins).not.toContain('if (!matched || !matched.uri)');
     expect(plugins).toContain("'PENDING_SEARCH_FAILED'");
   });
 });

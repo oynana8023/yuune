@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.63.0（versionCode 63）· 音源 v4.6.2 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.64.0（versionCode 64）· 音源 v4.6.2 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -116,6 +116,12 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.24 待匹配命中后必须继续解析播放地址（v0.64.0）
+
+- **根因**：`PluginProvider.resolveTrack` 的 pending 分支在 `matchPendingTrack` 命中后直接检查 `matched.uri` —— 但 B站等 UGC 音源的**搜索结果只有曲目信息（bvid / cid / 标题 / 歌手 / 时长），没有播放地址**，`uri` 恒为空串。于是明明评分满分命中了正确候选，仍被判「未找到可播放音源」；手动「重新匹配音源」之所以能用，是因为它走的是 `resolveTrack(candidate)` → 插件解析，拿到了直链。
+- **修复**：把插件曲目解析逻辑抽出为 `resolvePluginTrack(track)`（直链直接返回、否则按引擎 `resolveYuuneTrack / resolveMusicFreeTrack / resolveWithPlugin` 解析）。pending 分支匹配成功后一律 `await resolvePluginTrack(matched)` 拿到可播放地址，再 `applyPendingResolution(track, resolved)` 回填；`resolveTrack` 对非 pending 曲目直接委托给 `resolvePluginTrack`。
+- **测试**：`linkImport.test.ts` 断言 pending 分支调用 `resolvePluginTrack(matched)`、不再以 `matched.uri` 判定成功、`resolvePluginTrack` 保留插件引擎解析分支；272 项全绿。
 
 ### 3.23 体检修补：待匹配反馈与版本一致性（v0.63.0）
 
