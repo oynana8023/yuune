@@ -36,6 +36,7 @@ import { useNavigation } from '../navigation/NavigationProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 
 interface ImportItem {
+  key: string;
   shared: SharedSong;
   /** 匹配状态：auto 可直接导入，review 需用户确认，none 无候选 */
   status: 'auto' | 'review' | 'none';
@@ -94,8 +95,7 @@ async function searchCandidates(
 
 /**
  * 链接导入页：粘贴好友分享的第三方歌单链接 → 解析歌曲 → 与 B 站音源匹配 →
- * 确认后导入为本地歌单。自动匹配的暗合门槛之外全部人工确认，
- * 宁可慢一步，也不导错版本。
+ * 确认后导入为本地歌单。达到自动匹配门槛的直接选中，其余人工确认。
  */
 export function LinkImportScreen() {
   const { colors } = useTheme();
@@ -109,8 +109,6 @@ export function LinkImportScreen() {
   const [state, setState] = useState<ResolveState>({ phase: 'input' });
   const [importing, setImporting] = useState(false);
   const [pickTarget, setPickTarget] = useState<ImportItem | null>(null);
-  /** 剪贴板里发现链接后已自动填入 */
-  const [autoFilled, setAutoFilled] = useState(false);
   /** 手动搜索指定音源 */
   const [manualTarget, setManualTarget] = useState<ImportItem | null>(null);
   const [manualQuery, setManualQuery] = useState('');
@@ -128,7 +126,6 @@ export function LinkImportScreen() {
       const url = extractUrl(raw);
       if (url && url.length > 12) {
         setText(url);
-        setAutoFilled(true);
       }
     });
     return () => {
@@ -184,6 +181,7 @@ export function LinkImportScreen() {
           withTrack,
         );
         items.push({
+          key: `${index}-${shared.title}`,
           shared,
           status: match.status,
           candidates,
@@ -210,7 +208,11 @@ export function LinkImportScreen() {
   );
 
   const confirmImport = useCallback(async () => {
-    if (state.phase !== 'result' || matchedItems.length === 0) {
+    if (state.phase !== 'result') {
+      return;
+    }
+    const matched = state.items.filter(item => item.chosen);
+    if (matched.length === 0) {
       return;
     }
     haptic('medium');
@@ -227,12 +229,12 @@ export function LinkImportScreen() {
           addToPlaylist(playlist.id, item.chosen);
         }
       }
-      showNotice(`已导入 ${matchedItems.length} 首到「${baseName}」`);
+      showNotice(`已导入 ${matched.length} 首到「${baseName}」`);
       navigation.pop();
     } finally {
       setImporting(false);
     }
-  }, [state, matchedItems.length, createPlaylist, addToPlaylist, showNotice, navigation]);
+  }, [state, createPlaylist, addToPlaylist, showNotice, navigation]);
 
   const openPick = useCallback((item: ImportItem) => {
     haptic('light');
@@ -247,7 +249,7 @@ export function LinkImportScreen() {
       return {
         ...prevState,
         items: prevState.items.map(item =>
-          item === target
+          item.key === target.key
             ? { ...item, chosen: candidate, status: 'auto' as const }
             : item,
         ),
@@ -308,7 +310,7 @@ export function LinkImportScreen() {
             paddingTop: insets.top + space[16],
             paddingLeft: insets.left + space[20],
             paddingRight: insets.right + space[20],
-            paddingBottom: inStackBottom(insets),
+            paddingBottom: insets.bottom,
           },
         ]}
       >
@@ -319,23 +321,6 @@ export function LinkImportScreen() {
 
         {state.phase !== 'result' ? (
           <View style={styles.body}>
-            <Text style={[styles.hint, { color: colors.textMuted }]}>
-              把好友分享的酷狗 / QQ 音乐 / 酷我 / 网易云歌单或单曲链接粘贴进来，予音会读取里面的歌曲，
-              逐首匹配到 B 站音源后导入本地歌单。
-            </Text>
-            {autoFilled && state.phase === 'input' ? (
-              <View
-                style={[
-                  styles.autoFillBanner,
-                  { backgroundColor: colors.accentSoft },
-                ]}
-              >
-                <Icon name="check" size={14} color={colors.accent} />
-                <Text style={[styles.autoFillText, { color: colors.accent }]}>
-                  已从剪贴板识别到分享链接
-                </Text>
-              </View>
-            ) : null}
             <View
               style={[
                 styles.inputBox,
@@ -464,7 +449,6 @@ export function LinkImportScreen() {
                 })),
                 {
                   label: '手动搜索其它音源…',
-                  hint: '指定准确版本',
                   onPress: () => openManual(pickTarget),
                 },
               ]
@@ -505,7 +489,7 @@ export function LinkImportScreen() {
           {manualLoading ? <ActivityIndicator color={colors.accent} /> : null}
           {!manualLoading && manualTarget && manualResults.length === 0 ? (
             <Text style={[styles.manualHint, { color: colors.textMuted }]}>
-              没有搜到结果，试试只填歌名或加上版本关键词
+              没有结果
             </Text>
           ) : null}
           {manualResults.map((track, index) => (
@@ -534,10 +518,6 @@ export function LinkImportScreen() {
       </BottomSheet>
     </View>
   );
-}
-
-function inStackBottom(insets: { bottom: number }): number {
-  return insets.bottom;
 }
 
 function ImportRow({
@@ -596,7 +576,6 @@ const styles = StyleSheet.create({
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: space[12] },
   heading: { fontSize: 22, fontWeight: '800' },
   body: { marginTop: space[24], gap: space[20] },
-  hint: { fontSize: 13.5, lineHeight: 21 },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -608,16 +587,6 @@ const styles = StyleSheet.create({
   },
   input: { flex: 1, fontSize: 14, minHeight: 40, textAlignVertical: 'top' },
   stateBox: { paddingVertical: space[32] },
-  autoFillBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[8],
-    borderRadius: 999,
-    paddingVertical: space[8],
-    paddingHorizontal: space[14],
-    alignSelf: 'flex-start',
-  },
-  autoFillText: { fontSize: 12.5, fontWeight: '600' },
   matchingBox: { alignItems: 'center', gap: space[10] },
   matchingTitle: { fontSize: 14.5, fontWeight: '600' },
   matchingCurrent: { fontSize: 12, maxWidth: 280 },

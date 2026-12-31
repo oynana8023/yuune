@@ -11,6 +11,7 @@ import { Icon, type IconName } from '../../design/components/Icon';
 import { PromptModal } from '../../design/components/PromptModal';
 import { contentMaxWidth, radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
+import { haptic } from '../../design/haptics';
 import { clearCrashLog, readCrashLog } from '../../native/bridge';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { CrashLogModal } from './CrashLogModal';
@@ -190,24 +191,47 @@ export function MeScreen() {
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
             歌单
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="新建歌单"
-            hitSlop={8}
-            onPress={() => setCreateVisible(true)}
-            style={({ pressed }) => [
-              styles.createPill,
-              {
-                backgroundColor: cardTint.inkSoft,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Icon name="plus" size={13} color={cardTint.ink} />
-            <Text style={[styles.createText, { color: cardTint.ink }]}>
-              新建
-            </Text>
-          </Pressable>
+          <View style={styles.sectionActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="从分享链接导入歌单"
+              hitSlop={8}
+              onPress={() => {
+                haptic('light');
+                navigation.push({ name: 'linkImport' });
+              }}
+              style={({ pressed }) => [
+                styles.createPill,
+                {
+                  backgroundColor: cardTint.inkSoft,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Icon name="link" size={13} color={cardTint.ink} />
+              <Text style={[styles.createText, { color: cardTint.ink }]}>
+                导入
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="新建歌单"
+              hitSlop={8}
+              onPress={() => setCreateVisible(true)}
+              style={({ pressed }) => [
+                styles.createPill,
+                {
+                  backgroundColor: cardTint.inkSoft,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Icon name="plus" size={13} color={cardTint.ink} />
+              <Text style={[styles.createText, { color: cardTint.ink }]}>
+                新建
+              </Text>
+            </Pressable>
+          </View>
         </View>
 
         {playlists.length === 0 ? (
@@ -438,6 +462,11 @@ const styles = StyleSheet.create({
   entryHint: {
     fontSize: 12,
     marginRight: space[6],
+  },
+  sectionActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[8],
   },
   sectionHeader: {
     flexDirection: 'row',

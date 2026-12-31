@@ -101,7 +101,6 @@ interface YuuneNativeModule {
   setDesktopLyric(text: string | null, playing: boolean): Promise<boolean>;
   insertNext(item: NativeQueueItem): Promise<boolean>;
   appendQueueItem(item: NativeQueueItem): Promise<boolean>;
-  replaceQueueItem(index: number, item: NativeQueueItem): Promise<boolean>;
   removeAt(index: number): Promise<boolean>;
   seekToIndex(index: number): Promise<boolean>;
   clearQueue(): Promise<boolean>;
@@ -643,24 +642,6 @@ export async function playerAppendQueueItem(track: Track): Promise<void> {
     await native.appendQueueItem(toNativeQueueItem(track));
   } catch {
     // 追加失败不影响当前播放，后续切歌时会重新解析并重建窗口
-  }
-}
-
-/**
- * 回填原生队列中指定下标的曲目（后台预解析完下一首后调用）。
- * 不打断当前播放，只替换队列中尚未播到的占位项，避免播到时才现解析。
- */
-export async function playerReplaceQueueItem(
-  index: number,
-  track: Track,
-): Promise<void> {
-  if (!native) {
-    return;
-  }
-  try {
-    await native.replaceQueueItem(index, toNativeQueueItem(track));
-  } catch {
-    // 回填失败不致命，播到该曲目时仍会自动解析兜底
   }
 }
 

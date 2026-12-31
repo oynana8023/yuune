@@ -117,6 +117,12 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.15 入口归拢与界面文案清理（v0.55.0）
+
+- **链接导入入口归位**：从搜索页输入框下方（散落入口）移除，改放到「我的 > 歌单」区标题右侧，与「新建」并排为「导入」胶囊按钮——与「新建歌单」同域，符合「导入即生成歌单」的操作心智，全应用仅此一处入口。
+- **删除界面说明性小字**：导入页顶部整段说明、剪贴板提示条（改为静默填入）、手动搜索无结果引导长句（收敛为「没有结果」）、ActionSheet 项副文案；设置页仅保留品牌与版本号。
+- **低质量代码清理**：删除无意义包装 `inStackBottom`、桥接层零引用死函数 `playerReplaceQueueItem`、`chooseCandidate` 改为按稳定 key 匹配（消除对象引用比较隐患）、网易云请求封装并入统一 `publicH5Get`、清理重复样式键与失效依赖项。
+
 ### 3.14 第三方分享链接导入 + 六套差异化 Logo（v0.53.0）
 
 - **链接导入歌单**：搜索页新增「粘贴酷狗 / QQ / 酷我 / 网易云链接，一键导入」入口（`linkImport` 路由）。`src/core/import/linkImport.ts` 内置酷狗 H5 签名（盐 `NVPh5oo7…`、参数字母序、**`k=v` 对之间无 `&` 分隔**——通过无头浏览器 hook 官方 `@kg_request` chunk 破案）与 MD5（自移植 blueimp 实现，不引入 crypto-js）。支持 `t1.kugou.com` 短链展开（RN fetch 跟随重定向读 `response.url`）→ `/v5/special/info_v2` 歌单元数据（名称/创建者/封面）→ `/v2/get_other_list_file` 分页拉全歌曲；网易云支持 `163cn.tv` / `y.music.163.com` / `music.163.com/#/song?id=…`（兼容 hash 路由参数），`/api/v3/playlist/detail?n=100` + `trackIds` 批量 `/api/song/detail` 补拉全曲。QQ 音乐支持 `y.qq.com/n/ryqq/playlist|songDetail`、`n/yqq/playsquare/*.html`、`#type=playlist&id=…`（含 `url.cn` 短链展开后落地地址），走 `c.y.qq.com/v8/fcg-bin/fcg_v8_playlist_cp.fcg`（秒级时长换算毫秒，大歌单按需放宽 `n`）与 `fcg_play_single_song.fcg`；酷我支持 `www.kuwo.cn/playlist_detail/<pid>`、`m.kuwo.cn/newh5app/playlist_detail/<pid>`、`song_detail/<rid>`、`?mid=`，走 `wapi.kuwo.cn/api/www/playlist/playListInfo`（`pn` 分页 + 去重）与 `/api/www/music/musicInfo`。三家均已在真实公开接口上端到端核验。

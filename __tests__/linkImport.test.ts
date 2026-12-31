@@ -302,13 +302,23 @@ describe('网易云音乐分享链接', () => {
 describe('导入页体验：剪贴板填入与匹配进度', () => {
   const { readFileSync, existsSync } = require('fs');
 
-  it('进入导入页自动读取剪贴板并填入分享链接', () => {
+  it('进入导入页自动读取剪贴板并静默填入分享链接', () => {
     const file = 'src/features/import/LinkImportScreen.tsx';
     expect(existsSync(file)).toBe(true);
     const screen = readFileSync(file, 'utf-8');
     expect(screen).toContain('getClipboardText');
     expect(screen).toContain('extractUrl');
-    expect(screen).toContain('已从剪贴板识别到分享链接');
+    expect(screen).not.toContain('已从剪贴板识别到分享链接');
+    expect(screen).not.toContain('把好友分享的');
+  });
+
+  it('导入入口归拢在「我的」页歌单区，搜索页不再放置入口', () => {
+    const me = readFileSync('src/features/me/MeScreen.tsx', 'utf-8');
+    expect(me).toContain("name: 'linkImport'");
+    expect(me).toContain('从分享链接导入歌单');
+    const search = readFileSync('src/features/search/SearchScreen.tsx', 'utf-8');
+    expect(search).not.toContain("name: 'linkImport'");
+    expect(search).not.toContain('一键导入');
   });
 
   it('逐首匹配时展示进度与当前曲目', () => {

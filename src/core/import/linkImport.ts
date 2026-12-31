@@ -419,28 +419,11 @@ async function fetchKugouSongByHash(
 /* ---------------- 网易云音乐 ---------------- */
 
 /** 网易云公开 H5 接口（无需签名，需带 Referer） */
-async function neteaseGet(
+function neteaseGet(
   path: string,
   fetchImpl: FetchLike,
 ): Promise<Record<string, unknown> | null> {
-  try {
-    const response = await fetchImpl(`https://music.163.com${path}`, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
-        Referer: 'https://music.163.com/',
-      },
-    });
-    if (!response.ok) {
-      return null;
-    }
-    const parsed = JSON.parse(await response.text()) as Record<string, unknown>;
-    return parsed && typeof parsed.code !== 'undefined' && parsed.code !== 200
-      ? null
-      : parsed;
-  } catch {
-    return null;
-  }
+  return publicH5Get(`https://music.163.com${path}`, 'https://music.163.com/', fetchImpl, 200);
 }
 
 /** 把网易云歌曲对象标准化；artists 可能是数组或单个对象 */
