@@ -308,6 +308,45 @@ function cleanSongName(title, description) {
   return cleaned || t;
 }
 
+// 歌手名里不该出现的版本词/搬运词
+var RE_ARTIST_BAD = /(完整版|高清版|超清|无损|高音质|Hi-?Res|Hires|4K|8K|1080P|60\s*帧|歌词|钢琴|吉他|古筝|纯音乐|伴奏|翻唱|翻自|现场版?|演唱会|Live|女声|男声|合唱|串烧|合集|专辑|单曲|循环|治愈|经典|怀旧|日语|粤语|国语|华语|英文|原唱|官方|字幕|中字|试听|纯享|DJ|Remix|音乐|歌曲|搬运|修复|补档|剪辑|混剪|投稿|翻录|重制|母带|音源|歌单|车载|抖音|热歌|版)/i;
+
+// B 站音源的 author 是 UP 主名而不是演唱者：标题里能可靠分离出真实歌手时用它，
+// 分离不出返回空串，由调用方回退 UP 主名——宁可不猜，也不把「高音质」「搬运」当成歌手。
+function guessArtist(rawTitle, songName) {
+  var raw = decodeHtml(String(rawTitle || '')).trim();
+  var name = String(songName || '').trim();
+  if (!raw || !name || name.length > 30) return '';
+  var rest;
+  var book = raw.match(/《\s*([^》]{1,40})》/);
+  if (book) {
+    rest = raw.slice(0, book.index) + ' ' + raw.slice(book.index + book[0].length);
+  } else if (raw.indexOf(name) >= 0) {
+    rest = raw.split(name).join(' ');
+  } else {
+    return '';
+  }
+  // 括号只去掉符号、保留内容：歌手名常写在【】（）里
+  rest = rest.replace(/[【】\[\]()（）《》<>「」『』]/g, ' ');
+  rest = rest.replace(RE.junkWord, ' ');
+  var isArtist = function (s) {
+    if (!s || s.length > 20) return false;
+    if (s.split(' ').length > 3) return false;
+    if (RE_ARTIST_BAD.test(s)) return false;
+    return /^[\u4e00-\u9fa5A-Za-z][\u4e00-\u9fa5A-Za-z .·&']{0,19}$/.test(s);
+  };
+  var segs = rest.split(/[\-–—_|｜·:：!！?？。，,、~～\/\n]+/);
+  for (var i = 0; i < segs.length; i++) {
+    var whole = segs[i].replace(/\s+/g, ' ').trim();
+    if (isArtist(whole)) return whole;
+    var words = whole.split(' ');
+    for (var j = 0; j < words.length; j++) {
+      if (isArtist(words[j])) return words[j];
+    }
+  }
+  return '';
+}
+
 // 判断搜索词是否为"合集/场景/榜单"意图（区别于具体歌名）
 function isCollectionQuery(query) {
   var q = String(query || '').trim();
@@ -808,6 +847,7 @@ function formatItem(r, query, mode) {
   var pic = r.pic || '';
   if (pic.indexOf('//') === 0) pic = 'https:' + pic;
   var songName = cleanSongName(rawTitle, desc);
+  var uploader = r.author || (r.owner && r.owner.name) || '';
   var play = parseInt(r.play || (r.stat && r.stat.view), 10) || 0;
   // 合集模式：用原始标题做轻度清洗（去【】修饰/emoji），保留"2018热歌合集"完整语义
   var displayTitle = mode === 'collection'
@@ -818,7 +858,10 @@ function formatItem(r, query, mode) {
     bvid: r.bvid || '',
     aid: r.aid || '',
     title: displayTitle,
-    artist: r.author || (r.owner && r.owner.name) || 'B站UP主',
+    artist: mode === 'collection'
+      ? (r.author || (r.owner && r.owner.name) || 'B站UP主')
+      : (guessArtist(rawTitle, songName) || uploader || 'B站UP主'),
+    uploader: uploader,
     album: displayTitle,
     artwork: pic,
     duration: dur * 1000,
@@ -1249,7 +1292,7 @@ async function getLyric(musicItem) {
   yuune.defineSource({
     id: 'yuune.bilibili',
     name: 'B站免费音源',
-    version: '4.5.0',
+    version: '4.6.0',
     author: '予音原生音源',
     description: 'B站翻唱/AI/无损音乐 + 作品主题曲/片尾曲/插曲/OST 定向召回 · 合集二级页 · 三源歌词 · WBI签名/自适应限速 · 点击即播',
     search: search,

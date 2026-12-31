@@ -14,6 +14,25 @@ export type SearchPlugins = (
   page?: number,
 ) => Promise<PluginSearchGroup[]>;
 
+/**
+ * 候选可检索文本：原始标题、标签、简介、UP主名。
+ * B 站音源的 artist 是 UP 主名而非演唱者，真正歌手往往写在标题/标签/简介里，
+ * 这些字段在插件运行时被摊平进 track.raw，这里聚起来交给匹配评分。
+ */
+function candidateExtra(track: Track): string {
+  const raw = track.raw ?? {};
+  return [
+    track.title,
+    track.artist,
+    raw.rawTitle,
+    raw.uploader,
+    raw.tags,
+    raw.description,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /** 播放待匹配曲目时自动挑最佳音源：直接返回可播放曲目，不再要求用户逐首确认。 */
 export async function matchPendingTrack(
   query: PendingQuery,
@@ -43,6 +62,7 @@ export async function matchPendingTrack(
     title: track.title,
     artist: track.artist,
     durationMs: track.duration > 0 ? track.duration * 1000 : undefined,
+    extra: candidateExtra(track),
   }));
   const match = matchSharedSong(
     {
@@ -52,8 +72,9 @@ export async function matchPendingTrack(
     },
     candidates,
   );
-  // 自动匹配门槛低于导入确认门槛，尽量直接可播；过低则宁可提示未找到也不播错歌
-  if (!match.best || match.score < 0.45) {
+  // 自动匹配门槛低于导入确认门槛，尽量直接可播；标题都不沾边或分数过低则宁可提示未找到也不播错歌
+  const top = match.ranked[0];
+  if (!match.best || !top || match.score < 0.45 || top.titleSim < 0.5) {
     return null;
   }
   return match.best.track;

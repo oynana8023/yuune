@@ -117,6 +117,13 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.19 B站音源歌手识别与匹配评分（v0.59.0）
+
+- **问题**：B站音源的 `artist` 取自视频作者（UP 主名），不是演唱者；导入歌单里的歌手是原唱名，`scoreCandidate` 拿两者做二元组相似度几乎为 0，导致正确结果被判低分而匹配不上。
+- **音源侧解析真实歌手**：`plugins/yuune-bilibili-source.js` 新增 `guessArtist(rawTitle, songName)`，从标题中剥离歌名（书名号优先）后取剩余片段，过滤版本词/搬运词（高音质、4K、伴奏、翻唱、搬运、修复等）得到歌手名；解析成功则 `artist` 用歌手名，失败回退 UP 主名，并始终输出 `uploader` 字段（UP 主名）。版本升至 4.6.0 并同步 `builtinSources.ts`。
+- **匹配侧不再只比 artist**：`MatchCandidateInfo` 新增 `extra`（原始标题 + UP 主 + 标签 + 简介，由 `pendingMatch.candidateExtra` 从 `track.raw` 聚合）。`artistSimilarity` 改为在 `extra + artist` 的宽松归一化文本中查找歌手名，命中即满分，未命中给中性 0.4；`titleSimilarity` 在二元组相似度之外补充子串包含判定（「周杰伦 晴天」这类标题不再被压到 0.5 以下）。`auto` 门槛同步提到 0.82，`matchPendingTrack` 增加 `titleSim ≥ 0.5` 的拒绝条件，避免标题不沾边却因时长吻合被播出。
+- **测试**：新增 B站式候选（artist 为 UP 主）评分与按需匹配用例、包含关系标题相似度断言，版本断言更新为 4.6.0，共 254 项全绿。
+
 ### 3.18 链接导入改为「先建歌单、播放时匹配」（v0.58.0）
 
 - **导入阶段只解析不搜索**：`LinkImportScreen` 移除逐首匹配进度、候选 ActionSheet、手动搜索 BottomSheet 与确认按钮；解析成功后用 `createPlaylistWithTracks` 一次性把全部歌曲以 `source: 'pending'` 占位曲目写入新歌单，直接跳转到歌单页。大歌单不再在导入时发起成百上千次音源搜索。

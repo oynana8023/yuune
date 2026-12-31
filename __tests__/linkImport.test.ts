@@ -161,11 +161,42 @@ describe('音源匹配评分', () => {
     expect(result.best?.title).toBe('晴天');
   });
 
-  it('翻唱或时长差异大时不自动通过，进入人工确认', () => {
+  it('时长差异大时不自动通过，进入人工确认', () => {
     const result = matchSharedSong(shared, [
-      { title: '晴天', artist: '某某翻唱', durationMs: 269000 },
+      { title: '晴天', artist: '周杰伦', durationMs: 180000 },
     ]);
     expect(result.status).toBe('review');
+  });
+
+  it('歌手对不上（翻唱 / 搬运）时仍可选标题时长一致的版本，但排名低于原唱', () => {
+    const cover = { title: '晴天', artist: '某某翻唱', durationMs: 269000 };
+    const original = { title: '晴天', artist: '周杰伦', durationMs: 269000 };
+    const result = matchSharedSong(shared, [cover, original]);
+    expect(result.best?.artist).toBe('周杰伦');
+    const coverOnly = matchSharedSong(shared, [cover]);
+    expect(coverOnly.best?.artist).toBe('某某翻唱');
+    expect(coverOnly.score).toBeLessThan(result.ranked[0].score);
+  });
+
+  it('B站式候选：artist 是 UP 主名，真实歌手写在标题/标签里也能认出并优先', () => {
+    const result = matchSharedSong(shared, [
+      {
+        title: '晴天',
+        artist: '翻唱达人',
+        durationMs: 269000,
+        extra: '晴天 翻唱达人 翻唱',
+      },
+      {
+        title: '周杰伦 晴天',
+        artist: '音乐搬运工',
+        durationMs: 269000,
+        extra: '【4K修复】周杰伦《晴天》 音乐搬运工 周杰伦,晴天,无损',
+      },
+    ]);
+    expect(result.best?.artist).toBe('音乐搬运工');
+    expect(result.ranked[0].artistSim).toBe(1);
+    // 标题写着「周杰伦 晴天」不该被二元组相似度压到 0.5 以下
+    expect(result.ranked[0].titleSim).toBeGreaterThan(0.82);
   });
 
   it('时长差 >15s 记 0 分', () => {
@@ -648,8 +679,13 @@ describe('短链展开稳健性', () => {
 
 
 describe('播放时按需匹配', () => {
-  const makeTrack = (title: string, artist: string, duration: number): Track => ({
-    id: `t:${title}`,
+  const makeTrack = (
+    title: string,
+    artist: string,
+    duration: number,
+    raw?: Record<string, string>,
+  ): Track => ({
+    id: `t:${title}-${artist}`,
     source: 'plugin',
     title,
     artist,
@@ -657,6 +693,7 @@ describe('播放时按需匹配', () => {
     duration,
     uri: 'https://example.com/audio.m4a',
     pluginId: 'yuune',
+    raw,
   });
 
   it('自动挑最佳候选，不需要用户确认', async () => {
@@ -704,6 +741,32 @@ describe('播放时按需匹配', () => {
         ],
       ),
     ).toBeNull();
+  });
+
+  it('B站候选的 artist 是 UP 主名时，靠标题 / 标签 / 简介里的歌手完成匹配', async () => {
+    const chosen = await matchPendingTrack(
+      { title: '晴天', artist: '周杰伦', durationMs: 269000 },
+      async () => [
+        {
+          pluginId: 'yuune.bilibili',
+          pluginName: 'B站免费音源',
+          tracks: [
+            makeTrack('晴天', '翻唱达人', 269, {
+              rawTitle: '【翻唱】晴天',
+              uploader: '翻唱达人',
+              tags: '翻唱,晴天',
+            }),
+            makeTrack('周杰伦 晴天', '音乐搬运工', 269, {
+              rawTitle: '【4K修复】周杰伦《晴天》',
+              uploader: '音乐搬运工',
+              tags: '周杰伦,晴天,无损',
+            }),
+          ],
+        },
+      ],
+    );
+    expect(chosen?.artist).toBe('音乐搬运工');
+    expect(chosen?.raw?.uploader).toBe('音乐搬运工');
   });
 
   it('搜索异常时安全返回 null', async () => {
