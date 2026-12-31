@@ -86,10 +86,10 @@ describe('背景主题打磨', () => {
 });
 
 describe('设置页信息架构', () => {
-  it('分组可折叠并带当前配置摘要，默认收起', () => {
+  it('分组可折叠并带当前配置摘要，默认只展开最常用的「外观」组', () => {
     const settings = read('src/features/settings/SettingsScreen.tsx');
     const group = read('src/features/settings/SettingsGroup.tsx');
-    expect(settings).toContain('useState<string | null>(null)');
+    expect(settings).toContain("useState<string | null>('appearance')");
     expect(settings).toContain('toggleGroup');
     expect(group).toContain('accessibilityState={{ expanded }}');
     expect(group).toContain('summary');
@@ -107,5 +107,38 @@ describe('设置页信息架构', () => {
   it('背景主题选项带主题色点，与底栏取色同源', () => {
     const settings = read('src/features/settings/SettingsScreen.tsx');
     expect(settings).toContain('dockTint(value, mode).primary');
+  });
+});
+
+describe('播放页四套舞台美术统一', () => {
+  const stages = read('src/features/player/PlayerStageThemes.tsx');
+
+  it('四套舞台顶栏都使用圆形按钮，浅色舞台给淡描边而非裸图标', () => {
+    // StageTopBar 自身提供 circle 分支，四套舞台都必须传入 circle
+    expect(stages).toContain('styles.stageCircleButton');
+    expect(stages.match(/<StageTopBar/g) || []).toHaveLength(4);
+    expect(stages.match(/circleBg=/g) || []).toHaveLength(4);
+    expect(stages.match(/circleBorder=/g) || []).toHaveLength(4);
+  });
+
+  it('四套舞台播控两侧（收藏 / 更多）都套同一种圆形底', () => {
+    expect(stages.match(/sideCircle=\{\{/g) || []).toHaveLength(4);
+  });
+
+  it('头部封面缩略图共用同一尺寸与描边组件', () => {
+    expect(stages).toContain('function CoverThumb');
+    expect(stages).toContain('size={56}');
+    expect(stages.match(/<CoverThumb/g) || []).toHaveLength(2);
+  });
+
+  it('歌名统一 800 字重、歌手统一 12.5 号与 500 字重', () => {
+    const titleWeights = stages.match(/fontWeight: '800'/g) || [];
+    const artistSizes = stages.match(/fontSize: 12\.5/g) || [];
+    expect(titleWeights.length).toBeGreaterThanOrEqual(4);
+    expect(artistSizes.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('舞台顶栏与收藏 / 更多按钮也带轻触感反馈', () => {
+    expect(stages).toContain("haptic('light')");
   });
 });

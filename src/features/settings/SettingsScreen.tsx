@@ -104,8 +104,8 @@ export function SettingsScreen() {
   const { resetPlugins } = usePlugins();
   const { resetPlayer, showNotice } = usePlayer();
   const [clearVisible, setClearVisible] = useState(false);
-  // 同一时间只展开一个分组，收起时整页只显示四行标题与当前配置摘要
-  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  // 同一时间只展开一个分组；默认展开最常调整的「外观」，其余收起为标题 + 摘要
+  const [openGroup, setOpenGroup] = useState<string | null>('appearance');
   const toggleGroup = (key: string) =>
     setOpenGroup(prev => (prev === key ? null : key));
   const [logoPicking, setLogoPicking] = useState(false);

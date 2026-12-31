@@ -144,23 +144,24 @@ async function renderAppearanceSheet() {
 }
 
 describe('设置页信息架构', () => {
-  it('分组默认折叠并显示当前配置摘要，展开后设置项齐全', async () => {
+  it('默认只展开最常用的「外观」组，其余折叠为标题+摘要，展开后设置项齐全', async () => {
     const tree = await renderSettings();
 
-    // 默认全部折叠：只显示四组标题与当前配置摘要，页面不再被拉得很长
-    const collapsed = textsOf(tree).join('|');
+    // 首屏：外观组直接可见，其余三组收起只留标题与摘要，页面不被拉长
+    const first = textsOf(tree).join('|');
     ['应用 Logo', '外观', '播放', '数据'].forEach(group => {
-      expect(collapsed).toContain(group);
+      expect(first).toContain(group);
     });
-    expect(collapsed).toContain('白底黑猫');
-    expect(collapsed).toContain('飘雪 · 玻璃');
-    expect(collapsed).toContain('列表循环');
-    expect(collapsed).not.toContain('背景主题');
-    expect(collapsed).not.toContain('清空本地数据');
+    expect(first).toContain('白底黑猫');
+    expect(first).toContain('飘雪 · 玻璃');
+    expect(first).toContain('列表循环');
+    expect(first).toContain('背景主题');
+    expect(first).toContain('主题模式');
+    expect(first).not.toContain('清空本地数据');
 
-    // 逐组展开（手风琴：展开一组时自动收起上一组），收集所有设置项
-    const allTexts: string[] = [];
-    for (const group of ['应用 Logo', '外观', '播放', '数据']) {
+    // 逐组展开其余分组（手风琴：展开一组时自动收起上一组），收集所有设置项
+    const allTexts: string[] = [...textsOf(tree)];
+    for (const group of ['应用 Logo', '播放', '数据']) {
       await ReactTestRenderer.act(async () => {
         press(tree, group).props.onPress();
         await flush();

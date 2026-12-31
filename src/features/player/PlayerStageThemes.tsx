@@ -25,6 +25,7 @@ import { mixHex, relativeLuminance, withAlpha } from '../../design/color';
 import { Cover } from '../../design/components/Cover';
 import { Icon } from '../../design/components/Icon';
 import { TransportIcon } from '../../design/components/TransportIcon';
+import { haptic } from '../../design/haptics';
 import { motionEnabled } from '../../design/motion';
 import { useTheme } from '../../design/theme';
 import { getDominantColor } from '../../native/bridge';
@@ -975,6 +976,30 @@ export function KineticLyrics({
 /* 通用顶栏 / 播控 / 空歌词占位                                        */
 /* ------------------------------------------------------------------ */
 
+/** 舞台头部封面缩略图：四套舞台共用同一尺寸与描边结构，仅随主题换色。 */
+function CoverThumb({
+  artworkUri,
+  title,
+  frameBg,
+  frameBorder,
+}: {
+  artworkUri?: string;
+  title: string;
+  frameBg: string;
+  frameBorder: string;
+}) {
+  return (
+    <View
+      style={[
+        styles.stageCoverFrame,
+        { backgroundColor: frameBg, borderColor: frameBorder },
+      ]}
+    >
+      <Cover uri={artworkUri} title={title} size={56} borderRadius={14} />
+    </View>
+  );
+}
+
 function StageTopBar({
   props,
   tint,
@@ -1002,7 +1027,14 @@ function StageTopBar({
         accessibilityRole="button"
         accessibilityLabel={props.lyricsFocus ? '收起歌词' : '收起播放页'}
         hitSlop={10}
-        onPress={props.lyricsFocus ? props.onExitLyricsFocus : props.onClose}
+        onPress={() => {
+          haptic('light');
+          if (props.lyricsFocus) {
+            props.onExitLyricsFocus();
+          } else {
+            props.onClose();
+          }
+        }}
         style={({ pressed }) => [
           styles.stageTopButton,
           circle
@@ -1020,7 +1052,10 @@ function StageTopBar({
         accessibilityRole="button"
         accessibilityLabel="切换舞台"
         hitSlop={10}
-        onPress={props.onCycleLayout}
+        onPress={() => {
+          haptic('light');
+          props.onCycleLayout();
+        }}
         style={({ pressed }) => [
           styles.stageTopButton,
           circle
@@ -1130,7 +1165,10 @@ export function StageFooter({
           accessibilityRole="button"
           accessibilityLabel={props.isFavorite ? '取消收藏' : '收藏'}
           hitSlop={8}
-          onPress={props.onToggleFavorite}
+          onPress={() => {
+            haptic('light');
+            props.onToggleFavorite();
+          }}
           style={({ pressed }) => [
             styles.stageTransportSide,
             sideStyle,
@@ -1207,7 +1245,10 @@ export function StageFooter({
           accessibilityRole="button"
           accessibilityLabel="更多功能"
           hitSlop={8}
-          onPress={props.onOpenMore}
+          onPress={() => {
+            haptic('light');
+            props.onOpenMore();
+          }}
           style={({ pressed }) => [
             styles.stageTransportSide,
             sideStyle,
@@ -1320,15 +1361,21 @@ function MintTheme(props: PlayerLayoutProps) {
         }}
       />
       <View style={[styles.flex, { paddingBottom: props.insetBottom + 8 }]}>
-        <StageTopBar props={props} tint={MINT_INK} />
+        <StageTopBar
+          props={props}
+          tint={MINT_INK}
+          circle
+          circleBg={withAlpha(MINT_INK, 0.05)}
+          circleBorder={withAlpha(MINT_INK, 0.14)}
+        />
         <View style={[styles.flex, styles.mintPortraitBody]}>
           {!props.lyricsFocus ? (
             <View style={styles.mintHeader}>
-              <Cover
-                uri={track.artworkUri}
+              <CoverThumb
+                artworkUri={track.artworkUri}
                 title={track.title}
-                size={58}
-                borderRadius={14}
+                frameBg={withAlpha(MINT_INK, 0.06)}
+                frameBorder={withAlpha(MINT_INK, 0.12)}
               />
               <View style={styles.trackInfo}>
                 <Text numberOfLines={1} style={[styles.mintTitle, { fontSize: Math.round(21 * titleScale) }]}>
@@ -1386,6 +1433,10 @@ function MintTheme(props: PlayerLayoutProps) {
             trackColor={withAlpha(MINT_TEAL, 0.14)}
             thumbBorderColor="#FFFFFF"
             timeColor={withAlpha(MINT_TEAL, 0.68)}
+            sideCircle={{
+              backgroundColor: withAlpha(MINT_INK, 0.05),
+              borderColor: withAlpha(MINT_INK, 0.12),
+            }}
           />
         </View>
       </View>
@@ -1571,6 +1622,10 @@ function EditorialTheme(props: PlayerLayoutProps) {
               trackColor="rgba(255,255,255,0.24)"
               thumbBorderColor={panelBase}
               timeColor="rgba(255,255,255,0.66)"
+              sideCircle={{
+                backgroundColor: 'rgba(255,255,255,0.1)',
+                borderColor: 'rgba(255,255,255,0.28)',
+              }}
             />
           </View>
         </View>
@@ -1589,7 +1644,6 @@ function GlassTheme(props: PlayerLayoutProps) {
   const { track, lines, activeLineIndex, lyricsLoading } = props;
   const playing = props.status === 'playing' || props.status === 'buffering';
   const compact = height < 680;
-  const coverSize = 56;
   const titleScale = props.titleScale ?? 1;
 
   return (
@@ -1689,14 +1743,12 @@ function GlassTheme(props: PlayerLayoutProps) {
         <View style={[styles.flex, styles.glassPortraitBody]}>
           {!props.lyricsFocus ? (
             <View style={styles.row}>
-              <View style={styles.glassCoverFrame}>
-                <Cover
-                  uri={track.artworkUri}
-                  title={track.title}
-                  size={coverSize}
-                  borderRadius={14}
-                />
-              </View>
+              <CoverThumb
+                artworkUri={track.artworkUri}
+                title={track.title}
+                frameBg="rgba(255,255,255,0.16)"
+                frameBorder="rgba(255,255,255,0.36)"
+              />
               <View style={[styles.trackInfo, { marginLeft: 12 }]}>
                 <Text numberOfLines={1} style={[styles.glassTitle, { fontSize: Math.round(18 * titleScale) }]}>
                   {track.title}
@@ -1837,7 +1889,13 @@ function DiscTheme(props: PlayerLayoutProps) {
       />
 
       <View style={[styles.flex, { paddingBottom: props.insetBottom + 8 }]}>
-        <StageTopBar props={props} tint={DISC_INK} />
+        <StageTopBar
+          props={props}
+          tint={DISC_INK}
+          circle
+          circleBg={withAlpha(DISC_INK, 0.05)}
+          circleBorder={withAlpha(DISC_INK, 0.14)}
+        />
         {!lyricsFocus ? (
           <View
             pointerEvents="none"
@@ -1922,6 +1980,10 @@ function DiscTheme(props: PlayerLayoutProps) {
             trackColor="rgba(122,34,54,0.16)"
             thumbBorderColor="#FFF8F7"
             timeColor="rgba(92,31,44,0.62)"
+            sideCircle={{
+              backgroundColor: withAlpha(DISC_INK, 0.05),
+              borderColor: withAlpha(DISC_INK, 0.12),
+            }}
           />
         </View>
       </View>
@@ -2128,7 +2190,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   mintArtist: {
-    marginTop: 4,
+    marginTop: 3,
     fontSize: 12.5,
     fontWeight: '500',
   },
@@ -2162,12 +2224,13 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 19,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.2,
   },
   editorialArtist: {
     color: 'rgba(255,255,255,0.76)',
     fontSize: 12.5,
     marginTop: 3,
+    fontWeight: '500',
   },
   editorialBody: {
     flex: 1,
@@ -2208,22 +2271,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 8,
   },
-  glassCoverFrame: {
+  stageCoverFrame: {
     padding: 3,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.16)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.36)',
   },
   glassTitle: {
     color: '#FFFFFF',
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
   glassArtist: {
     color: 'rgba(255,255,255,0.7)',
     fontSize: 12.5,
     marginTop: 3,
+    fontWeight: '500',
   },
   glassPanel: {
     flex: 1,
@@ -2326,8 +2389,9 @@ const styles = StyleSheet.create({
   },
   discArtist: {
     color: withAlpha(DISC_ROSE, 0.95),
-    fontSize: 12,
+    fontSize: 12.5,
     marginTop: 3,
+    fontWeight: '500',
   },
   discLyricsWrap: {
     paddingRight: 20,
