@@ -90,6 +90,12 @@ describe('链接提取与解析', () => {
             page === '1'
               ? [
                   { name: '左手右手', singername: '杨沛宜', timelen: 161880, hash: 'H1' },
+                  {
+                    name: '周笔畅 - 大家一起喜羊羊 (普通话版)',
+                    singerinfo: [{ name: '周笔畅' }],
+                    timelen: 210808,
+                    hash: 'H2',
+                  },
                 ]
               : [];
           return {
@@ -111,9 +117,14 @@ describe('链接提取与解析', () => {
     if (result.kind === 'playlist') {
       expect(result.name).toBe('童年动画歌单');
       expect(result.creator).toBe('好友甲');
-      expect(result.songs).toHaveLength(1);
+      expect(result.songs).toHaveLength(2);
       expect(result.songs[0].title).toBe('左手右手');
+      expect(result.songs[0].artist).toBe('杨沛宜');
       expect(result.songs[0].durationMs).toBe(161880);
+      // 列表接口的 name 是「歌手 - 歌名」，拆成歌名 / 歌手两栏，歌手取 singerinfo
+      expect(result.songs[1].title).toBe('大家一起喜羊羊 (普通话版)');
+      expect(result.songs[1].artist).toBe('周笔畅');
+      expect(result.songs[1].durationMs).toBe(210808);
     }
     // 第 0 次是短链展开；数据接口请求带 signature 与 mid 头
     expect(calls.length).toBeGreaterThanOrEqual(3);
@@ -707,8 +718,8 @@ describe('播放时按需匹配', () => {
           pluginId: 'yuune',
           pluginName: '予音',
           tracks: [
-            makeTrack('晴天 (摇滚版)', '别的乐队', 269),
-            makeTrack('晴天', '周杰伦', 269),
+            makeTrack('晴天 (摇滚版)', '别的乐队', 269000),
+            makeTrack('晴天', '周杰伦', 269000),
           ],
         },
       ],
@@ -724,7 +735,7 @@ describe('播放时按需匹配', () => {
       async keyword => {
         keywords.push(keyword);
         return keyword === '晴天'
-          ? [{ pluginId: 'yuune', pluginName: '予音', tracks: [makeTrack('晴天', '周杰伦', 269)] }]
+          ? [{ pluginId: 'yuune', pluginName: '予音', tracks: [makeTrack('晴天', '周杰伦', 269000)] }]
           : [];
       },
     );
@@ -740,7 +751,7 @@ describe('播放时按需匹配', () => {
       await matchPendingTrack(
         { title: '晴天', artist: '周杰伦', durationMs: 269000 },
         async () => [
-          { pluginId: 'yuune', pluginName: '予音', tracks: [makeTrack('两只老虎', '儿歌', 60)] },
+          { pluginId: 'yuune', pluginName: '予音', tracks: [makeTrack('两只老虎', '儿歌', 60000)] },
         ],
       ),
     ).toBeNull();
@@ -754,12 +765,12 @@ describe('播放时按需匹配', () => {
           pluginId: 'yuune.bilibili',
           pluginName: 'B站免费音源',
           tracks: [
-            makeTrack('晴天', '翻唱达人', 269, {
+            makeTrack('晴天', '翻唱达人', 269000, {
               rawTitle: '【翻唱】晴天',
               uploader: '翻唱达人',
               tags: '翻唱,晴天',
             }),
-            makeTrack('周杰伦 晴天', '音乐搬运工', 269, {
+            makeTrack('周杰伦 晴天', '音乐搬运工', 269000, {
               rawTitle: '【4K修复】周杰伦《晴天》',
               uploader: '音乐搬运工',
               tags: '周杰伦,晴天,无损',
@@ -779,7 +790,7 @@ describe('播放时按需匹配', () => {
         {
           pluginId: 'yuune',
           pluginName: '予音',
-          tracks: [makeTrack('晴天', '周杰伦', 200)],
+          tracks: [makeTrack('晴天', '周杰伦', 200000)],
         },
       ],
     );
@@ -794,13 +805,13 @@ describe('播放时按需匹配', () => {
           pluginId: 'yuune',
           pluginName: '予音',
           tracks: [
-            makeTrack('晴天', '周杰伦', 258),
-            makeTrack('晴天', '周杰伦', 270),
+            makeTrack('晴天', '周杰伦', 258000),
+            makeTrack('晴天', '周杰伦', 270000),
           ],
         },
       ],
     );
-    expect(chosen?.duration).toBe(270);
+    expect(chosen?.duration).toBe(270000);
   });
 
   it('首屏没有合格候选时翻第二页继续找', async () => {
@@ -815,14 +826,14 @@ describe('播放时按需匹配', () => {
             pluginName: '予音',
             tracks:
               page === 2
-                ? [makeTrack('晴天', '周杰伦', 269)]
-                : [makeTrack('两只老虎', '儿歌', 60)],
+                ? [makeTrack('晴天', '周杰伦', 269000)]
+                : [makeTrack('两只老虎', '儿歌', 60000)],
           },
         ];
       },
     );
     expect(pages).toEqual([1, 2]);
-    expect(chosen?.duration).toBe(269);
+    expect(chosen?.duration).toBe(269000);
   });
 
   it('待匹配曲目在曲目菜单里由用户手动「重新匹配音源」，选定后回填歌单', () => {
@@ -831,6 +842,17 @@ describe('播放时按需匹配', () => {
     expect(menu).toContain('重新匹配音源');
     expect(menu).toContain("targetTrack.source === 'pending'");
     expect(menu).toContain('resolvePendingTrack(track.id, chosen)');
+  });
+
+  it('导入曲目时长保留毫秒（与 Track.duration 全局单位一致），不在列表里显示 0:00', () => {
+    const { readFileSync } = require('fs');
+    const screen = readFileSync('src/features/import/LinkImportScreen.tsx', 'utf-8');
+    // 导入时不能再把毫秒除以 1000 存成秒，否则列表按毫秒格式化会全是 0:00，
+    // 播放匹配时时长又会再放大 1000 倍被 15 秒硬门槛全部排除
+    expect(screen).toContain('duration: Math.max(0, Math.round(song.durationMs))');
+    expect(screen).not.toContain('song.durationMs / 1000');
+    const pending = readFileSync('src/core/import/pendingMatch.ts', 'utf-8');
+    expect(pending).not.toContain('track.duration * 1000');
   });
 
   it('每次导入生成独立的待匹配 id，同一链接导入两次不会串歌单', () => {

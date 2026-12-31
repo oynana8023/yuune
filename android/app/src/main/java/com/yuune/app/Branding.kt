@@ -96,9 +96,12 @@ object Branding {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** 默认 Logo：暮蓝（与 JS 侧 DEFAULT_SETTINGS.branding.logo 保持一致）。 */
+    const val DEFAULT_KIND = KIND_MIDNIGHT
+
     fun currentKind(context: Context): String {
-        val value = prefs(context).getString(KEY_KIND, KIND_LIGHT) ?: KIND_LIGHT
-        return if (isSupportedKind(value)) value else KIND_LIGHT
+        val value = prefs(context).getString(KEY_KIND, DEFAULT_KIND) ?: DEFAULT_KIND
+        return if (isSupportedKind(value)) value else DEFAULT_KIND
     }
 
     private fun isSupportedKind(kind: String?): Boolean =
@@ -109,9 +112,9 @@ object Branding {
     /** 由 JS 设置同步调用（工作线程）：记录选择并重建尺寸缓存，随后刷新通知栏。 */
     fun apply(context: Context, kind: String, path: String?): Boolean {
         val app = context.applicationContext
-        val requested = if (isSupportedKind(kind)) kind else KIND_LIGHT
+        val requested = if (isSupportedKind(kind)) kind else DEFAULT_KIND
         val validPath = path?.takeIf { it.isNotBlank() && File(it).isFile }
-        val finalKind = if (requested == KIND_CUSTOM && validPath == null) KIND_LIGHT else requested
+        val finalKind = if (requested == KIND_CUSTOM && validPath == null) DEFAULT_KIND else requested
         prefs(app).edit()
             .putString(KEY_KIND, finalKind)
             .putString(KEY_PATH, if (finalKind == KIND_CUSTOM) validPath else null)
@@ -126,7 +129,7 @@ object Branding {
 
     /** 清空本地数据时恢复默认 Logo 并删除自行上传的图片，避免隐私残留。 */
     fun clearCustom(context: Context) {
-        apply(context, KIND_LIGHT, null)
+        apply(context, DEFAULT_KIND, null)
         removeCustomShortcut(context)
         val dir = File(context.applicationContext.filesDir, BRAND_DIR)
         dir.listFiles()?.forEach { file ->
@@ -159,7 +162,9 @@ object Branding {
         } else {
             kind
         }
-        val target = LAUNCHER_ALIASES.firstOrNull { it.second == targetKind }?.first ?: ALIAS_LIGHT
+        val fallbackAlias = LAUNCHER_ALIASES
+            .firstOrNull { it.second == DEFAULT_KIND }?.first ?: ALIAS_LIGHT
+        val target = LAUNCHER_ALIASES.firstOrNull { it.second == targetKind }?.first ?: fallbackAlias
         val pm = context.packageManager
         // 先启用目标，再禁用其余，避免切换瞬间桌面出现图标空档
         val ordered = listOf(target) + LAUNCHER_ALIASES.map { it.first }.filter { it != target }
@@ -400,7 +405,7 @@ object Branding {
             }
             val kind = currentKind(app)
             val path = currentPath(app)
-            val loaded = loadSource(app, kind, path) ?: loadSource(app, KIND_LIGHT, null)
+            val loaded = loadSource(app, kind, path) ?: loadSource(app, DEFAULT_KIND, null)
             cacheKey = key
             source = loaded
             badge = loaded?.let { roundedBadge(it, BADGE_SIZE) }
@@ -434,7 +439,7 @@ object Branding {
                             ?.let { centerSquare(it, MAX_SOURCE) }
                     }
                 }
-                else -> decodeResource(context, R.drawable.brand_logo_light)
+                else -> decodeResource(context, R.drawable.brand_logo_midnight)
             }
         } catch (_: Throwable) {
             null

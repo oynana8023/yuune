@@ -80,7 +80,8 @@ export function LinkImportScreen() {
         title: song.title,
         artist: song.artist,
         album: '',
-        duration: Math.round(song.durationMs / 1000),
+        // Track.duration 全应用统一为毫秒（与插件音源、本地曲库一致）
+        duration: Math.max(0, Math.round(song.durationMs)),
         uri: '',
         artworkUri: song.cover,
       }));

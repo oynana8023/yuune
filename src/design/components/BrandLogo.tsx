@@ -33,7 +33,7 @@ const BUILTIN_LOGO: Record<
  * 予音 Yuune 应用 Logo「黑猫扑蝶」。
  *
  * 图片来源统一由「设置 → 应用 Logo」决定，启动页、侧栏、首页、设置页脚共用本组件：
- * 六套内置配色图标（白底黑猫 / 暗夜白猫 / 樱粉 / 薄荷 / 暖金 / 暮蓝），
+ * 六套内置配色图标（白底黑猫 / 暗夜白猫 / 樱粉 / 薄荷 / 暖金 / 暮蓝，默认暮蓝），
  * 或用户上传的自定义图片。
  * 通知栏的小图标（剪影）、大图标、封面占位与角标由原生 Branding 读取同一份设置生成。
  */
@@ -41,7 +41,7 @@ export function BrandLogo({ size = 48 }: BrandLogoProps) {
   const { settings } = useSettings();
   const { logo, customLogoPath } = settings.branding;
   const builtin =
-    logo === 'custom' ? BUILTIN_LOGO.light : BUILTIN_LOGO[logo];
+    logo === 'custom' ? BUILTIN_LOGO.midnight : BUILTIN_LOGO[logo];
   const source =
     logo === 'custom' && customLogoPath
       ? { uri: brandLogoFileUri(customLogoPath) }

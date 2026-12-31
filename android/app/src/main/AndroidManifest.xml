@@ -15,8 +15,8 @@
     <application
       android:name=".MainApplication"
       android:label="@string/app_name"
-      android:icon="@mipmap/ic_launcher_light"
-      android:roundIcon="@mipmap/ic_launcher_round_light"
+      android:icon="@mipmap/ic_launcher_midnight"
+      android:roundIcon="@mipmap/ic_launcher_round_midnight"
       android:allowBackup="false"
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="true"
@@ -31,7 +31,7 @@
 
       <!-- 桌面图标随「设置 → 应用 Logo」切换：通过 PackageManager 启用对应别名，
            系统桌面、通知栏媒体卡片右下角角标、锁屏都会读取当前启用的图标。
-           预置 6 套内置图标（两套品牌原图 + 樱粉 / 薄荷 / 暖金 / 暮蓝），
+           预置 6 套内置图标（默认启用暮蓝，另有白底 / 暗夜 / 樱粉 / 薄荷 / 暖金），
            与阅读3.0 等应用改桌面图标的方式相同；用户自定义图片因平台限制
            无法写入 APK 资源，改由桌面快捷方式呈现。 -->
       <activity-alias
@@ -40,7 +40,7 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher_light"
         android:roundIcon="@mipmap/ic_launcher_round_light"
-        android:enabled="true"
+        android:enabled="false"
         android:exported="true">
         <intent-filter>
             <action android:name="android.intent.action.MAIN" />
@@ -110,7 +110,7 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher_midnight"
         android:roundIcon="@mipmap/ic_launcher_round_midnight"
-        android:enabled="false"
+        android:enabled="true"
         android:exported="true">
         <intent-filter>
             <action android:name="android.intent.action.MAIN" />

@@ -69,6 +69,24 @@ describe('Logo 全局统一（桌面 / 通知栏 / 锁屏 / 应用内）', () =>
     });
   });
 
+  it('默认 Logo 为暮蓝：Manifest 默认入口、原生回退与设置默认值一致', () => {
+    // Manifest 默认启用暮蓝别名，其余别名关闭；应用自身图标也用暮蓝
+    expect(manifest).toContain('android:icon="@mipmap/ic_launcher_midnight"');
+    const midnightAlias = manifest.slice(
+      manifest.indexOf('android:name=".LauncherMidnight"'),
+    );
+    expect(midnightAlias.slice(0, 300)).toContain('android:enabled="true"');
+    const lightAlias = manifest.slice(
+      manifest.indexOf('android:name=".LauncherLight"'),
+    );
+    expect(lightAlias.slice(0, 300)).toContain('android:enabled="false"');
+    expect(branding).toContain('const val DEFAULT_KIND = KIND_MIDNIGHT');
+    expect(branding).toContain('loadSource(app, kind, path) ?: loadSource(app, DEFAULT_KIND, null)');
+    expect(branding).toContain('apply(context, DEFAULT_KIND, null)');
+    const settings = read('src/core/settings/SettingsProvider.tsx');
+    expect(settings).toContain("logo: 'midnight'");
+  });
+
   it('Branding 通过 activity-alias 切换桌面图标并在启动时校正', () => {
     expect(branding).toContain('setComponentEnabledSetting');
     expect(branding).toContain('COMPONENT_ENABLED_STATE_ENABLED');

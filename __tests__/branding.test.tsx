@@ -189,16 +189,16 @@ describe('应用 Logo 设置与展示', () => {
     pickBrandLogoMock.mockReset();
   });
 
-  it('默认使用白底黑猫，非法或缺少图片的自定义选择会回退到默认', async () => {
+  it('默认使用暮蓝，非法或缺少图片的自定义选择会回退到默认', async () => {
     let tree = await renderProbe();
-    expect(textsOf(tree)).toContain('light|none');
+    expect(textsOf(tree)).toContain('midnight|none');
     await unmount(tree);
 
     mockStorageGet.mockResolvedValueOnce(
       JSON.stringify({ branding: { logo: 'custom', customLogoPath: null } }),
     );
     tree = await renderProbe();
-    expect(textsOf(tree)).toContain('light|none');
+    expect(textsOf(tree)).toContain('midnight|none');
     await unmount(tree);
 
     mockStorageGet.mockResolvedValueOnce(
@@ -212,10 +212,10 @@ describe('应用 Logo 设置与展示', () => {
   it('设置页可在两版内置 Logo 间切换，应用内 Logo 同步变化', async () => {
     const tree = await renderSettings();
     expect(textsOf(tree)).toContain('应用 Logo');
-    expect(press(tree, '白底黑猫').props.accessibilityState).toEqual({
+    expect(press(tree, '暮蓝').props.accessibilityState).toEqual({
       selected: true,
     });
-    expect(findLogoImage(tree, 22).props.source).toEqual(logoLight);
+    expect(findLogoImage(tree, 22).props.source).toEqual(logoMidnight);
 
     await ReactTestRenderer.act(async () => {
       press(tree, '暗夜白猫').props.onPress();
@@ -357,7 +357,7 @@ describe('应用 Logo 设置与展示', () => {
       await flush();
     });
     expect(pickBrandLogoMock).toHaveBeenCalledTimes(1);
-    expect(press(tree, '白底黑猫').props.accessibilityState).toEqual({
+    expect(press(tree, '暮蓝').props.accessibilityState).toEqual({
       selected: true,
     });
     expect(textsOf(tree)).not.toContain('更换 Logo 图片');

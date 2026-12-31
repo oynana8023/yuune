@@ -152,7 +152,7 @@ describe('设置页信息架构', () => {
     ['应用 Logo', '外观', '播放', '数据'].forEach(group => {
       expect(first).toContain(group);
     });
-    expect(first).toContain('白底黑猫');
+    expect(first).toContain('暮蓝');
     expect(first).toContain('飘雪 · 玻璃');
     expect(first).toContain('列表循环');
     expect(first).not.toContain('背景主题');

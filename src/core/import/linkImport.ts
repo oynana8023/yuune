@@ -361,20 +361,62 @@ interface KugouSongItem {
   name?: string;
   singername?: string;
   author_name?: string;
+  singerinfo?: { name?: string }[];
   timelen?: number;
   duration?: number;
   hash?: string;
   cover?: string;
 }
 
+/** 酷狗歌曲的歌手：优先 singername / singerinfo，取不到再从「歌手 - 歌名」里拆 */
+function kugouArtistsOf(item: KugouSongItem): string {
+  const direct = String(item.singername ?? item.author_name ?? '').trim();
+  if (direct) {
+    return direct;
+  }
+  if (Array.isArray(item.singerinfo)) {
+    const joined = item.singerinfo
+      .map(entry => String(entry?.name ?? '').trim())
+      .filter(Boolean)
+      .join(' / ');
+    if (joined) {
+      return joined;
+    }
+  }
+  return '';
+}
+
+/** 酷狗列表接口的 name 常见为「歌手 - 歌名」，拆成标准的两栏 */
+function splitKugouName(rawName: string): { title: string; artist: string } {
+  const text = rawName.trim();
+  const at = text.indexOf(' - ');
+  if (at > 0) {
+    const left = text.slice(0, at).trim();
+    const right = text.slice(at + 3).trim();
+    if (left && right) {
+      return { title: right, artist: left };
+    }
+  }
+  return { title: text, artist: '' };
+}
+
+/** 酷狗封面地址里带 {size} 占位符，替换成可用尺寸否则图片加载不出来 */
+function normalizeKugouCover(cover: unknown): string | undefined {
+  if (typeof cover !== 'string' || !cover) {
+    return undefined;
+  }
+  return cover.replace('{size}', '400');
+}
+
 function toSharedSong(item: KugouSongItem): SharedSong | null {
-  const title = String(item.name ?? '').trim();
-  if (!title) {
+  const rawName = String(item.name ?? '').trim();
+  if (!rawName) {
     return null;
   }
-  const artist = String(
-    item.singername ?? item.author_name ?? '',
-  ).trim();
+  const knownArtist = kugouArtistsOf(item);
+  const split = splitKugouName(rawName);
+  const title = split.title || rawName;
+  const artist = knownArtist || split.artist;
   const durationMs =
     typeof item.timelen === 'number' && item.timelen > 0
       ? item.timelen
@@ -386,7 +428,7 @@ function toSharedSong(item: KugouSongItem): SharedSong | null {
     artist,
     durationMs,
     hash: item.hash ?? undefined,
-    cover: item.cover ?? undefined,
+    cover: normalizeKugouCover(item.cover),
   };
 }
 
@@ -458,9 +500,11 @@ async function fetchKugouSongByHash(
   const song = toSharedSong({
     name: item.fileName ?? item.name,
     singername: item.author_name ?? item.singername,
+    singerinfo: item.singerinfo,
     hash: item.hash,
     timelen: item.timelen,
     duration: item.duration,
+    cover: item.cover,
   });
   return song;
 }
@@ -865,7 +909,7 @@ export async function resolveShareLink(
       kind: 'playlist',
       name: String(data.specialname ?? data.name ?? '导入的歌单').trim(),
       creator: String(data.nickname ?? '').trim(),
-      cover: typeof data.imgurl === 'string' ? data.imgurl : undefined,
+      cover: normalizeKugouCover(data.imgurl),
       songs,
     };
   }

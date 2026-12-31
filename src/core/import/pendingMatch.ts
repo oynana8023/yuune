@@ -23,7 +23,7 @@ function withinDuration(query: PendingQuery, track: Track): boolean {
   if (!query.durationMs || track.duration <= 0) {
     return true;
   }
-  return Math.abs(track.duration * 1000 - query.durationMs) <= DURATION_REJECT_MS;
+  return Math.abs(track.duration - query.durationMs) <= DURATION_REJECT_MS;
 }
 
 /** 从一组候选里按评分挑出可直接播放的曲目；没有合格的就返回 null */
@@ -36,7 +36,7 @@ function pickBest(query: PendingQuery, tracks: Track[]): Track | null {
     track,
     title: track.title,
     artist: track.artist,
-    durationMs: track.duration > 0 ? track.duration * 1000 : undefined,
+    durationMs: track.duration > 0 ? track.duration : undefined,
     extra: candidateExtra(track),
   }));
   const match = matchSharedSong(

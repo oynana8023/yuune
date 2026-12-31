@@ -79,7 +79,7 @@ export function pickSourceCandidates(
   const query = {
     title: track.title,
     artist: track.artist,
-    durationMs: track.duration > 0 ? track.duration * 1000 : undefined,
+    durationMs: track.duration > 0 ? track.duration : undefined,
   };
   const normalizedTitle = track.title.trim().toLowerCase();
   const scored = pool
@@ -87,7 +87,7 @@ export function pickSourceCandidates(
       const result = scoreCandidate(query, {
         title: item.title,
         artist: item.artist,
-        durationMs: item.duration > 0 ? item.duration * 1000 : undefined,
+        durationMs: item.duration > 0 ? item.duration : undefined,
         extra: candidateExtra(item),
       });
       const exactTitle = item.title.trim().toLowerCase() === normalizedTitle;

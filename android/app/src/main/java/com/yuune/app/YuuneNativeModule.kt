@@ -574,7 +574,7 @@ class YuuneNativeModule(
     fun applyBrandLogo(kind: String?, path: String?, promise: Promise) {
         executor.execute {
             try {
-                Branding.apply(reactContext, kind ?: Branding.KIND_LIGHT, path)
+                Branding.apply(reactContext, kind ?: Branding.DEFAULT_KIND, path)
                 promise.resolve(true)
             } catch (e: Exception) {
                 promise.reject("E_BRAND_LOGO", e.message ?: "应用 Logo 失败", e)

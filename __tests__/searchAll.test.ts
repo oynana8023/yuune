@@ -95,7 +95,7 @@ describe('pickSourceCandidates', () => {
         tracks: [
           {
             ...track('plugin:yuune.bilibili:BV1', '周杰伦 晴天', '音乐搬运工'),
-            duration: 269,
+            duration: 269000,
             raw: { rawTitle: '【4K】周杰伦《晴天》', uploader: '音乐搬运工' },
           },
           track('plugin:yuune.bilibili:BV2', '两只老虎', '儿歌'),

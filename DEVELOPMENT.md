@@ -117,6 +117,13 @@ docs/          展示素材
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
 
+### 3.22 导入时长单位修复与默认暮蓝 Logo（v0.62.0）
+
+- **导入曲目时长为 0（显示 0:00、匹配必失败）**：`Track.duration` 全应用统一为毫秒（插件 `parseDurationValue`、本地曲库、`formatDurationLabel`、`recordPlay` 都以毫秒存），但 `LinkImportScreen` 导入时把 `song.durationMs` 除以 1000 存成秒 —— 列表按毫秒格式化得到 0:00，播放匹配时 `pendingMatch` 又 `track.duration * 1000` 放大 1000 倍，被 15 秒时长硬门槛全部排除，导致「一首歌都匹配不上」。现导入直接存毫秒；`pendingMatch` / `PluginProvider` / `searchAll` / `TrackMenuProvider` 中所有 `track.duration * 1000` 统一去掉，改按毫秒直接比较与格式化。
+- **酷狗分享数据标准化**：列表接口 `name` 常为「歌手 - 歌名」、歌手在 `singerinfo` 数组里（无 `singername`），此前标题整串带歌手、artist 为空。新增 `kugouArtistsOf` / `splitKugouName` 拆出歌名与歌手，封面地址的 `{size}` 占位替换为 400，歌单封面同步归一。
+- **默认 Logo 改为暮蓝**：JS `DEFAULT_SETTINGS.branding.logo` 与 `BrandLogo` 回退、原生 `Branding.DEFAULT_KIND = KIND_MIDNIGHT`（读取/写入/清空/加载兜底）、`YuuneNativeModule` 兜底全部改为暮蓝；`AndroidManifest` 默认启用 `LauncherMidnight`、关闭 `LauncherLight`，应用图标指向 `ic_launcher_midnight`；`mipmap-*/ic_launcher(.round).png`、自适应前景 `ic_launcher_foreground.png`、图标底色 `#051839`、通知兜底徽章 `ic_brand_badge.png` 均由暮蓝原图重生成。用户切换 Logo 后仍由 `applyBrandLogo` 同步到原生，通知栏与下次冷启动同步变化。
+- **测试**：更新默认 Logo 断言与时长单位用例，新增酷狗「歌手 - 歌名」拆分、导入时长保留毫秒、原生默认暮蓝断言。
+
 ### 3.21 导入匹配链路收尾修补（v0.61.0）
 
 - **待匹配曲目 id 唯一化**：`LinkImportScreen` 每次导入生成 `batch = Date.now().toString(36)`，id 改为 `pending:${batch}:${index}`；此前 id 含歌单名与序号，同一链接导入两次会撞 id，回填 / 移除会串歌单。

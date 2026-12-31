@@ -89,7 +89,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     ambientBlur: 14,
   },
   branding: {
-    logo: 'light',
+    logo: 'midnight',
     customLogoPath: null,
   },
 };
@@ -150,7 +150,7 @@ function mergeSettings(raw: unknown): AppSettings {
     : DEFAULT_SETTINGS.branding.logo;
   const brandLogo: BrandLogoKind =
     requestedLogo === 'custom' && customLogoPath == null
-      ? 'light'
+      ? 'midnight'
       : requestedLogo;
   return {
     appearance: {

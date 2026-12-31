@@ -353,7 +353,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         {
           title: track.title,
           artist: track.artist,
-          durationMs: track.duration > 0 ? track.duration * 1000 : undefined,
+          durationMs: track.duration > 0 ? track.duration : undefined,
         },
         searchPlugins,
       );

@@ -482,7 +482,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                       >
                         {candidate.artist}
                         {candidate.duration > 0
-                          ? ` · ${formatTime(candidate.duration * 1000)}`
+                          ? ` · ${formatTime(candidate.duration)}`
                           : ''}
                       </Text>
                     </View>
