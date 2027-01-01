@@ -257,6 +257,7 @@ export function RootNavigator() {
   ) {
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <AmbientBackdrop />
         <PlayerEnhancements />
         <TrackMenuProvider>
           <View style={[styles.root, styles.landscapeRoot]}>
@@ -292,6 +293,7 @@ export function RootNavigator() {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <AmbientBackdrop />
       <PlayerEnhancements />
       <TrackMenuProvider>
         {current ? (

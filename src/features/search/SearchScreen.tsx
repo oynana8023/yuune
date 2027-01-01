@@ -24,7 +24,6 @@ import { isCollectionTrack } from '../../core/plugins/yuuneRuntime';
 import type { UnifiedSearchResult } from '../../core/search/searchAll';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../../core/storage';
 import type { Track } from '../../core/types';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BackButton } from '../../design/components/BackButton';
 import { EmptyState } from '../../design/components/EmptyState';
 import { LoadingState } from '../../design/components/StateView';
@@ -538,8 +537,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <AmbientBackdrop intensity={0.8} />
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <View
         style={[
           styles.safeArea,

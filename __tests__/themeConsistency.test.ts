@@ -122,6 +122,29 @@ describe('透明悬浮与对齐细节统一', () => {
     expect(read('src/design/components/BackButton.tsx')).toContain('floatingIcon');
   });
 
+  it('背景插画由导航层全局铺满全屏，页面与底栏直接悬浮在插画上', () => {
+    const nav = read('src/features/navigation/RootNavigator.tsx');
+    // 竖屏与横屏分支各渲染一个全局背景层（外加启动分支共三处）
+    expect(nav.match(/<AmbientBackdrop \/>/g)?.length).toBe(3);
+    const pages = [
+      'src/features/music/MusicScreen.tsx',
+      'src/features/me/MeScreen.tsx',
+      'src/features/settings/SettingsScreen.tsx',
+      'src/features/settings/AboutScreen.tsx',
+      'src/features/library/LibraryScreen.tsx',
+      'src/features/playlist/PlaylistScreen.tsx',
+      'src/features/search/SearchScreen.tsx',
+      'src/features/plugins/PluginsScreen.tsx',
+      'src/features/download/DownloadManagerScreen.tsx',
+    ];
+    for (const file of pages) {
+      const source = read(file);
+      expect(source).not.toContain('<AmbientBackdrop');
+      expect(source).not.toContain("import { AmbientBackdrop }");
+      expect(source).not.toContain('backgroundColor: colors.background');
+    }
+  });
+
   it('全站字号不小于 12px，照顾弱视与大屏阅读', () => {
     const files = [
       'src/features/navigation/LiquidDock.tsx',

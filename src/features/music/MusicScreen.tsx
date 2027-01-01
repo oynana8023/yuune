@@ -14,7 +14,6 @@ import type { Track } from '../../core/types';
 import { withAlpha } from '../../design/color';
 import { floatingText } from '../../design/floatingText';
 import { useCardTint } from '../../design/backdrop/cardTint';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BrandLogo } from '../../design/components/BrandLogo';
 import { Cover } from '../../design/components/Cover';
 import { EqualizerBars } from '../../design/components/EqualizerBars';
@@ -81,8 +80,7 @@ export function MusicScreen() {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <AmbientBackdrop />
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[

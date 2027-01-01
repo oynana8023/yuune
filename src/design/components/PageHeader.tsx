@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { floatingText } from '../floatingText';
 import { space } from '../tokens';
 import { useTheme } from '../theme';
 import { BackButton } from './BackButton';
@@ -17,7 +18,8 @@ export function PageHeader({
   onBack,
   right,
 }: PageHeaderProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
+  const textGlow = floatingText(mode);
   const { width, height } = useWindowDimensions();
   const landscapeCompact = width > height && height < 520;
   return (
@@ -34,6 +36,7 @@ export function PageHeader({
           style={[
             styles.title,
             landscapeCompact ? { fontSize: 18 } : null,
+            textGlow,
             { color: colors.text },
           ]}
         >
@@ -42,7 +45,7 @@ export function PageHeader({
         {subtitle ? (
           <Text
             numberOfLines={1}
-            style={[styles.subtitle, { color: colors.textMuted }]}
+            style={[styles.subtitle, textGlow, { color: colors.textMuted }]}
           >
             {subtitle}
           </Text>

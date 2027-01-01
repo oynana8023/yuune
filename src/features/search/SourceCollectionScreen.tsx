@@ -10,7 +10,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import type { Track } from '../../core/types';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BackButton } from '../../design/components/BackButton';
 import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
@@ -184,8 +183,7 @@ export function SourceCollectionScreen({ route }: { route: CollectionRoute }) {
     : space[32] + insets.bottom;
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <AmbientBackdrop intensity={0.8} />
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <View
         style={[
           styles.safe,

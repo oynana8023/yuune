@@ -28,7 +28,6 @@ import {
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { withAlpha } from '../../design/color';
 import { useCardTint } from '../../design/backdrop/cardTint';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { CardDecor } from '../../design/components/CardDecor';
 import { EmptyState } from '../../design/components/EmptyState';
 import { LoadingState } from '../../design/components/StateView';
@@ -244,8 +243,7 @@ export function LyricPickerScreen() {
   );
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <AmbientBackdrop intensity={0.55} />
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <View style={{ paddingTop: insets.top }}>
         <PageHeader title="更换歌词版本" onBack={navigation.pop} />
       </View>

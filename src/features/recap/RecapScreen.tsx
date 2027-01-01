@@ -4,7 +4,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { useCardTint } from '../../design/backdrop/cardTint';
 import { withAlpha } from '../../design/color';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { CardDecor } from '../../design/components/CardDecor';
 import { EmptyState } from '../../design/components/EmptyState';
 import { Icon, type IconName } from '../../design/components/Icon';
@@ -28,10 +27,9 @@ export function RecapScreen() {
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.background, paddingTop: insets.top },
+        { backgroundColor: 'transparent', paddingTop: insets.top },
       ]}
     >
-      <AmbientBackdrop intensity={0.6} />
       <PageHeader title="听歌回顾" onBack={navigation.pop} />
       {history.length === 0 ? (
         <View style={styles.emptyWrap}>

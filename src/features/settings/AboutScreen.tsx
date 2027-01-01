@@ -12,7 +12,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettings } from '../../core/settings/SettingsProvider';
 import { useUpdate } from '../../core/update/UpdateProvider';
 import { ActionSheet } from '../../design/components/ActionSheet';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { floatingText } from '../../design/floatingText';
 import { BrandLogo } from '../../design/components/BrandLogo';
 import { Icon } from '../../design/components/Icon';
@@ -68,10 +67,9 @@ export function AboutScreen() {
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.background, paddingTop: insets.top },
+        { backgroundColor: 'transparent', paddingTop: insets.top },
       ]}
     >
-      <AmbientBackdrop intensity={0.5} />
       <PageHeader title="关于 APP" onBack={navigation.pop} />
       <ScrollView
         contentContainerStyle={styles.content}

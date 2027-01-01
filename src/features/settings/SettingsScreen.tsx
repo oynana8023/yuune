@@ -27,7 +27,6 @@ import { useCardTint } from '../../design/backdrop/cardTint';
 import { dockTint } from '../../design/backdrop/dockTint';
 import { haptic } from '../../design/haptics';
 import { ActionSheet } from '../../design/components/ActionSheet';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import {
   BrandLogo,
   brandLogoFileUri,
@@ -465,10 +464,9 @@ export function SettingsScreen() {
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.background, paddingTop: insets.top },
+        { backgroundColor: 'transparent', paddingTop: insets.top },
       ]}
     >
-      <AmbientBackdrop intensity={0.5} />
       <PageHeader title="设置" onBack={navigation.pop} />
       <ScrollView
         contentContainerStyle={styles.content}

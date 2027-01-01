@@ -5,7 +5,6 @@ import { groupAlbums } from '../../core/library/grouping';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
 import { PageHeader } from '../../design/components/PageHeader';
@@ -81,10 +80,9 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.background, paddingTop: insets.top },
+        { backgroundColor: 'transparent', paddingTop: insets.top },
       ]}
     >
-      <AmbientBackdrop intensity={0.65} />
       <PageHeader title={title} subtitle={subtitle} onBack={navigation.pop} />
       {list.length === 0 ? (
         <View style={styles.emptyWrap}>

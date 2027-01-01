@@ -19,7 +19,6 @@ import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
 import { withAlpha } from '../../design/color';
 import { ActionSheet } from '../../design/components/ActionSheet';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BottomSheet } from '../../design/components/BottomSheet';
 import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
@@ -74,7 +73,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
       <View
         style={[
           styles.root,
-          { backgroundColor: colors.background, paddingTop: insets.top },
+          { backgroundColor: 'transparent', paddingTop: insets.top },
         ]}
       >
         <PageHeader title="歌单" onBack={navigation.pop} />
@@ -179,10 +178,9 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.background, paddingTop: insets.top },
+        { backgroundColor: 'transparent', paddingTop: insets.top },
       ]}
     >
-      <AmbientBackdrop intensity={0.65} />
       <PageHeader
         title={playlist.name}
         subtitle={`${list.length} 首 · 已匹配 ${summary.matched} / 未匹配 ${summary.unmatched}`}

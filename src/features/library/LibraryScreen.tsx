@@ -12,7 +12,6 @@ import { groupAlbums, groupArtists } from '../../core/library/grouping';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { Cover } from '../../design/components/Cover';
 import { EmptyState } from '../../design/components/EmptyState';
 import { LoadingState } from '../../design/components/StateView';
@@ -337,10 +336,9 @@ export function LibraryScreen() {
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.background, paddingTop: insets.top },
+        { backgroundColor: 'transparent', paddingTop: insets.top },
       ]}
     >
-      <AmbientBackdrop intensity={0.65} />
       <PageHeader
         title="本地曲库"
         subtitle={`${tracks.length} 首歌曲`}

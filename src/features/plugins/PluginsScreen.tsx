@@ -19,7 +19,6 @@ import {
   type PluginCapability,
 } from '../../core/plugins/pluginRuntime';
 import { ActionSheet } from '../../design/components/ActionSheet';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { EmptyState } from '../../design/components/EmptyState';
 import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
@@ -142,10 +141,9 @@ export function PluginsScreen() {
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.background, paddingTop: insets.top },
+        { backgroundColor: 'transparent', paddingTop: insets.top },
       ]}
     >
-      <AmbientBackdrop intensity={0.55} />
       <PageHeader
         title="音源插件"
         subtitle={`${plugins.length} 个插件`}

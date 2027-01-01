@@ -6,7 +6,6 @@ import { usePlugins } from '../../core/plugins/PluginProvider';
 import { withAlpha } from '../../design/color';
 import { floatingText } from '../../design/floatingText';
 import { useCardTint } from '../../design/backdrop/cardTint';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { Icon, type IconName } from '../../design/components/Icon';
 import { PromptModal } from '../../design/components/PromptModal';
 import { contentMaxWidth, radius, space } from '../../design/tokens';
@@ -71,8 +70,7 @@ export function MeScreen() {
   );
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <AmbientBackdrop />
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
       <ScrollView
         contentContainerStyle={[
           styles.content,

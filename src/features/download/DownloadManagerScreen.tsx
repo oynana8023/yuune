@@ -12,7 +12,6 @@ import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
 import { withAlpha } from '../../design/color';
 import { ActionSheet } from '../../design/components/ActionSheet';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { EmptyState } from '../../design/components/EmptyState';
 import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
@@ -93,10 +92,9 @@ export function DownloadManagerScreen() {
     <View
       style={[
         styles.root,
-        { backgroundColor: colors.background, paddingTop: insets.top },
+        { backgroundColor: 'transparent', paddingTop: insets.top },
       ]}
     >
-      <AmbientBackdrop intensity={0.5} />
       <PageHeader
         title="下载管理"
         subtitle={`${downloads.length} 首 · ${formatSize(totalSize)}`}

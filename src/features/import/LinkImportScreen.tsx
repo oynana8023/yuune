@@ -5,7 +5,6 @@ import { extractUrl, resolveShareLink } from '../../core/import/linkImport';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
-import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BackButton } from '../../design/components/BackButton';
 import { Icon } from '../../design/components/Icon';
 import { PrimaryButton } from '../../design/components/PrimaryButton';
@@ -113,7 +112,6 @@ export function LinkImportScreen() {
 
   return (
     <View style={styles.flex}>
-      <AmbientBackdrop />
       <View
         style={[
           styles.root,
