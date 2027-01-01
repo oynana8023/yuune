@@ -46,10 +46,12 @@ describe('下载链路与一键匹配界面契约', () => {
   it('歌单提供一键匹配与已匹配/未匹配分组筛选', () => {
     const playlist = read('src/features/playlist/PlaylistScreen.tsx');
     expect(playlist).toContain('一键匹配');
-    expect(playlist).toContain('已匹配 ·');
-    expect(playlist).toContain('未匹配 ·');
+    expect(playlist).toContain('buildPlaylistSections(list, filter)');
     expect(playlist).toContain("renderFilter('unmatched'");
     expect(playlist).toContain('batchMatchPlaylist(');
+    const sections = read('src/features/playlist/sections.ts');
+    expect(sections).toContain('已匹配 ·');
+    expect(sections).toContain('未匹配 ·');
     const library = read('src/core/library/LibraryProvider.tsx');
     expect(library).toContain('PENDING_SEARCH_FAILED');
     expect(library).toContain('markPendingFailed(track.id)');

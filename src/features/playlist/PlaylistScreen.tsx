@@ -14,9 +14,9 @@ import {
   type BatchMatchProgress,
   type BatchMatchResult,
 } from '../../core/import/batchMatch';
+import { buildPlaylistSections, type MatchFilter } from './sections';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
-import type { Track } from '../../core/types';
 import { withAlpha } from '../../design/color';
 import { ActionSheet } from '../../design/components/ActionSheet';
 import { BottomSheet } from '../../design/components/BottomSheet';
@@ -34,13 +34,6 @@ import { useTrackMenu } from '../track/TrackMenuProvider';
 
 interface PlaylistScreenProps {
   playlistId: string;
-}
-
-type MatchFilter = 'all' | 'matched' | 'unmatched';
-
-interface SectionItem {
-  title: string;
-  tracks: Track[];
 }
 
 export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
@@ -92,33 +85,10 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
   const list = playlist.tracks;
   const coverTrack = list[0];
   const summary = summarizeMatch(list);
-  const { matched, unmatched } = groupTracksByMatch(list);
+  const { unmatched } = groupTracksByMatch(list);
   const matching = matchProgress !== null;
 
-  const sections: SectionItem[] =
-    filter === 'all'
-      ? [
-          ...(matched.length > 0
-            ? [{ title: `已匹配 · ${matched.length} 首`, tracks: matched }]
-            : []),
-          ...(unmatched.length > 0
-            ? [
-                {
-                  title: `未匹配 · ${unmatched.length} 首`,
-                  tracks: unmatched,
-                },
-              ]
-            : []),
-        ]
-      : [
-          {
-            title:
-              filter === 'matched'
-                ? `已匹配 · ${matched.length} 首`
-                : `未匹配 · ${unmatched.length} 首`,
-            tracks: filter === 'matched' ? matched : unmatched,
-          },
-        ];
+  const sections = buildPlaylistSections(list, filter);
 
   const startBatchMatch = async () => {
     if (matching || summary.unmatched === 0) {
@@ -222,7 +192,12 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
           keyExtractor={item => item.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
-          extraData={`${currentTrack?.id ?? ''}|${filter}|${list.length}`}
+          extraData={`${currentTrack?.id ?? ''}|${filter}|${list.length}|${summary.matched}|${summary.unmatched}|${matching}`}
+          ListEmptyComponent={
+            <View style={styles.emptyWrap}>
+              <EmptyState icon="disc" title="这个分组暂时没有歌曲" />
+            </View>
+          }
           ListHeaderComponent={
             <View style={styles.headerStack}>
               <View

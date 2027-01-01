@@ -454,3 +454,19 @@ npm test
 权限与清单：新增 `REQUEST_INSTALL_PACKAGES`，注册 `FileProvider`（`@xml/file_paths` 指向 updates 目录）。
 
 343 项测试全绿，typecheck / lint 干净。
+
+## 12. v0.76.0 歌单页 SectionList 崩溃修复
+
+用户运行日志中两次 `Cannot read property 'length' of undefined`，栈顶均为
+`VirtualizedSectionList.getItemCount` ← `PlaylistScreen`。
+
+根因：v0.69 引入「已匹配 / 未匹配」分组筛选时，`SectionItem` 把曲目数组命名为 `tracks`，
+而 React Native `SectionList` 强制要求每个 section 使用 `data` 字段；`getItemCount`
+读取 `section.data.length` 得到 `undefined.length`，导致进入任意非空歌单即崩溃。
+
+- 新增 `src/features/playlist/sections.ts` 纯函数 `buildPlaylistSections`，统一产出
+  `{ title, data }` 结构，保证 `data` 恒为非空数组、不产出空分组，并在入参异常时降级为空数组。
+- `PlaylistScreen` 改为消费该纯函数，补齐 `ListEmptyComponent` 与完整 `extraData`
+  （匹配数、筛选状态、匹配进度变化时同步刷新分组）。
+- 新增 `__tests__/playlistSections.test.ts` 回归测试，锁定 `data` 字段契约与分组逻辑；
+  同时更新 downloadFlow 契约断言。347 项测试全绿，typecheck / lint 干净。
