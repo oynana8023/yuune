@@ -40,7 +40,9 @@ import com.yuune.app.playback.PlaybackBus
 import com.yuune.app.playback.PlaybackService
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -1289,6 +1291,9 @@ class YuuneNativeModule(
     ) {
         downloadExecutor.execute {
             var connection: HttpURLConnection? = null
+            var pendingUri: Uri? = null
+            var legacyFile: File? = null
+            var completed = false
             try {
                 var safeName = fileName.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_")
                     .trim('.', ' ')
@@ -1339,7 +1344,7 @@ class YuuneNativeModule(
                 val resolver = reactContext.contentResolver
                 val useMediaStore = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 var outputUri: Uri? = null
-                var legacyFile: File? = null
+                var isPublicDir = true
                 val values = ContentValues().apply {
                     put(MediaStore.Audio.Media.DISPLAY_NAME, safeName)
                     put(MediaStore.Audio.Media.MIME_TYPE, mime)
@@ -1357,10 +1362,25 @@ class YuuneNativeModule(
                 if (useMediaStore) {
                     outputUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                         ?: throw IllegalStateException("无法在 Music/Yuune 创建文件")
+                    pendingUri = outputUri
                 } else {
+                    // Android 9 及以下写公共 Music 目录需要存储权限；没授权时退回应用专属目录，
+                    // 至少保证下载成功、能在应用内播放与管理
                     @Suppress("DEPRECATION")
-                    val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-                    val targetDir = File(musicDir, "Yuune")
+                    val publicDir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                        "Yuune"
+                    )
+                    val canWritePublic = ContextCompat.checkSelfPermission(
+                        reactContext,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val targetDir = if (canWritePublic) {
+                        publicDir
+                    } else {
+                        isPublicDir = false
+                        File(reactContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: reactContext.filesDir, "Yuune")
+                    }
                     if (!targetDir.exists() && !targetDir.mkdirs()) {
                         throw IllegalStateException("无法创建下载目录")
                     }
@@ -1388,11 +1408,17 @@ class YuuneNativeModule(
                 if (totalBytes <= 0L) {
                     throw IllegalStateException("下载内容为空")
                 }
+                // 服务器声明了长度时必须收满，避免把截断的文件写进媒体库
+                val expectedBytes = connection.contentLengthLong
+                if (expectedBytes > 0L && totalBytes != expectedBytes) {
+                    throw IllegalStateException("下载不完整（$totalBytes/$expectedBytes 字节）")
+                }
                 if (useMediaStore && outputUri != null) {
                     val clearPending = ContentValues().apply {
                         put(MediaStore.Audio.Media.IS_PENDING, 0)
                     }
                     resolver.update(outputUri!!, clearPending, null, null)
+                    pendingUri = null
                 } else if (legacyFile != null) {
                     MediaScannerConnection.scanFile(
                         reactContext,
@@ -1401,15 +1427,62 @@ class YuuneNativeModule(
                         null
                     )
                 }
+                completed = true
+                // 同名文件已存在时 MediaStore 会自动改名（如「歌 (1).mp3」），
+                // 返回真实落盘名才能让下载管理里的删除 / 展示与之对应
+                var actualName = safeName
+                if (useMediaStore && outputUri != null) {
+                    try {
+                        resolver.query(
+                            outputUri,
+                            arrayOf(MediaStore.Audio.Media.DISPLAY_NAME),
+                            null,
+                            null,
+                            null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val column = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                                val name = if (column >= 0) cursor.getString(column) else null
+                                if (!name.isNullOrBlank()) {
+                                    actualName = name
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+                val displayPath = when {
+                    useMediaStore -> "${Environment.DIRECTORY_MUSIC}/Yuune/$actualName"
+                    legacyFile != null && isPublicDir -> "${Environment.DIRECTORY_MUSIC}/Yuune/$actualName"
+                    legacyFile != null -> legacyFile!!.absolutePath
+                    else -> actualName
+                }
                 val result = Arguments.createMap().apply {
                     putString("uri", (outputUri?.toString() ?: legacyFile?.toURI()?.toString()) ?: "")
-                    putString("fileName", safeName)
-                    putString("path", "${Environment.DIRECTORY_MUSIC}/Yuune/$safeName")
+                    putString("fileName", actualName)
+                    putString("path", displayPath)
                     putString("mime", mime)
                     putDouble("size", totalBytes.toDouble())
                 }
                 promise.resolve(result)
             } catch (e: Exception) {
+                // 失败时清掉已插入的占位行 / 半截文件，避免在媒体库里留下看不见的坏条目
+                if (!completed) {
+                    pendingUri?.let { uri ->
+                        try {
+                            reactContext.contentResolver.delete(uri, null, null)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    legacyFile?.let { file ->
+                        try {
+                            if (file.exists()) {
+                                file.delete()
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
                 promise.reject("E_DOWNLOAD", e.message ?: "下载失败", e)
             } finally {
                 connection?.disconnect()
@@ -1479,8 +1552,10 @@ class YuuneNativeModule(
         version.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "unknown" }
 
     private fun updatesDir(): File {
+        // 回退目录必须与 file_paths.xml 的 files-path（path="updates/"）一致，
+        // 否则安装时 FileProvider.getUriForFile 会因路径不在白名单里而抛异常
         val base = reactContext.getExternalFilesDir(null)
-            ?: File(reactContext.filesDir, "external")
+            ?: reactContext.filesDir
         val dir = File(base, "updates")
         if (!dir.exists()) {
             dir.mkdirs()
@@ -1496,6 +1571,28 @@ class YuuneNativeModule(
 
     private fun updateMetaFile(version: String): File =
         File(updatesDir(), "yuune-${sanitizeVersion(version)}.json")
+
+    /** APK 本质是 ZIP 容器：文件头必须是 PK 标记，避免把错误页 / 截断文件当成安装包 */
+    private fun looksLikeZipArchive(file: File): Boolean {
+        if (!file.exists() || file.length() < 4L) {
+            return false
+        }
+        return try {
+            FileInputStream(file).use { input ->
+                val header = ByteArray(4)
+                if (input.read(header) < 4) {
+                    return false
+                }
+                header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    (header[2] == 0x03.toByte() ||
+                        header[2] == 0x05.toByte() ||
+                        header[2] == 0x07.toByte())
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     /** 语义化版本比较：正数表示 a 更新。 */
     private fun compareAppVersions(a: String, b: String): Int {
@@ -1591,56 +1688,80 @@ class YuuneNativeModule(
                     }
                 }
                 val resumed = part.length()
-                connection = URL(url).openConnection() as HttpURLConnection
-                connection.instanceFollowRedirects = true
-                connection.connectTimeout = 15000
-                connection.readTimeout = 60000
-                connection.setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-                )
-                if (resumed > 0L) {
-                    connection.setRequestProperty("Range", "bytes=$resumed-")
-                }
-                val status = connection.responseCode
-                if (status != 200 && status != 206) {
-                    promise.reject("E_UPDATE_HTTP", "更新服务器返回 $status")
-                    return@execute
-                }
-                val append = status == 206 && resumed > 0L
-                // 服务器不支持断点续传：从头重下
-                if (!append && resumed > 0L) {
-                    part.delete()
-                }
-                val contentLength = connection.contentLengthLong
-                val total = when {
-                    append -> resumed + contentLength
-                    contentLength > 0L -> contentLength
-                    else -> -1L
-                }
-                var received = if (append) resumed else 0L
-                var lastEmit = 0L
-                connection.inputStream.use { input ->
-                    FileOutputStream(part, append).use { out ->
-                        val buffer = ByteArray(128 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            out.write(buffer, 0, read)
-                            received += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmit > 400L) {
-                                lastEmit = now
-                                emitUpdateProgress(
-                                    updateProgressEvent(safe, received, total, "downloading")
-                                )
-                            }
-                        }
-                        out.flush()
+                var retriedFresh = false
+                var total = -1L
+                var append = false
+                while (true) {
+                    connection = URL(url).openConnection() as HttpURLConnection
+                    connection!!.instanceFollowRedirects = true
+                    connection!!.connectTimeout = 15000
+                    connection!!.readTimeout = 60000
+                    connection!!.setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                    )
+                    val resumeFrom = if (retriedFresh) 0L else resumed
+                    if (resumeFrom > 0L) {
+                        connection!!.setRequestProperty("Range", "bytes=$resumeFrom-")
                     }
-                }
-                if (received <= 0L) {
-                    throw IllegalStateException("更新包内容为空")
+                    val status = connection!!.responseCode
+                    if (status == 416 && resumeFrom > 0L && !retriedFresh) {
+                        // 本地半成品已不可续传（比远端还大 / 资源已替换）：丢弃后从头下载一次
+                        part.delete()
+                        retriedFresh = true
+                        connection!!.disconnect()
+                        connection = null
+                        continue
+                    }
+                    if (status != 200 && status != 206) {
+                        promise.reject("E_UPDATE_HTTP", "更新服务器返回 $status")
+                        return@execute
+                    }
+                    append = status == 206 && resumeFrom > 0L
+                    // 服务器不支持断点续传：从头重下
+                    if (!append && resumeFrom > 0L) {
+                        part.delete()
+                    }
+                    val contentLength = connection!!.contentLengthLong
+                    total = when {
+                        append -> resumeFrom + contentLength
+                        contentLength > 0L -> contentLength
+                        else -> -1L
+                    }
+                    var received = if (append) resumeFrom else 0L
+                    var lastEmit = 0L
+                    connection!!.inputStream.use { input ->
+                        FileOutputStream(part, append).use { out ->
+                            val buffer = ByteArray(128 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                out.write(buffer, 0, read)
+                                received += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmit > 400L) {
+                                    lastEmit = now
+                                    emitUpdateProgress(
+                                        updateProgressEvent(safe, received, total, "downloading")
+                                    )
+                                }
+                            }
+                            out.flush()
+                        }
+                    }
+                    if (received <= 0L) {
+                        throw IOException("更新包内容为空")
+                    }
+                    val expected = if (append) resumeFrom + contentLength else contentLength
+                    if (expected > 0L && received != expected) {
+                        // 连接中途断开 / 被截断：保留半成品供下次续传，但不能当完整包安装
+                        throw IOException("更新包下载不完整（$received/$expected 字节）")
+                    }
+                    if (!looksLikeZipArchive(part)) {
+                        part.delete()
+                        throw IOException("更新包校验失败：文件不是有效的 APK")
+                    }
+                    break
                 }
                 val apk = updateApkFile(safe)
                 if (!part.renameTo(apk)) {

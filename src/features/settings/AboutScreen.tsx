@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettings } from '../../core/settings/SettingsProvider';
+import { openExternalUrl } from '../../core/utils/openExternal';
 import { useUpdate } from '../../core/update/UpdateProvider';
 import { ActionSheet } from '../../design/components/ActionSheet';
 import { floatingText } from '../../design/floatingText';
@@ -64,7 +64,7 @@ export function AboutScreen() {
       if (release.apkUrl) {
         void startDownload(release);
       } else {
-        void Linking.openURL(release.url);
+        void openExternalUrl(release.url);
       }
     } else {
       showNotice('当前已是最新版本');
@@ -139,7 +139,13 @@ export function AboutScreen() {
               <Pressable
                 accessibilityRole="link"
                 accessibilityLabel="打开项目仓库"
-                onPress={() => void Linking.openURL(REPO_URL)}
+                onPress={() => {
+                  void openExternalUrl(REPO_URL).then(ok => {
+                    if (!ok) {
+                      showNotice('没有可打开网页的浏览器');
+                    }
+                  });
+                }}
                 style={styles.repoLink}
               >
                 <Text style={[styles.infoValue, textGlow, { color: colors.accent }]}>
@@ -221,7 +227,7 @@ export function AboutScreen() {
                     if (availableUpdate.apkUrl) {
                       void startDownload(availableUpdate);
                     } else {
-                      void Linking.openURL(availableUpdate.url);
+                      void openExternalUrl(availableUpdate.url);
                     }
                   }}
                 />

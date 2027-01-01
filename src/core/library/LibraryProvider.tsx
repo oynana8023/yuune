@@ -33,6 +33,11 @@ import {
 } from '../../native/bridge';
 import { clearStoredData, loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import { MAX_HISTORY, buildRecap, type RecapSummary } from '../stats/recap';
+import {
+  sanitizePlayEvents,
+  sanitizePlaylists,
+  sanitizeTrackList,
+} from '../validation';
 import type { PlayEvent, Playlist, Track } from '../types';
 
 interface LibraryData {
@@ -48,21 +53,6 @@ interface StatsData {
 const MAX_RECENT_TRACKS = 50;
 const MAX_BACKGROUND_LYRICS = 12;
 const ENRICH_CONCURRENCY = 2;
-
-function isValidTrack(value: unknown): value is Track {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-  const track = value as Partial<Track>;
-  return (
-    typeof track.id === 'string' &&
-    typeof track.title === 'string' &&
-    typeof track.uri === 'string' &&
-    (track.source === 'local' ||
-      track.source === 'plugin' ||
-      track.source === 'pending')
-  );
-}
 
 function toTrack(file: NativeAudioFile): Track {
   return normalizeLocalMetadata({
@@ -107,10 +97,11 @@ interface LibraryContextValue {
   resolvePendingTrack: (pendingId: string, resolved: Track) => void;
   /** 待匹配曲目自动匹配失败后打上标记，列表里显示「未找到音源」而不是「待匹配」 */
   markPendingFailed: (pendingId: string) => void;
-  /** 一键批量匹配歌单里全部未匹配曲目，逐首回填或标记无源 */
+  /** 一键批量匹配歌单里全部未匹配曲目，逐首回填或标记无源；shouldAbort 返回 true 时在当前曲目后停止 */
   batchMatchPlaylist: (
     playlistId: string,
     onProgress?: (progress: BatchMatchProgress) => void,
+    shouldAbort?: () => boolean,
   ) => Promise<BatchMatchResult>;
   recordPlay: (track: Track) => number;
   recordListenTime: (playedAt: number, deltaMs: number) => void;
@@ -161,51 +152,21 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       enrichmentRef.current = cache;
       const enrichTrack = (track: Track) =>
         applyEnrichment(track, cache[track.id]);
+      const libraryRecord = (library ?? {}) as Partial<LibraryData>;
+      const statsRecord = (stats ?? {}) as Partial<StatsData>;
       setFavorites(
-        Array.isArray(library.favorites)
-          ? library.favorites.filter(isValidTrack).map(enrichTrack)
-          : [],
+        sanitizeTrackList(libraryRecord.favorites).map(enrichTrack),
       );
+      // 歌单里的坏曲目必须剔除：保留坏条目会让列表 key / 时长读取在渲染时崩溃
       setPlaylists(
-        Array.isArray(library.playlists)
-          ? library.playlists
-              .filter(
-                item =>
-                  Boolean(item) &&
-                  typeof item.id === 'string' &&
-                  typeof item.name === 'string' &&
-                  Array.isArray(item.tracks),
-              )
-              .map(item => ({
-                ...item,
-                tracks: item.tracks.map(track =>
-                  isValidTrack(track) ? enrichTrack(track) : track,
-                ),
-              }))
-          : [],
+        sanitizePlaylists(libraryRecord.playlists).map(playlist => ({
+          ...playlist,
+          tracks: playlist.tracks.map(enrichTrack),
+        })),
       );
-      setHistory(
-        Array.isArray(stats.history)
-          ? stats.history
-              .filter(
-                item =>
-                  Boolean(item) &&
-                  typeof item.trackId === 'string' &&
-                  typeof item.playedAt === 'number',
-              )
-              .map(item => ({
-                ...item,
-                listenedMs:
-                  typeof item.listenedMs === 'number' && item.listenedMs >= 0
-                    ? item.listenedMs
-                    : 0,
-              }))
-          : [],
-      );
+      setHistory(sanitizePlayEvents(statsRecord.history));
       setRecentTracks(
-        Array.isArray(stats.recentTracks)
-          ? stats.recentTracks.filter(isValidTrack).map(enrichTrack)
-          : [],
+        sanitizeTrackList(statsRecord.recentTracks).map(enrichTrack),
       );
       setReady(true);
     })();
@@ -554,6 +515,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     async (
       playlistId: string,
       onProgress?: (progress: BatchMatchProgress) => void,
+      shouldAbort?: () => boolean,
     ): Promise<BatchMatchResult> => {
       const playlist = playlists.find(item => item.id === playlistId);
       if (!playlist) {
@@ -581,7 +543,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
             return null;
           }
         },
-        { onProgress },
+        { onProgress, shouldAbort },
       );
     },
     [playlists, resolveTrack, resolvePendingTrack, markPendingFailed],

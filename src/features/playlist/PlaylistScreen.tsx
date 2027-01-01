@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -55,6 +55,12 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
   const [matchResult, setMatchResult] = useState<BatchMatchResult | null>(null);
   const [resultVisible, setResultVisible] = useState(false);
   const abortRef = useRef(false);
+  // 离开歌单页时停止仍在后台跑的批量匹配，避免继续请求音源
+  useEffect(() => {
+    return () => {
+      abortRef.current = true;
+    };
+  }, []);
   const playing = status === 'playing' || status === 'buffering';
   const shadowStyle =
     mode === 'dark' ? { shadowOpacity: 0.42 } : { shadowOpacity: 0.1 };
@@ -103,9 +109,13 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
       failed: 0,
       currentTitle: '',
     });
-    const result = await batchMatchPlaylist(playlist.id, progress => {
-      setMatchProgress(progress);
-    });
+    const result = await batchMatchPlaylist(
+      playlist.id,
+      progress => {
+        setMatchProgress(progress);
+      },
+      () => abortRef.current,
+    );
     setMatchProgress(null);
     setMatchResult(result);
     setResultVisible(true);

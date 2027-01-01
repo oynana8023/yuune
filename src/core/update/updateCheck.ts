@@ -136,6 +136,58 @@ export function shouldShowUpdateBadge(
   return !isIgnoredRecently(release.version, state, now);
 }
 
+/**
+ * 合并一次检测结果到持久化状态：
+ * - 请求失败（fetched 为 null）时原样返回旧状态：不清空已缓存的新版本，
+ *   也不推进 lastCheckAt，下一次启动/操作还能立刻重试；
+ * - 请求成功但没有更新的版本时清掉旧缓存（该版本已安装或已撤下）；
+ * - 服务端返回的版本比本地缓存还旧（CDN 缓存滞后）时保留本地更新的那个；
+ * - 用户主动点「立即检查更新」（force=true）查到同一版本时解除「忽略」，
+ *   否则界面会一边提示发现新版本一边把更新入口藏起来。
+ */
+export function applyCheckResult(
+  prev: UpdateState,
+  fetched: ReleaseInfo | null,
+  currentVersion: string,
+  now: number,
+  force = false,
+): UpdateState {
+  if (!fetched) {
+    return prev;
+  }
+  const fetchedRelease = isNewerVersion(fetched.version, currentVersion)
+    ? fetched
+    : null;
+  // 请求成功但服务端最新版本已不高于当前版本：说明已升级 / 版本被撤下，清掉旧缓存
+  if (!fetchedRelease) {
+    return {
+      lastCheckAt: now,
+      cachedRelease: null,
+      ignoredVersion: prev.ignoredVersion,
+      ignoredAt: prev.ignoredAt,
+    };
+  }
+  const prevRelease =
+    prev.cachedRelease &&
+    isNewerVersion(prev.cachedRelease.version, currentVersion)
+      ? prev.cachedRelease
+      : null;
+  const cachedRelease =
+    prevRelease && isNewerVersion(prevRelease.version, fetchedRelease.version)
+      ? prevRelease
+      : fetchedRelease;
+  const clearIgnore =
+    force &&
+    Boolean(cachedRelease) &&
+    prev.ignoredVersion === cachedRelease?.version;
+  return {
+    lastCheckAt: now,
+    cachedRelease,
+    ignoredVersion: clearIgnore ? null : prev.ignoredVersion,
+    ignoredAt: clearIgnore ? null : prev.ignoredAt,
+  };
+}
+
 /** 兼容 GitHub Releases API 与自定义 JSON 结构 */
 export function parseLatestRelease(
   payload: unknown,

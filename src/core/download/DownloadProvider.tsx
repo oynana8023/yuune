@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { usePlugins } from '../plugins/PluginProvider';
@@ -53,17 +54,47 @@ interface DownloadContextValue {
 
 const DownloadContext = createContext<DownloadContextValue | null>(null);
 
-function isValidRecord(value: unknown): value is DownloadRecord {
-  if (!value || typeof value !== 'object') {
-    return false;
+/** 校验并规整下载记录：缺字段的旧数据补默认值，避免列表渲染读取 undefined */
+function sanitizeDownloadRecord(value: unknown): DownloadRecord | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
   }
   const record = value as Partial<DownloadRecord>;
-  return (
-    typeof record.id === 'string' &&
-    typeof record.uri === 'string' &&
-    typeof record.fileName === 'string' &&
-    typeof record.title === 'string'
-  );
+  if (
+    typeof record.id !== 'string' ||
+    typeof record.uri !== 'string' ||
+    typeof record.fileName !== 'string' ||
+    typeof record.title !== 'string'
+  ) {
+    return null;
+  }
+  const num = (input: unknown, fallback = 0) =>
+    typeof input === 'number' && Number.isFinite(input) ? input : fallback;
+  const quality: AudioQuality =
+    record.quality === 'high' || record.quality === 'lossless'
+      ? record.quality
+      : 'standard';
+  return {
+    id: record.id,
+    trackId: typeof record.trackId === 'string' ? record.trackId : '',
+    title: record.title,
+    artist: typeof record.artist === 'string' ? record.artist : '',
+    album: typeof record.album === 'string' ? record.album : '',
+    fileName: record.fileName,
+    path:
+      typeof record.path === 'string' && record.path
+        ? record.path
+        : record.fileName,
+    uri: record.uri,
+    format:
+      typeof record.format === 'string' && record.format
+        ? record.format
+        : 'mp3',
+    quality,
+    size: num(record.size),
+    createdAt: num(record.createdAt),
+    sourceUrl: typeof record.sourceUrl === 'string' ? record.sourceUrl : '',
+  };
 }
 
 export function DownloadProvider({ children }: { children: React.ReactNode }) {
@@ -71,6 +102,7 @@ export function DownloadProvider({ children }: { children: React.ReactNode }) {
   const [downloads, setDownloads] = useState<DownloadRecord[]>([]);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const downloadingRef = useRef<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -79,7 +111,11 @@ export function DownloadProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setDownloads(
-        Array.isArray(raw) ? raw.filter(isValidRecord) : [],
+        Array.isArray(raw)
+          ? raw
+              .map(sanitizeDownloadRecord)
+              .filter((item): item is DownloadRecord => item !== null)
+          : [],
       );
       setLoaded(true);
     });
@@ -99,6 +135,11 @@ export function DownloadProvider({ children }: { children: React.ReactNode }) {
       if (!isDownloadableTrack(track)) {
         throw new Error('本地音乐已在手机中，无需下载');
       }
+      // 同一首歌正在下载时不重复发起（用户连点会导致同一文件写两遍）
+      if (downloadingRef.current === track.id) {
+        throw new Error('这首歌正在下载中，请稍候');
+      }
+      downloadingRef.current = track.id;
       setDownloadingId(track.id);
       try {
         const resolved =
@@ -139,7 +180,10 @@ export function DownloadProvider({ children }: { children: React.ReactNode }) {
         setDownloads(prev => [record, ...prev]);
         return record;
       } finally {
-        setDownloadingId(null);
+        if (downloadingRef.current === track.id) {
+          downloadingRef.current = null;
+        }
+        setDownloadingId(current => (current === track.id ? null : current));
       }
     },
     [resolveTrack],

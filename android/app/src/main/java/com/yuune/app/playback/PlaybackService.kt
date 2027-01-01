@@ -735,6 +735,8 @@ class PlaybackService : MediaSessionService() {
         val sources = ArrayList<MediaSource>(urls.size)
         val requestedStart = intent.getIntExtra(EXTRA_INDEX, 0).coerceAtLeast(0)
         var mappedStart = -1
+        // 起点 url 为空（未解析成功）时优先落到它之后第一首可播曲目，其次才回退到前面一首
+        var nextAfterStart = -1
         AppLog.i(
             "Playback",
             "playQueue items=${urls.size} start=$requestedStart " +
@@ -771,6 +773,9 @@ class PlaybackService : MediaSessionService() {
             if (index <= requestedStart) {
                 mappedStart = sources.size
             }
+            if (index >= requestedStart && nextAfterStart < 0) {
+                nextAfterStart = sources.size
+            }
             sources.add(buildMediaSource(item, headers))
         }
         if (sources.isEmpty()) {
@@ -781,8 +786,9 @@ class PlaybackService : MediaSessionService() {
             stopSelf()
             return
         }
-        val startIndex = if (mappedStart in sources.indices) {
-            mappedStart
+        val preferredStart = if (nextAfterStart >= 0) nextAfterStart else mappedStart
+        val startIndex = if (preferredStart in sources.indices) {
+            preferredStart
         } else {
             requestedStart.coerceIn(0, sources.size - 1)
         }

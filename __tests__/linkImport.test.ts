@@ -1066,7 +1066,7 @@ describe('播放时按需匹配', () => {
     expect(screen).toContain('originalUri: song.originalUri');
     const menu = readFileSync('src/features/track/TrackMenuProvider.tsx', 'utf-8');
     expect(menu).toContain('用浏览器打开原页面');
-    expect(menu).toContain('Linking.openURL');
+    expect(menu).toContain('openExternalUrl(');
     expect(menu).toContain('playTrackInOriginApp(targetTrack)');
   });
 

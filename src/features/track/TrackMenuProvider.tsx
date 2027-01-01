@@ -8,7 +8,6 @@ import React, {
 } from 'react';
 import {
   ActivityIndicator,
-  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -27,6 +26,7 @@ import { formatTime } from '../../core/lyrics';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import { isCollectionTrack } from '../../core/plugins/yuuneRuntime';
+import { openExternalUrl } from '../../core/utils/openExternal';
 import type { Track } from '../../core/types';
 import { BottomSheet } from '../../design/components/BottomSheet';
 import { Cover } from '../../design/components/Cover';
@@ -403,7 +403,13 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                   ? renderRow(
                       '用浏览器打开原页面',
                       () => {
-                        void Linking.openURL(targetTrack.originalUri ?? '');
+                        void openExternalUrl(targetTrack.originalUri ?? '').then(
+                          ok => {
+                            if (!ok) {
+                              showNotice('没有可打开网页的浏览器');
+                            }
+                          },
+                        );
                         close();
                       },
                       { icon: 'link' },

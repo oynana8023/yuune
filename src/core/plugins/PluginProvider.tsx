@@ -54,12 +54,134 @@ import {
   searchWithPlugin,
   type InstalledPlugin,
   type MusicFreePluginMeta,
+  type PluginCapability,
   type PluginEngine,
   type PluginManifest,
 } from './pluginRuntime';
+import { isRecord } from '../validation';
 
 interface PluginsData {
   installed: InstalledPlugin[];
+}
+
+const VALID_CAPABILITIES: readonly PluginCapability[] = [
+  'search',
+  'resolve',
+  'lyrics',
+  'collection',
+];
+
+/**
+ * 已安装插件记录的运行时校验：缺少 manifest.capabilities 数组、引擎源码缺失等
+ * 半残数据直接丢弃，避免搜索页读 manifest.capabilities.includes 时崩溃。
+ */
+function sanitizeInstalledPlugin(value: unknown): InstalledPlugin | null {
+  if (!isRecord(value) || !isRecord(value.manifest)) {
+    return null;
+  }
+  const manifest = value.manifest;
+  const id = typeof manifest.id === 'string' ? manifest.id.trim() : '';
+  if (!id) {
+    return null;
+  }
+  const rawCapabilities = Array.isArray(manifest.capabilities)
+    ? manifest.capabilities
+    : [];
+  const capabilities = rawCapabilities.filter(
+    (item): item is PluginCapability =>
+      typeof item === 'string' &&
+      (VALID_CAPABILITIES as readonly string[]).includes(item),
+  );
+  if (capabilities.length === 0) {
+    return null;
+  }
+  const engine: PluginEngine =
+    value.engine === 'yuune' || value.engine === 'musicfree'
+      ? value.engine
+      : 'declarative';
+  const yuuneSource =
+    typeof value.yuuneSource === 'string' && value.yuuneSource
+      ? value.yuuneSource
+      : undefined;
+  const musicFreeSource =
+    typeof value.musicFreeSource === 'string' && value.musicFreeSource
+      ? value.musicFreeSource
+      : undefined;
+  let musicFreeMeta: MusicFreePluginMeta | undefined;
+  const rawMeta = value.musicFreeMeta;
+  if (
+    isRecord(rawMeta) &&
+    typeof rawMeta.platform === 'string' &&
+    Array.isArray(rawMeta.methods)
+  ) {
+    const methods: string[] = rawMeta.methods.filter(
+      (item): item is string => typeof item === 'string',
+    );
+    if (methods.length > 0) {
+      musicFreeMeta = {
+        platform: rawMeta.platform,
+        version: typeof rawMeta.version === 'string' ? rawMeta.version : '0.0.1',
+        author: typeof rawMeta.author === 'string' ? rawMeta.author : undefined,
+        description:
+          typeof rawMeta.description === 'string'
+            ? rawMeta.description
+            : undefined,
+        srcUrl: typeof rawMeta.srcUrl === 'string' ? rawMeta.srcUrl : undefined,
+        primaryKey: Array.isArray(rawMeta.primaryKey)
+          ? rawMeta.primaryKey.filter(
+              (item): item is string => typeof item === 'string',
+            )
+          : [],
+        supportedSearchType: Array.isArray(rawMeta.supportedSearchType)
+          ? rawMeta.supportedSearchType.filter(
+              (item): item is string => typeof item === 'string',
+            )
+          : [],
+        methods,
+      };
+    }
+  }
+  if (engine === 'yuune' && !yuuneSource) {
+    return null;
+  }
+  if (engine === 'musicfree' && (!musicFreeSource || !musicFreeMeta)) {
+    return null;
+  }
+  return {
+    manifest: {
+      id,
+      name:
+        typeof manifest.name === 'string' && manifest.name.trim()
+          ? manifest.name.trim()
+          : id,
+      version:
+        typeof manifest.version === 'string' && manifest.version.trim()
+          ? manifest.version.trim()
+          : '1.0.0',
+      author:
+        typeof manifest.author === 'string' && manifest.author.trim()
+          ? manifest.author.trim()
+          : undefined,
+      description:
+        typeof manifest.description === 'string' && manifest.description.trim()
+          ? manifest.description.trim()
+          : undefined,
+      capabilities,
+    },
+    enabled: typeof value.enabled === 'boolean' ? value.enabled : true,
+    installedAt:
+      typeof value.installedAt === 'number' &&
+      Number.isFinite(value.installedAt) &&
+      value.installedAt > 0
+        ? value.installedAt
+        : Date.now(),
+    source: typeof value.source === 'string' ? value.source : undefined,
+    engine,
+    builtin: value.builtin === true,
+    yuuneSource,
+    musicFreeSource,
+    musicFreeMeta,
+  };
 }
 
 function looksLikeDeclarativeManifest(text: string): boolean {
@@ -176,13 +298,9 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const installed = Array.isArray(stored.installed)
-        ? stored.installed.filter(
-            item =>
-              Boolean(item) &&
-              Boolean(item.manifest) &&
-              typeof item.manifest.id === 'string' &&
-              typeof item.enabled === 'boolean',
-          )
+        ? stored.installed
+            .map(sanitizeInstalledPlugin)
+            .filter((item): item is InstalledPlugin => item !== null)
         : [];
       // 新用户默认空壳：只有确认免责声明并开启「测试音源」后才同步内置音源；
       // 关闭开关时移除内置音源，但保留用户自行导入的插件。

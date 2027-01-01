@@ -8,6 +8,7 @@ import {
   type PluginCapability,
   type PluginManifest,
 } from './pluginRuntime';
+import { recoverSandboxCall } from './sandboxRecovery';
 
 const ENV_JSON = JSON.stringify({
   appVersion: APP_VERSION,
@@ -363,19 +364,28 @@ async function invokeMusicFree(
   args: unknown[],
 ): Promise<unknown> {
   await ensureLoaded(plugin);
-  const raw = await musicFreeInvoke(
-    plugin.manifest.id,
-    method,
-    JSON.stringify(args),
+  return recoverSandboxCall(
+    async () => {
+      const raw = await musicFreeInvoke(
+        plugin.manifest.id,
+        method,
+        JSON.stringify(args),
+      );
+      if (!raw) {
+        return null;
+      }
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return raw;
+      }
+    },
+    async () => {
+      // 沙箱重建后旧 WebView 里的插件定义已丢失，清标记重新加载
+      loadedPluginIds.delete(plugin.manifest.id);
+      await ensureLoaded(plugin);
+    },
   );
-  if (!raw) {
-    return null;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return raw;
-  }
 }
 
 function flattenRaw(item: Record<string, unknown>): Record<string, string> {

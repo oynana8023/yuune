@@ -22,6 +22,38 @@ export interface LyricBinding {
 
 type BindingMap = Record<string, LyricBinding>;
 
+/** 校验存储里的绑定表：数组 / 坏条目一律丢弃，避免把非法结构当对象使用 */
+function sanitizeBindings(raw: unknown): BindingMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const result: BindingMap = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      continue;
+    }
+    const item = value as Partial<LyricBinding>;
+    if (typeof item.trackId !== 'string' || typeof item.lrc !== 'string') {
+      continue;
+    }
+    result[key] = {
+      trackId: item.trackId,
+      pluginId: typeof item.pluginId === 'string' ? item.pluginId : '',
+      pluginName: typeof item.pluginName === 'string' ? item.pluginName : '',
+      platform:
+        typeof item.platform === 'string' ? item.platform : undefined,
+      title: typeof item.title === 'string' ? item.title : '',
+      artist: typeof item.artist === 'string' ? item.artist : '',
+      lrc: item.lrc,
+      boundAt:
+        typeof item.boundAt === 'number' && Number.isFinite(item.boundAt)
+          ? item.boundAt
+          : 0,
+    };
+  }
+  return result;
+}
+
 let cache: BindingMap | null = null;
 let loaded = false;
 const listeners = new Set<() => void>();
@@ -41,8 +73,8 @@ export async function loadLyricBindings(): Promise<BindingMap> {
   if (loaded && cache) {
     return cache;
   }
-  const stored = await loadJSON<BindingMap>(STORAGE_KEYS.lyricBindings, {});
-  cache = stored && typeof stored === 'object' ? stored : {};
+  const stored = await loadJSON<unknown>(STORAGE_KEYS.lyricBindings, {});
+  cache = sanitizeBindings(stored);
   loaded = true;
   return cache;
 }

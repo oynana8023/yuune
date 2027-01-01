@@ -9,6 +9,7 @@ import {
   summarizeUrl,
 } from '../diagnostics/logger';
 import { parseDurationValue } from './pluginRuntime';
+import { recoverSandboxCall } from './sandboxRecovery';
 import { normalizeMusicFreeHeaders } from './musicFreeRuntime';
 import { APP_VERSION } from '../version';
 import type {
@@ -199,32 +200,19 @@ async function invokeYuune(
   let raw: string;
   try {
     await ensureLoaded(plugin);
-    try {
-      raw = await yuuneInvoke(
-        plugin.manifest.id,
-        method,
-        JSON.stringify(args),
-      );
-    } catch (firstError) {
-      const firstMessage =
-        firstError instanceof Error ? firstError.message : String(firstError);
-      // 沙箱被重建/热重载后旧定义可能丢失，遇到"未加载/找不到"类错误自动重新加载一次
-      if (/尚未加载|未注册|未加载|not loaded/i.test(firstMessage)) {
+    raw = await recoverSandboxCall(
+      () =>
+        yuuneInvoke(plugin.manifest.id, method, JSON.stringify(args)),
+      async () => {
+        // 沙箱被重建 / 进程崩溃后旧音源定义丢失，清标记重新加载后重试
         logWarn(
           'YSP/invoke',
-          `${plugin.manifest.id}.${method} 提示未加载，重新加载音源后重试`,
+          `${plugin.manifest.id}.${method} 沙箱已重建，重新加载音源后重试`,
         );
         loadedPluginIds.delete(plugin.manifest.id);
         await ensureLoaded(plugin);
-        raw = await yuuneInvoke(
-          plugin.manifest.id,
-          method,
-          JSON.stringify(args),
-        );
-      } else {
-        throw firstError;
-      }
-    }
+      },
+    );
   } catch (error) {
     logError(
       'YSP/invoke',

@@ -50,6 +50,7 @@ import {
   logWarn,
 } from '../diagnostics/logger';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
+import { sanitizePlayerSession } from '../validation';
 import type { PlaybackStatus, RepeatMode, Track } from '../types';
 import { needsTrackResolution, nextRepeatMode } from './queue';
 
@@ -130,12 +131,6 @@ interface PlayerProgressValue {
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 const PlayerProgressContext = createContext<PlayerProgressValue | null>(null);
-
-interface SessionData {
-  queue?: Track[];
-  index?: number;
-  position?: number;
-}
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { settings, loaded: settingsLoaded } = useSettings();
@@ -272,32 +267,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // 恢复上次未播完的队列（暂停状态，不自动出声）
   useEffect(() => {
     let alive = true;
-    loadJSON<SessionData>(STORAGE_KEYS.player, {}).then(session => {
+    loadJSON<unknown>(STORAGE_KEYS.player, {}).then(raw => {
       if (!alive) {
         return;
       }
-      const storedQueue = Array.isArray(session.queue)
-        ? session.queue.slice(0, MAX_PERSISTED_QUEUE)
-        : [];
+      // 存储里的队列必须逐项校验：旧版本结构 / 被截断的条目会缺 duration 等字段，
+      // 直接读取就会在恢复会话时抛 TypeError，整个 App 卡在启动画面
+      const session = sanitizePlayerSession(raw);
+      const storedQueue = session.queue.slice(0, MAX_PERSISTED_QUEUE);
       if (storedQueue.length > 0) {
-        const rawIndex = typeof session.index === 'number' ? session.index : 0;
-        const idx = Math.min(Math.max(rawIndex, 0), storedQueue.length - 1);
-        const storedDuration = storedQueue[idx].duration || 0;
-        const rawPosition =
-          typeof session.position === 'number' &&
-          Number.isFinite(session.position)
-            ? session.position
-            : 0;
-        const restoredPosition =
-          storedDuration > 0
-            ? Math.min(
-                Math.max(rawPosition, 0),
-                Math.max(storedDuration - 1000, 0),
-              )
-            : Math.max(rawPosition, 0);
+        const idx = Math.min(Math.max(session.index, 0), storedQueue.length - 1);
         applyQueue(storedQueue, idx);
-        applyPosition(restoredPosition);
-        setDuration(storedDuration);
+        applyPosition(session.position);
+        setDuration(storedQueue[idx].duration);
         applyStatus('paused');
       }
       setSessionReady(true);
@@ -885,6 +867,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (needsTrackResolution(track)) {
         try {
           playable = await resolveTrack(track);
+          if (!playable.uri) {
+            throw new Error('未解析到可播放地址');
+          }
+          if (track.source === 'pending') {
+            resolvePendingTrack(track.id, playable);
+          }
         } catch (error) {
           showNotice(
             error instanceof Error ? error.message : '无法解析播放地址',
@@ -919,7 +907,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       showNotice('已加入下一首');
     },
-    [applyQueue, playTracks, resolveTrack, showNotice],
+    [applyQueue, playTracks, resolvePendingTrack, resolveTrack, showNotice],
   );
 
   const removeFromQueue = useCallback(

@@ -470,3 +470,48 @@ npm test
   （匹配数、筛选状态、匹配进度变化时同步刷新分组）。
 - 新增 `__tests__/playlistSections.test.ts` 回归测试，锁定 `data` 字段契约与分组逻辑；
   同时更新 downloadFlow 契约断言。347 项测试全绿，typecheck / lint 干净。
+
+## 13. v0.77.0 全项目逐行自检与底层加固
+
+针对 v0.76 歌单崩溃暴露出的「存储数据零校验、异常路径靠运气」问题，按「逐行读一遍 + 修复 + 用测试锁住」重做了一次全项目自检，覆盖 `src` 111 个 TS/TSX（约 3.4 万行）与 Kotlin 侧全部核心文件。
+
+### 根因归类：所有崩溃同源
+
+`storage.loadJSON` 只做 `JSON.parse` + fallback，不做 schema 校验；各 Provider 各自零散判断（甚至只判断 `Array.isArray`），导致坏数据 / 旧结构 / 半截条目被直接传进组件与播放器。v0.76 的 `section.data.length` 与会话恢复 `storedQueue[idx].duration` 属于同一类缺陷。
+
+新增 `src/core/validation.ts` 作为唯一入口：`sanitizeTrack` / `sanitizeTrackList` / `sanitizePlayerSession` / `sanitizePlaylist(s)` / `sanitizePlayEvents`，关键字段缺失即丢弃条目，字段类型错误降级为安全默认值，下标与进度夹取到合法区间。
+
+### 修复清单
+
+| # | 缺陷 | 修复 |
+|---|---|---|
+| 1 | 歌单恢复时非法曲目被原样保留（`isValidTrack(track) ? enrich : track`），坏条目仍会进列表崩溃 | 歌单曲目统一 `sanitizeTrackList` 剔除非法项；收藏 / 最近播放 / 播放记录 / 下载记录 / 歌词绑定 / 已安装插件全部接入运行时校验 |
+| 2 | 播放会话恢复只判 `Array.isArray`，缺字段条目直接读 `.duration` 抛 TypeError | 改用 `sanitizePlayerSession`，队列逐项校验 + 下标/进度夹取 |
+| 3 | 一键匹配「取消」只改 `abortRef`，从未传进 `runBatchMatch.shouldAbort`，点了没用 | `batchMatchPlaylist` 增加第三参 `shouldAbort` 并透传给 `runBatchMatch`；歌单页传入 `() => abortRef.current`，离开页面自动置位 |
+| 4 | 更新检测网络失败/超时/非 2xx 时 `cachedRelease=null` 且推进 `lastCheckAt`，已发现的新版本被抹掉并推迟 7 天 | 抽出纯函数 `applyCheckResult`：失败原样保留旧状态；成功才合并/清除；服务端版本滞后时保留本地更新版本；手动强制检查命中被忽略版本时解除忽略 |
+| 5 | 下载未完成/下载在发事件前失败时界面卡在「下载中」；`installApk` 不校验 `phase` | 失败分支 `setApk(null)`；安装前 `phase !== 'ready'` 直接返回 `failed` |
+| 6 | 更新包「下载完」仅以流结束为准，截断包会被当完整包安装；416 未处理；忽略更新后启动仍在后台偷跑下载 | 原生校验 `received == Content-Length`、校验 ZIP 头 `PK`；416 丢弃半成品从头重下一次；`resumeRef` 与重试回调尊重忽略状态 |
+| 7 | `updatesDir()` 回退目录 `filesDir/external/updates` 与 `file_paths.xml` 的 `files-path path="updates/"` 不一致，无外置存储时安装抛异常 | 回退改为 `filesDir/updates`，与 FileProvider 白名单对齐 |
+| 8 | `downloadAudio` 异常时遗留 MediaStore `IS_PENDING=1` 孤立行与半截文件；同名文件被系统改名后仍返回旧文件名；Android 9 以下缺写权限直接失败 | 失败回滚删除占位行/半截文件；成功后回查真实 `DISPLAY_NAME`；补 `WRITE_EXTERNAL_STORAGE(maxSdk=28)`，未授权时退回应用专属目录；校验 `Content-Length` 防截断 |
+| 9 | 音源沙箱被系统回收/渲染进程崩溃后重建，JS 侧仍认为插件已加载，调用直接失败；MusicFree 无任何重试，予音正则不匹配「沙箱已失效」文案 | 新增 `sandboxRecovery.ts` 统一识别沙箱丢失报错，清标记重载后重试一次；两套运行时共用 |
+| 10 | 插件列表恢复只校验 `manifest.id`，缺 `capabilities` 的旧数据会在搜索页 `.includes` 崩溃 | 新增 `sanitizeInstalledPlugin`，完整校验 manifest / 引擎 / 源码字段，半残数据丢弃 |
+| 11 | 本地音乐判定无问题，但「加入下一首」不校验解析结果为空、不回填待匹配曲目 | `playNext` 解析后校验 `uri` 非空并回填待匹配曲目 |
+| 12 | `Linking.openURL` 多处裸调，无匹配 Activity 时产生未处理 Promise 拒绝；`lyricBindings` 不校验对象结构（数组也会被当绑定表） | 统一 `openExternalUrl` 并提示；绑定表 `sanitizeBindings` 校验 |
+| 13 | 原生播放队列起点 url 为空时会回落到前一首 | `handlePlayQueue` 优先落到起点之后第一首可播项 |
+
+### 回归测试
+
+新增 `__tests__/selfAudit.test.ts`（20 项）：校验器全覆盖（含 v0.76 同类的「坏曲目混在歌单里」与「损坏会话」）、`applyCheckResult` 四种分支、沙箱重试、以及上述修复的源码契约（取消接线、校验接入、原生长度/ZIP/416/路径对齐、清理占位行、外部链接封装）。测试总数 347 → 367 项全绿，typecheck / lint 干净。
+
+### 自评（满分 10）
+
+| 维度 | v0.76 | v0.77 | 说明 |
+|---|---|---|---|
+| 崩溃防御 | 8.0 | 9.5 | 存储层统一校验 + 关键异步路径全部有降级分支 |
+| 更新可靠性 | 8.5 | 9.5 | 断网不清缓存、包完整性校验、忽略语义一致 |
+| 下载链路 | 8.5 | 9.5 | 失败回滚、真实文件名、旧系统兼容 |
+| 音源稳定性 | 8.5 | 9.3 | 沙箱重建自动恢复、插件数据校验 |
+| 交互正确性 | 9.0 | 9.4 | 取消匹配真正生效、外部链接失败有提示 |
+| 工程基线 | 9.0 | 9.5 | 367 项测试、契约测试锁定修复点 |
+
+**综合：9.5 / 10**。剩余扣分项：公开免费音源对冷门曲目覆盖仍有限（依赖原平台兜底），复杂插画上纯透明文字的极限可读性仍需真机微调，以及尚未在真机上对本次原生改动做逐机型回归。

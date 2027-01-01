@@ -20,7 +20,7 @@ import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import { APP_VERSION } from '../version';
 import {
   DEFAULT_UPDATE_STATE,
-  isNewerVersion,
+  applyCheckResult,
   parseLatestRelease,
   shouldCheckForUpdate,
   shouldShowUpdateBadge,
@@ -110,6 +110,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resumeRef = useRef<(() => void) | null>(null);
   const bootstrappedRef = useRef(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -127,6 +128,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       const next = normalizeState(stored);
       stateRef.current = next;
       setState(next);
+      setLoaded(true);
     })();
     return () => {
       alive = false;
@@ -149,7 +151,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         return stateRef.current.cachedRelease;
       }
       setChecking(true);
-      let release: ReleaseInfo | null = null;
+      let fetched: ReleaseInfo | null = null;
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 6000);
@@ -160,7 +162,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
             signal: controller.signal,
           });
           if (response.ok) {
-            release = parseLatestRelease(
+            fetched = parseLatestRelease(
               await response.json(),
               DOWNLOAD_PAGE_URL,
             );
@@ -169,20 +171,16 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
           clearTimeout(timer);
         }
       } catch {
-        // 静默失败：不打扰用户，7 天后再试
+        // 网络失败 / 超时：fetched 保持 null，applyCheckResult 会原样保留缓存
       } finally {
         setChecking(false);
       }
-      const finalRelease =
-        release && isNewerVersion(release.version, versionRef.current)
-          ? release
-          : null;
-      commit(prev => ({
-        ...prev,
-        lastCheckAt: now,
-        cachedRelease: finalRelease,
-      }));
-      return finalRelease;
+      const prev = stateRef.current;
+      const next = applyCheckResult(prev, fetched, versionRef.current, now, force);
+      if (next !== prev) {
+        commit(() => next);
+      }
+      return next.cachedRelease;
     },
     [commit],
   );
@@ -213,6 +211,10 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       });
     } else {
       startedRef.current.delete(release.version);
+      // 下载在发出进度事件前就失败时不能把界面留在「下载中」不动，清掉让用户可以重试
+      setApk(current =>
+        current && current.version === release.version ? null : current,
+      );
     }
   }, []);
 
@@ -229,7 +231,16 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
           }
           retryTimerRef.current = setTimeout(() => {
             const release = stateRef.current.cachedRelease;
-            if (release && release.version === event.version && release.apkUrl) {
+            if (
+              release &&
+              release.version === event.version &&
+              release.apkUrl &&
+              shouldShowUpdateBadge(
+                release,
+                versionRef.current,
+                stateRef.current,
+              )
+            ) {
               void startDownload(release);
             }
           }, RETRY_DELAYS_MS[count]);
@@ -254,9 +265,13 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
 
   // 启动链路：清理已安装/过期安装包 → 半成品续传 → 有新版本且未下载时后台静默下载
   resumeRef.current = () => {
-    const release = stateRef.current.cachedRelease;
     const current = versionRef.current;
-    if (!release || !isNewerVersion(release.version, current)) {
+    const release = stateRef.current.cachedRelease;
+    // 用户已忽略的版本不再后台偷跑流量下载
+    if (
+      !release ||
+      !shouldShowUpdateBadge(release, current, stateRef.current)
+    ) {
       return;
     }
     void (async () => {
@@ -284,16 +299,13 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    if (bootstrappedRef.current) {
-      return;
-    }
-    if (currentVersion === APP_VERSION && state === DEFAULT_UPDATE_STATE) {
+    if (!loaded || bootstrappedRef.current) {
       return;
     }
     bootstrappedRef.current = true;
-    void cleanupUpdateApks(currentVersion);
+    void cleanupUpdateApks(versionRef.current);
     resumeRef.current?.();
-  }, [currentVersion, state]);
+  }, [loaded]);
 
   const ignoreUpdate = useCallback(() => {
     commit(prev => ({
@@ -304,12 +316,16 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   }, [commit]);
 
   const installApk = useCallback(async () => {
+    // 下载尚未完成时不给安装入口任何机会（半成品文件装不上还会报错）
+    if (apk && apk.phase !== 'ready') {
+      return 'failed';
+    }
     const target = apk?.version ?? stateRef.current.cachedRelease?.version;
     if (!target) {
       return 'failed';
     }
     return installUpdateApk(target);
-  }, [apk?.version]);
+  }, [apk]);
 
   const availableUpdate = useMemo(
     () =>
