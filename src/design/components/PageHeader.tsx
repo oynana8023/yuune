@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     marginTop: 1,
-    fontSize: 12,
+    fontSize: 13,
   },
   right: {
     minWidth: 40,

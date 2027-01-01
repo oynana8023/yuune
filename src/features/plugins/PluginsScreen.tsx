@@ -313,8 +313,7 @@ export function PluginsScreen() {
         onClose={() => setRemoveTarget(null)}
         actions={[
           {
-            label: '确认卸载',
-            hint: '不可恢复',
+            label: '确认卸载（不可恢复）',
             danger: true,
             onPress: () => {
               if (!removeTarget) {

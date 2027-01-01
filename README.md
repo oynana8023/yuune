@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.69.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.70.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -84,15 +84,17 @@
 > 两版功能、架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**最新版本：** [GitHub Releases · v0.69.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.70.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.69.0.apk`：完整版（约 40 MB）
-- `yuune-v0.69.0-lite.apk`：精简版（约 22 MB，推荐手机安装）
+- `yuune-v0.70.0.apk`：完整版（约 40 MB）
+- `yuune-v0.70.0-lite.apk`：精简版（约 22 MB，推荐手机安装）
 
 仓库只保留最新版本，历史版本已清理；旧版因为播放窗口下标/风控问题不再提供下载。
 
 <details>
-<summary><b>v0.52.0 ~ v0.69.0 更新了什么</b></summary>
+<summary><b>v0.52.0 ~ v0.70.0 更新了什么</b></summary>
+
+- **全站 UI 主题统一与文案精简（v0.70.0）**：容器、弹层、按钮与输入框全部从当前背景主题色推导，去除突兀纯白；正文与次要文字对比度全面达标；「关于 APP」重构为应用简介与基本信息，移除开发评测内容；全局清理解释性小字描述
 
 - **一键匹配 + 分组筛选 + 下载管理 + 静默更新 + 测试音源开关（v0.69.0）**：歌单页一键批量匹配并显示进度与未匹配清单，按「全部 / 已匹配 / 未匹配」分组筛选；曲目菜单与播放页可下载已匹配音频，弹窗可自定义歌名/歌手并按音源能力选择音质，原生保存到 `Music/Yuune` 且登记系统媒体库，设置内「下载管理」可查看、播放、删除并直达手机文件夹；设置 → 关于 APP 每 7 天静默检测更新（仅红点、不弹窗，可忽略）；内置测试音源默认不启用，需在关于 APP 确认免责声明后开启
 

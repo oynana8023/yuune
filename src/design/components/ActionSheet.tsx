@@ -6,7 +6,6 @@ import { BottomSheet } from './BottomSheet';
 
 export interface SheetAction {
   label: string;
-  hint?: string;
   danger?: boolean;
   onPress: () => void;
 }
@@ -58,11 +57,6 @@ export function ActionSheet({
             >
               {action.label}
             </Text>
-            {action.hint ? (
-              <Text style={[styles.hint, { color: colors.textMuted }]}>
-                {action.hint}
-              </Text>
-            ) : null}
           </Pressable>
         ))}
       </View>
@@ -82,9 +76,5 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 15,
-  },
-  hint: {
-    fontSize: 12,
-    marginLeft: space[12],
   },
 });

@@ -21,7 +21,8 @@ describe('下载链路与一键匹配界面契约', () => {
   it('下载弹窗允许自定义歌名/歌手，音质仅多档时显示', () => {
     const sheet = read('src/features/download/DownloadSheet.tsx');
     expect(sheet).toContain('qualities.length > 1');
-    expect(sheet).toContain('当前音源仅提供标准音质，无需选择');
+    expect(sheet).not.toContain('当前音源仅提供标准音质');
+    expect(sheet).not.toContain('格式按音频实际内容标准化');
     expect(sheet).toContain('buildDownloadFileName(');
     expect(sheet).toContain('onChangeText={setTitle}');
     expect(sheet).toContain('onChangeText={setArtist}');
@@ -35,7 +36,8 @@ describe('下载链路与一键匹配界面契约', () => {
   it('下载管理可查看记录、打开手机文件夹并二次确认清空', () => {
     const manager = read('src/features/download/DownloadManagerScreen.tsx');
     expect(manager).toContain('打开手机文件夹');
-    expect(manager).toContain('item.path');
+    expect(manager).toContain('openFolder()');
+    expect(manager).not.toContain('styles.rowPath');
     expect(manager).toContain('不可恢复');
     const settings = read('src/features/settings/SettingsScreen.tsx');
     expect(settings).toContain('下载管理');

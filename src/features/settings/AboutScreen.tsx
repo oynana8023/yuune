@@ -11,7 +11,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettings } from '../../core/settings/SettingsProvider';
 import { useUpdate } from '../../core/update/UpdateProvider';
-import { withAlpha } from '../../design/color';
 import { ActionSheet } from '../../design/components/ActionSheet';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BrandLogo } from '../../design/components/BrandLogo';
@@ -22,6 +21,8 @@ import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { useNavigation } from '../navigation/NavigationProvider';
+
+const REPO_URL = 'https://github.com/oynana8023/yuune';
 
 export function AboutScreen() {
   const { colors } = useTheme();
@@ -75,11 +76,59 @@ export function AboutScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.brandBlock}>
-          <BrandLogo size={68} />
-          <Text style={[styles.brandName, { color: colors.text }]}>予音 Yuune</Text>
-          <Text style={[styles.versionText, { color: colors.textMuted }]}>
-            当前版本 v{currentVersion}
+          <BrandLogo size={72} />
+          <Text style={[styles.brandName, { color: colors.text }]}>
+            予音 Yuune
           </Text>
+          <Text style={[styles.versionText, { color: colors.textMuted }]}>
+            v{currentVersion}
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.cardTitle, { color: colors.text }]}>应用简介</Text>
+          <Text style={[styles.intro, { color: colors.text }]}>
+            予音是一款本地优先的个人音乐播放器。支持导入第三方歌单、按需匹配音源、歌词同步、原平台兜底播放与音频下载，界面随所选主题统一变化。
+          </Text>
+          <View style={styles.infoList}>
+            <View style={styles.infoRow}>
+              <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
+                当前版本
+              </Text>
+              <Text style={[styles.infoValue, { color: colors.text }]}>
+                v{currentVersion}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.infoRow,
+                {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.border,
+                },
+              ]}
+            >
+              <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
+                项目地址
+              </Text>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="打开项目仓库"
+                onPress={() => void Linking.openURL(REPO_URL)}
+                style={styles.repoLink}
+              >
+                <Text style={[styles.infoValue, { color: colors.accent }]}>
+                  github.com/oynana8023/yuune
+                </Text>
+                <Icon name="chevronRight" size={14} color={colors.accent} />
+              </Pressable>
+            </View>
+          </View>
         </View>
 
         <View
@@ -100,9 +149,6 @@ export function AboutScreen() {
               {availableUpdate ? `v${availableUpdate.version}` : '已是最新'}
             </Text>
           </View>
-          <Text style={[styles.desc, { color: colors.textMuted }]}>
-            每 7 天静默检测一次，不弹窗打扰；发现新版本时仅在设置与关于页显示红点。
-          </Text>
           {availableUpdate ? (
             <View style={styles.actionStack}>
               <PrimaryButton
@@ -117,7 +163,7 @@ export function AboutScreen() {
                 accessibilityLabel="忽略此次更新"
                 onPress={() => {
                   ignoreUpdate();
-                  showNotice('已忽略此次更新，7 天后再提示');
+                  showNotice('已忽略此次更新');
                 }}
                 style={({ pressed }) => [
                   styles.ignoreButton,
@@ -131,7 +177,7 @@ export function AboutScreen() {
               {availableUpdate.notes ? (
                 <Text
                   numberOfLines={6}
-                  style={[styles.releaseNotes, { color: colors.textMuted }]}
+                  style={[styles.releaseNotes, { color: colors.text }]}
                 >
                   {availableUpdate.notes}
                 </Text>
@@ -164,45 +210,24 @@ export function AboutScreen() {
             <Switch
               value={enabled}
               onValueChange={handleToggle}
-              trackColor={{ false: colors.border, true: colors.accent }}
+              trackColor={{ false: colors.borderStrong, true: colors.accent }}
               thumbColor={colors.surface}
             />
           </View>
-          <Text style={[styles.desc, { color: colors.textMuted }]}>
-            新用户默认不启用内置音源，予音保持空壳。打开此开关即表示已阅读并同意下方免责声明，之后才会启用内置 B站 / 酷我测试音源。
-          </Text>
           <View
             style={[
               styles.disclaimerBox,
-              { backgroundColor: withAlpha(colors.accent, 0.08) },
+              { backgroundColor: colors.surfaceAlt },
             ]}
           >
             <Text style={[styles.disclaimerTitle, { color: colors.text }]}>
               免责声明
             </Text>
-            <Text style={[styles.disclaimerText, { color: colors.textMuted }]}>
+            <Text style={[styles.disclaimerText, { color: colors.text }]}>
               内置音源仅用于个人技术测试与功能验证，不提供任何受版权保护内容的破解、绕过或分发；音源可用性由第三方服务决定，与予音开发者无关。请遵守当地法律法规，支持正版音乐。
             </Text>
           </View>
         </View>
-
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.rowTitle, { color: colors.text }]}>
-            酷狗概念版接口评测
-          </Text>
-          <Text style={[styles.desc, { color: colors.textMuted }]}>
-            结论：不接入。其扫码登录与取链均为非官方私有协议，签到会员属 App 内权益，第三方调用存在账号风控与版权风险；无源曲目已可通过「用酷狗音乐播放」直达官方 App。
-          </Text>
-        </View>
-
-        <Text style={[styles.footer, { color: colors.textMuted }]}>
-          予音 Yuune · 本地优先的个人音乐播放器
-        </Text>
       </ScrollView>
 
       <ActionSheet
@@ -212,7 +237,6 @@ export function AboutScreen() {
         actions={[
           {
             label: '我已知悉并同意免责声明',
-            hint: '仅用于功能测试，与开发者无关',
             onPress: () => {
               setDisclaimerVisible(false);
               updateSettings(prev => ({
@@ -241,17 +265,29 @@ const styles = StyleSheet.create({
   },
   brandBlock: {
     alignItems: 'center',
-    paddingVertical: space[18],
+    paddingVertical: space[16],
     gap: space[8],
   },
-  brandName: { fontSize: 20, fontWeight: '800', letterSpacing: 0.6 },
-  versionText: { fontSize: 12 },
+  brandName: { fontSize: 22, fontWeight: '800', letterSpacing: 0.6 },
+  versionText: { fontSize: 14 },
   card: {
     borderRadius: radius[24],
     borderWidth: StyleSheet.hairlineWidth,
     padding: space[16],
-    gap: space[10],
+    gap: space[12],
   },
+  cardTitle: { fontSize: 16, fontWeight: '800' },
+  intro: { fontSize: 14, lineHeight: 22 },
+  infoList: { gap: space[6] },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: space[8],
+  },
+  infoLabel: { fontSize: 14 },
+  infoValue: { fontSize: 14, fontWeight: '600' },
+  repoLink: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -265,28 +301,22 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   rowTitle: { fontSize: 15, fontWeight: '700' },
-  rowHint: { fontSize: 12 },
+  rowHint: { fontSize: 14 },
   badge: {
     width: 8,
     height: 8,
     borderRadius: 4,
     backgroundColor: '#ef4444',
   },
-  desc: { fontSize: 12, lineHeight: 19 },
   actionStack: { gap: space[8] },
   ignoreButton: { alignItems: 'center', paddingVertical: space[6] },
-  ignoreText: { fontSize: 13, fontWeight: '600' },
-  releaseNotes: { fontSize: 11, lineHeight: 17 },
+  ignoreText: { fontSize: 14, fontWeight: '600' },
+  releaseNotes: { fontSize: 13, lineHeight: 20 },
   disclaimerBox: {
     borderRadius: radius[14],
     padding: space[12],
-    gap: space[4],
+    gap: space[6],
   },
-  disclaimerTitle: { fontSize: 13, fontWeight: '700' },
-  disclaimerText: { fontSize: 11, lineHeight: 18 },
-  footer: {
-    fontSize: 11,
-    textAlign: 'center',
-    paddingVertical: space[16],
-  },
+  disclaimerTitle: { fontSize: 14, fontWeight: '700' },
+  disclaimerText: { fontSize: 13, lineHeight: 20 },
 });

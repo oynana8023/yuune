@@ -7,8 +7,8 @@ import React, {
 } from 'react';
 import { useColorScheme } from 'react-native';
 import { useSettings } from '../core/settings/SettingsProvider';
-import { ensureAccentForMode, pickOnColor, withAlpha } from './color';
-import { palette, type ThemeColors, type ThemeMode } from './tokens';
+import { buildThemeColors } from './themeColors';
+import type { ThemeColors, ThemeMode } from './tokens';
 
 export interface ThemeValue {
   mode: ThemeMode;
@@ -20,24 +20,6 @@ export interface ThemeValue {
 }
 
 const ThemeContext = createContext<ThemeValue | null>(null);
-
-function buildColors(
-  mode: ThemeMode,
-  dynamicAccent: string | null,
-): ThemeColors {
-  const base = palette[mode];
-  if (!dynamicAccent) {
-    return { ...base };
-  }
-  const accent = ensureAccentForMode(dynamicAccent, mode);
-  return {
-    ...base,
-    accent,
-    accentSoft: withAlpha(accent, mode === 'dark' ? 0.2 : 0.16),
-    accentGlow: withAlpha(accent, mode === 'dark' ? 0.36 : 0.3),
-    onAccent: pickOnColor(accent),
-  };
-}
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const { settings } = useSettings();
@@ -55,12 +37,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const dynamicColorEnabled = settings.appearance.dynamicColor;
   const reducedMotion = settings.appearance.reducedMotion;
 
-  const colors = useMemo(() => {
-    if (!dynamicColorEnabled || !dynamicAccent) {
-      return { ...palette[mode] };
-    }
-    return buildColors(mode, dynamicAccent);
-  }, [mode, dynamicAccent, dynamicColorEnabled]);
+  const backdropTheme = settings.appearance.backdropTheme;
+  const colors = useMemo(
+    () =>
+      buildThemeColors(
+        mode,
+        backdropTheme,
+        dynamicColorEnabled ? dynamicAccent : null,
+      ),
+    [mode, backdropTheme, dynamicAccent, dynamicColorEnabled],
+  );
 
   const setDynamicAccent = useCallback((hex: string | null) => {
     setDynamicAccentState(hex);

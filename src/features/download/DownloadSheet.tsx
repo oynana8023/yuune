@@ -91,10 +91,6 @@ export function DownloadSheet({
   return (
     <BottomSheet visible={visible} title="下载音频" onClose={onClose}>
       <View style={styles.body}>
-        <Text style={[styles.hint, { color: colors.textMuted }]}>
-          已匹配音源可直接下载到手机 Music/Yuune 目录；歌名与歌手可先修改。
-        </Text>
-
         <Text style={[styles.label, { color: colors.text }]}>歌名</Text>
         <TextInput
           value={title}
@@ -127,9 +123,10 @@ export function DownloadSheet({
           ]}
         />
 
-        <Text style={[styles.label, { color: colors.text }]}>音质</Text>
         {qualities.length > 1 ? (
-          <View style={styles.qualityRow}>
+          <>
+            <Text style={[styles.label, { color: colors.text }]}>音质</Text>
+            <View style={styles.qualityRow}>
             {qualities.map(option => {
               const active = option.value === quality;
               return (
@@ -160,12 +157,9 @@ export function DownloadSheet({
                 </Pressable>
               );
             })}
-          </View>
-        ) : (
-          <Text style={[styles.hint, { color: colors.textMuted }]}>
-            当前音源仅提供标准音质，无需选择
-          </Text>
-        )}
+            </View>
+          </>
+        ) : null}
 
         <View
           style={[
@@ -181,9 +175,6 @@ export function DownloadSheet({
             {fileName}
           </Text>
         </View>
-        <Text style={[styles.hint, { color: colors.textMuted }]}>
-          格式按音频实际内容标准化（常见为 MP3），可在设置 → 下载管理查看并打开所在文件夹。
-        </Text>
 
         {error ? (
           <Text style={[styles.errorText, { color: colors.danger }]}>
@@ -210,8 +201,7 @@ export function DownloadSheet({
 
 const styles = StyleSheet.create({
   body: { gap: space[8], paddingBottom: space[10] },
-  hint: { fontSize: 12, lineHeight: 18 },
-  label: { fontSize: 13, fontWeight: '700', marginTop: space[6] },
+  label: { fontSize: 14, fontWeight: '700', marginTop: space[6] },
   input: {
     borderRadius: radius[14],
     borderWidth: StyleSheet.hairlineWidth,
@@ -239,7 +229,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     marginTop: space[6],
   },
-  fileName: { flex: 1, fontSize: 13, fontWeight: '600' },
-  errorText: { fontSize: 12, color: '#ef4444' },
+  fileName: { flex: 1, fontSize: 14, fontWeight: '600' },
+  errorText: { fontSize: 13 },
   spinner: { marginTop: space[6] },
 });

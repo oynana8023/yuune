@@ -41,7 +41,6 @@ type MatchFilter = 'all' | 'matched' | 'unmatched';
 
 interface SectionItem {
   title: string;
-  hint?: string;
   tracks: Track[];
 }
 
@@ -107,7 +106,6 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
             ? [
                 {
                   title: `未匹配 · ${unmatched.length} 首`,
-                  hint: '点击可唤起原平台播放',
                   tracks: unmatched,
                 },
               ]
@@ -119,7 +117,6 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
               filter === 'matched'
                 ? `已匹配 · ${matched.length} 首`
                 : `未匹配 · ${unmatched.length} 首`,
-            hint: filter === 'unmatched' ? '点击可唤起原平台播放' : undefined,
             tracks: filter === 'matched' ? matched : unmatched,
           },
         ];
@@ -386,13 +383,6 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
               <Text style={[styles.sectionTitle, { color: colors.text }]}>
                 {section.title}
               </Text>
-              {section.hint ? (
-                <Text
-                  style={[styles.sectionHint, { color: colors.textMuted }]}
-                >
-                  {section.hint}
-                </Text>
-              ) : null}
             </View>
           )}
           renderItem={({ item: track }) => {
@@ -457,8 +447,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
         onClose={() => setDeleteVisible(false)}
         actions={[
           {
-            label: '确认删除',
-            hint: '不可恢复',
+            label: '确认删除（不可恢复）',
             danger: true,
             onPress: () => {
               deletePlaylist(playlist.id);
@@ -485,12 +474,9 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
             </Text>
           ) : matchResult?.aborted ? (
             <Text style={[styles.resultNote, { color: colors.textMuted }]}>
-              已手动取消，未匹配曲目可在下方继续处理
+              已取消
             </Text>
           ) : null}
-          <Text style={[styles.resultNote, { color: colors.textMuted }]}>
-            未匹配曲目已单独分组，点击可用原平台播放或重新匹配音源
-          </Text>
           {unmatched.length > 0 ? (
             <View style={styles.resultList}>
               {unmatched.slice(0, 40).map(track => (
@@ -591,7 +577,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: space[8],
   },
-  heroStat: { fontSize: 12 },
+  heroStat: { fontSize: 13 },
   matchCard: {
     borderRadius: radius[18],
     borderWidth: StyleSheet.hairlineWidth,
@@ -605,7 +591,7 @@ const styles = StyleSheet.create({
     gap: space[8],
   },
   matchTitle: { flex: 1, fontSize: 14, fontWeight: '700' },
-  matchHint: { fontSize: 11 },
+  matchHint: { fontSize: 13 },
   cancelLink: { paddingHorizontal: space[6], paddingVertical: space[4] },
   cancelText: { fontSize: 13, fontWeight: '600' },
   progressTrack: {
@@ -631,11 +617,10 @@ const styles = StyleSheet.create({
     paddingTop: space[14],
     paddingBottom: space[6],
   },
-  sectionTitle: { fontSize: 14, fontWeight: '800' },
-  sectionHint: { fontSize: 11 },
+  sectionTitle: { fontSize: 15, fontWeight: '800' },
   resultBox: { gap: space[10], paddingBottom: space[10] },
   resultHeadline: { fontSize: 16, fontWeight: '800' },
-  resultNote: { fontSize: 12, lineHeight: 18 },
+  resultNote: { fontSize: 13, lineHeight: 20 },
   resultList: {
     maxHeight: 240,
     gap: space[4],

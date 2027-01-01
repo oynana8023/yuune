@@ -150,7 +150,7 @@ const styles = StyleSheet.create({
   summary: {
     flex: 1,
     textAlign: 'right',
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '500',
     marginRight: space[2],
   },

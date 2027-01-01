@@ -620,7 +620,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   rowHint: {
-    fontSize: 12,
+    fontSize: 13,
     marginLeft: space[12],
   },
   createRow: {

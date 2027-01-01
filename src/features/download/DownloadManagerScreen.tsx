@@ -108,7 +108,6 @@ export function DownloadManagerScreen() {
           <EmptyState
             icon="file"
             title="还没有下载歌曲"
-            description="在曲目菜单或播放页点「下载音频」，即可把已匹配的音频保存到手机 Music/Yuune 目录"
             actionLabel="打开下载文件夹"
             onAction={() => void handleOpenFolder()}
           />
@@ -182,12 +181,6 @@ export function DownloadManagerScreen() {
                     {QUALITY_LABELS[item.quality] ?? '标准'} ·{' '}
                     {formatSize(item.size)}
                   </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.rowPath, { color: colors.textMuted }]}
-                  >
-                    {item.path}
-                  </Text>
                 </View>
               </Pressable>
               <Pressable
@@ -210,8 +203,7 @@ export function DownloadManagerScreen() {
         onClose={() => setClearVisible(false)}
         actions={[
           {
-            label: '确认清空',
-            hint: '将删除手机里已下载的音频文件，不可恢复',
+            label: '确认清空（不可恢复）',
             danger: true,
             onPress: () => {
               setClearVisible(false);
@@ -264,8 +256,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rowInfo: { flex: 1, gap: space[2] },
-  rowTitle: { fontSize: 14, fontWeight: '700' },
-  rowSub: { fontSize: 11 },
-  rowPath: { fontSize: 10, opacity: 0.8 },
+  rowTitle: { fontSize: 15, fontWeight: '700' },
+  rowSub: { fontSize: 13 },
   deleteButton: { padding: space[8] },
 });

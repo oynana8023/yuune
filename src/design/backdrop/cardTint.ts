@@ -36,13 +36,17 @@ export function cardTint(
   const ink = mode === 'dark'
     ? mixHex(tint.primary, '#FFFFFF', 0.42)
     : mixHex(tint.primary, '#201B17', 0.38);
+  // 与 buildThemeColors 的 surface 同源，避免分组卡片与弹层/按钮出现色差
+  const wash = mode === 'dark'
+    ? mixHex(tint.veil, base, 0.58)
+    : mixHex(tint.veil, base, 0.22);
   return {
     decor: tint.primary,
     decorAlt: tint.secondary,
     washOpacity: mode === 'dark' ? 0.16 : 0.11,
-    wash: mixHex(base, tint.primary, mode === 'dark' ? 0.14 : 0.09),
+    wash,
     ink,
-    inkSoft: mixHex(base, tint.primary, mode === 'dark' ? 0.24 : 0.16),
+    inkSoft: mixHex(wash, tint.primary, mode === 'dark' ? 0.18 : 0.12),
   };
 }
 

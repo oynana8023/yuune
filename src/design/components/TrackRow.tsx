@@ -190,16 +190,16 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   badgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.3,
   },
   subtitle: {
     marginTop: 3,
-    fontSize: 12,
+    fontSize: 13,
   },
   duration: {
-    fontSize: 12,
+    fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
   more: {

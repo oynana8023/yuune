@@ -801,8 +801,7 @@ export function SettingsScreen() {
         onClose={() => setClearVisible(false)}
         actions={[
           {
-            label: '确认清空',
-            hint: '不可恢复',
+            label: '确认清空（不可恢复）',
             danger: true,
             onPress: handleClearData,
           },
@@ -884,7 +883,7 @@ const styles = StyleSheet.create({
     gap: space[10],
     minHeight: 54,
   },
-  entrySummary: { fontSize: 12 },
+  entrySummary: { fontSize: 13 },
   updateBadge: {
     width: 8,
     height: 8,

@@ -192,11 +192,11 @@ describe('危险操作二次确认', () => {
     const playlist = read('src/features/playlist/PlaylistScreen.tsx');
     const plugins = read('src/features/plugins/PluginsScreen.tsx');
     expect(playlist).toContain('deleteVisible');
-    expect(playlist).toContain("label: '确认删除'");
+    expect(playlist).toContain("label: '确认删除（不可恢复）'");
     expect(plugins).toContain('removeTarget');
-    expect(plugins).toContain("label: '确认卸载'");
+    expect(plugins).toContain("label: '确认卸载（不可恢复）'");
     [playlist, plugins].forEach(source => {
-      expect(source).toContain("hint: '不可恢复'");
+      expect(source).not.toContain('hint:');
     });
   });
 });

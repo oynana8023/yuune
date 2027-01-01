@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.69.0（versionCode 69）· 音源 B站 v4.6.2 / 酷我 v1.0.0（默认关闭，需确认免责声明后启用）· 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.70.0（versionCode 70）· 音源 B站 v4.6.2 / 酷我 v1.0.0（默认关闭，需确认免责声明后启用）· 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -116,6 +116,14 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.35 全站 UI 主题一致性与文案层级（v0.70.0）
+
+- **容器主题化**：新增 `src/design/themeColors.ts` 的 `buildThemeColors(mode, backdropTheme, dynamicAccent)`，由 `dockTint` 的场景 `veil` 与 `primary` 推导 `background / surface / surfaceAlt / surfaceGlass / accent / border / scrim`；`ThemeProvider` 按当前背景主题实时生成色板，所有 80 处 `colors.surface` 引用自动跟随，不再出现固定纯白容器。
+- **零色差**：`cardTint().wash` 与 `buildThemeColors().surface` 使用同一公式，设置分组卡片、BottomSheet、下载弹窗、返回按钮、列表行完全同色系。
+- **可读性**：浅色 `textMuted` 加深至 `#5F564E`，深色 `#C2B8AD`；7 套主题 × 明暗模式下正文对比度 ≥ 7:1、次要文字与主题强调色 ≥ 4.5:1，`__tests__/themeConsistency.test.ts` 全量校验。
+- **关于 APP 重构**：补充应用简介、当前版本与项目地址；保留在线更新与内置测试音源开关及免责声明；移除面向用户的开发评测内容（酷狗概念版评测仅保留在本文档 §3.34）。
+- **文案层级**：删除下载弹窗、下载管理、歌单分组、确认弹层等处的解释性小字，危险确认将「不可恢复」直接并入按钮文案；元数据字号提升到 13px 以上。
 
 ### 3.34 酷狗概念版官方接口评测（v0.69.0 · 结论：不接入）
 
