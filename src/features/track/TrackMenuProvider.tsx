@@ -73,13 +73,19 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
   } = useLibrary();
   const { currentTrack, playNext, playTrack, replaceCurrentTrack, showNotice } =
     usePlayer();
-  const { findSourceCandidates, resolveTrack } = usePlugins();
+  const {
+    findSourceCandidates,
+    findManualFallbackCandidates,
+    manualFallbackName,
+    resolveTrack,
+  } = usePlugins();
 
   const [target, setTarget] = useState<MenuTarget | null>(null);
   const [visible, setVisible] = useState(false);
   const [submenu, setSubmenu] = useState<Submenu>('main');
   const [candidates, setCandidates] = useState<Track[] | null>(null);
   const [sourceLoading, setSourceLoading] = useState(false);
+  const [fallbackLoading, setFallbackLoading] = useState(false);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [searchKeyword, setSearchKeyword] = useState('');
@@ -91,6 +97,8 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
     setSubmenu('main');
     setCandidates(null);
     setSourceError(null);
+    setSourceLoading(false);
+    setFallbackLoading(false);
     setBusyId(null);
   }, []);
 
@@ -107,6 +115,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
     setCandidates(null);
     setSourceError(null);
     setSourceLoading(false);
+    setFallbackLoading(false);
     setBusyId(null);
     setNewPlaylistName('');
     setVisible(true);
@@ -128,6 +137,30 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [findSourceCandidates],
+  );
+
+  /**
+   * 手动兜底：只由用户点击触发，每次点击至多一轮网易云搜索请求，
+   * 不自动重试、不自动连续调用，避免触发风控。
+   */
+  const loadManualFallback = useCallback(
+    async (track: Track, keyword?: string) => {
+      setFallbackLoading(true);
+      setSourceError(null);
+      setCandidates(null);
+      try {
+        const list = await findManualFallbackCandidates(track, keyword);
+        setCandidates(list);
+      } catch (error) {
+        setSourceError(
+          error instanceof Error ? error.message : '兜底搜索失败，请稍后再试',
+        );
+        setCandidates([]);
+      } finally {
+        setFallbackLoading(false);
+      }
+    },
+    [findManualFallbackCandidates],
   );
 
   /** 进入换源子菜单时用默认关键词预填输入框，用户可改词重搜 */
@@ -249,6 +282,8 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
       : targetTrack?.source === 'pending'
       ? '重新匹配音源'
       : '同歌换源';
+
+  const fallbackLabel = `${manualFallbackName ?? '网易云公开音源'} · 手动兜底`;
 
   const renderRow = (
     label: string,
@@ -518,13 +553,47 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
               <PrimaryButton
                 label="搜索"
                 compact
-                disabled={!searchKeyword.trim() || sourceLoading}
+                disabled={
+                  !searchKeyword.trim() || sourceLoading || fallbackLoading
+                }
                 onPress={() => {
                   void loadCandidates(targetTrack, searchKeyword.trim());
                 }}
               />
             </View>
-            {sourceLoading ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={fallbackLabel}
+              disabled={fallbackLoading || sourceLoading}
+              onPress={() => {
+                void loadManualFallback(
+                  targetTrack,
+                  searchKeyword.trim() || undefined,
+                );
+              }}
+              style={({ pressed }) => [
+                styles.fallbackRow,
+                {
+                  borderColor: colors.border,
+                  opacity:
+                    pressed || fallbackLoading || sourceLoading ? 0.6 : 1,
+                },
+              ]}
+            >
+              <Icon name="swap" size={18} color={colors.accent} />
+              <View style={styles.sourceInfo}>
+                <Text style={[styles.rowLabel, { color: colors.text }]}>
+                  {fallbackLabel}
+                </Text>
+                <Text style={[styles.rowHint, { color: colors.textMuted }]}>
+                  仅手动触发，每次只搜一轮，避免风控
+                </Text>
+              </View>
+              {fallbackLoading ? (
+                <ActivityIndicator size="small" color={colors.accent} />
+              ) : null}
+            </Pressable>
+            {sourceLoading || fallbackLoading ? (
               <View style={styles.loadingBox}>
                 <ActivityIndicator color={colors.accent} />
                 <Text style={[styles.blank, { color: colors.textMuted }]}>
@@ -690,5 +759,15 @@ const styles = StyleSheet.create({
   sourceInfo: {
     flex: 1,
     marginLeft: space[12],
+  },
+  fallbackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius[16],
+    paddingHorizontal: space[12],
+    paddingVertical: space[12],
+    minHeight: 56,
+    marginBottom: space[12],
   },
 });

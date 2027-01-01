@@ -68,6 +68,12 @@ export interface InstalledPlugin {
   engine?: PluginEngine;
   /** 是否为随 App 内置的第一方音源 */
   builtin?: boolean;
+  /**
+   * 手动兜底音源（如网易云公开音源）：
+   * 不参与自动搜索 / 自动匹配 / 自动取词，只在用户手动触发兜底时调用，
+   * 避免批量自动请求第三方接口触发风控。
+   */
+  manualOnly?: boolean;
   yuuneSource?: string;
   musicFreeSource?: string;
   musicFreeMeta?: MusicFreePluginMeta;

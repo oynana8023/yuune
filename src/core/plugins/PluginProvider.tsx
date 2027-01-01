@@ -71,6 +71,15 @@ const VALID_CAPABILITIES: readonly PluginCapability[] = [
   'collection',
 ];
 
+interface PluginSearchOptions {
+  /**
+   * true：只搜手动兜底音源（网易云公开音源）；
+   * false / 缺省：只搜自动音源，手动兜底音源不参与，
+   * 避免自动匹配、换源搜索、搜索页每首都打到网易云触发风控。
+   */
+  manualOnly?: boolean;
+}
+
 /**
  * 已安装插件记录的运行时校验：缺少 manifest.capabilities 数组、引擎源码缺失等
  * 半残数据直接丢弃，避免搜索页读 manifest.capabilities.includes 时崩溃。
@@ -178,6 +187,7 @@ function sanitizeInstalledPlugin(value: unknown): InstalledPlugin | null {
     source: typeof value.source === 'string' ? value.source : undefined,
     engine,
     builtin: value.builtin === true,
+    manualOnly: value.manualOnly === true,
     yuuneSource,
     musicFreeSource,
     musicFreeMeta,
@@ -212,7 +222,9 @@ async function syncBuiltinPlugins(
       existing.engine === 'yuune' &&
       existing.builtin &&
       existing.manifest.version === builtin.version &&
-      existing.yuuneSource === builtin.source
+      existing.yuuneSource === builtin.source &&
+      // manualOnly 策略变化（如网易云音源改为手动触发）也要重新同步内置记录
+      existing.manualOnly === builtin.manualOnly
     ) {
       continue;
     }
@@ -225,6 +237,7 @@ async function syncBuiltinPlugins(
         source: builtin.label,
         engine: 'yuune',
         builtin: true,
+        manualOnly: builtin.manualOnly,
         yuuneSource: builtin.source,
       };
       next = existing
@@ -246,7 +259,11 @@ interface PluginContextValue {
   installFromFile: () => Promise<InstalledPlugin | null>;
   removePlugin: (id: string) => void;
   setPluginEnabled: (id: string, enabled: boolean) => void;
-  searchPlugins: (keyword: string, page?: number) => Promise<PluginSearchGroup[]>;
+  searchPlugins: (
+    keyword: string,
+    page?: number,
+    opts?: PluginSearchOptions,
+  ) => Promise<PluginSearchGroup[]>;
   /** 合集二级页：拉取合集内的全部曲目（目前由 YSP 音源提供） */
   fetchCollection: (track: Track) => Promise<Track[]>;
   resolveTrack: (track: Track) => Promise<Track>;
@@ -257,6 +274,16 @@ interface PluginContextValue {
   findBestMatch: (track: Track) => Promise<Track | null | undefined>;
   cacheRevision: number;
   findSourceCandidates: (track: Track, keyword?: string) => Promise<Track[]>;
+  /**
+   * 手动兜底搜索：只调用手动音源（如网易云公开音源），
+   * 由用户在换源/重新匹配面板显式点击触发，绝不自动调用。
+   */
+  findManualFallbackCandidates: (
+    track: Track,
+    keyword?: string,
+  ) => Promise<Track[]>;
+  /** 第一个已启用的手动兜底音源名称（用于面板按钮文案），无则 null */
+  manualFallbackName: string | null;
   resetPlugins: () => void;
 }
 
@@ -444,10 +471,23 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   );
 
   const searchPlugins = useCallback(
-    async (keyword: string, page = 1): Promise<PluginSearchGroup[]> => {
+    async (
+      keyword: string,
+      page = 1,
+      opts?: PluginSearchOptions,
+    ): Promise<PluginSearchGroup[]> => {
       const safePage = Math.max(1, Math.round(page));
+      const manualOnlyMode = opts?.manualOnly === true;
       const providers: PluginSearchProvider[] = pluginsRef.current
-        .filter(item => item.enabled && pluginSupports(item.manifest, 'search'))
+        .filter(item => {
+          if (!item.enabled || !pluginSupports(item.manifest, 'search')) {
+            return false;
+          }
+          // 手动兜底音源默认完全排除出自动流程，只响应显式手动请求
+          return manualOnlyMode
+            ? item.manualOnly === true
+            : item.manualOnly !== true;
+        })
         .map(item => ({
           pluginId: item.manifest.id,
           pluginName: item.manifest.name,
@@ -699,7 +739,15 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
 
       const keywords = buildSearchKeywords(track);
       const lyricPlugins = pluginsRef.current
-        .filter(item => item.enabled && pluginSupports(item.manifest, 'lyrics'))
+        .filter(
+          item =>
+            item.enabled &&
+            pluginSupports(item.manifest, 'lyrics') &&
+            // 手动兜底音源不参与自动取词，只服务它自己音源出的歌（用户手动选过的）
+            (item.manualOnly !== true ||
+              (track.source === 'plugin' &&
+                track.pluginId === item.manifest.id)),
+        )
         .sort((a, b) => {
           const aScore =
             track.source === 'plugin' && a.manifest.id === track.pluginId
@@ -819,6 +867,35 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     [searchPlugins],
   );
 
+  /**
+   * 手动兜底：只搜索手动音源（网易云公开音源），由用户显式点击触发。
+   * 每次触发至多一轮搜索请求，不做任何自动重试 / 连续调用，降低风控风险。
+   */
+  const findManualFallbackCandidates = useCallback(
+    async (track: Track, keyword?: string): Promise<Track[]> => {
+      const query = (
+        keyword ?? `${track.title} ${
+          track.artist === '未知歌手' ? '' : track.artist
+        }`.trim()
+      ).trim();
+      if (!query) {
+        return [];
+      }
+      const groups = await searchPlugins(query, 1, { manualOnly: true });
+      return pickSourceCandidates(groups, track).filter(
+        item => item.id !== track.id,
+      );
+    },
+    [searchPlugins],
+  );
+
+  const manualFallbackName = useMemo(() => {
+    const found = plugins.find(
+      item => item.enabled && item.manualOnly === true,
+    );
+    return found ? found.manifest.name : null;
+  }, [plugins]);
+
   const resetPlugins = useCallback(() => {
     clearPluginCaches();
     commitPlugins([]);
@@ -842,6 +919,8 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       findBestMatch,
       cacheRevision,
       findSourceCandidates,
+      findManualFallbackCandidates,
+      manualFallbackName,
       resetPlugins,
     }),
     [
@@ -861,6 +940,8 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       findBestMatch,
       cacheRevision,
       findSourceCandidates,
+      findManualFallbackCandidates,
+      manualFallbackName,
       resetPlugins,
     ],
   );
