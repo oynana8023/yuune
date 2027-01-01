@@ -562,3 +562,46 @@ npm test
 | 工程基线 | 9.5 | 9.5 | 379 项测试、typecheck/lint/原生编译通过 |
 
 **综合：9.5 / 10**。剩余扣分：后台匹配依赖进程存活（系统强行停掉应用后不会自动续跑）；翻唱识别基于标题标记，标题完全不写「翻唱」的纯换声翻唱仍可能靠时长+简介命中，需用户手动换源；匹配并发仍保持串行以规避音源风控，超大歌单全量匹配仍需数分钟（但有通知进度可后台等待）。
+
+## 15. v0.79.0 发现页字标、长列表流畅度与封面回退链路
+
+### 15.1 发现页品牌字标（取代大号「予音」）
+
+- 新增 `src/design/components/BrandWordmark.tsx`：以 slogan「你喜欢音乐，我喜欢你～」为主体做错落排版字标——小字「你喜欢 / 我喜欢」与大字「音乐 / 你」形成字重与字号对比，「音乐」下方配细波浪线，尾随一枚空心心形。
+- 上叠一行极简时段问候（早上好 / 中午好 / 下午好 / 晚上好 / 夜深了）+ 6~7 字心情短句，按时段纯函数 `greetingForHour` 生成，60 秒检查一次且仅在跨时段时 setState；保留大面积留白，不堆砌装饰。
+- 发现页 `MusicScreen` 移除 30px 粗体「予音」标题，Logo 34px 保持不变，搜索按钮沿字标顶部对齐。启动页 / 侧栏 / 关于页仍用规范品牌名「予音」。
+
+### 15.2 300 首歌单滑动卡顿根因与优化
+
+| 根因 | 修复 |
+|---|---|
+| `renderItem` 每行 `list.findIndex` 扫全表（300 行 × 可见单元格） | `indexById` Map `useMemo` O(1) 取序号 |
+| `extraData` 绑定 `progress?.done`，后台每匹配完一首就令整个列表全量重渲染 | 移除进度字段，只保留 `currentTrack?.id \| filter` |
+| `summary` / `groupTracksByMatch` / `buildPlaylistSections` 每次渲染重算 | 全部按 `list` / `filter` 做 `useMemo` |
+| `TrackRow` 与 `Cover` 无 memo，行回调每次新建 | 两者 `React.memo`；行回调按曲目引用缓存，滚动与进度更新期间引用稳定 |
+| VirtualizedList 默认预渲染窗口过大（windowSize=21） | 歌单 / 曲库 / 合集 / 搜索列表统一 `initialNumToRender=10`、`maxToRenderPerBatch=10`、`windowSize=7`、`updateCellsBatchingPeriod=50`、`removeClippedSubviews` |
+| 装饰占位样式每行重建 6 个对象与 `withAlpha` 计算 | `Cover` 用 `useMemo` 缓存占位样式；失效图片 5 分钟 TTL 缓存，避免死链反复解码 |
+| 全局背景 300+ 矢量节点随任意父组件状态重算 | `AmbientBackdrop` 用 `React.memo` 隔离 |
+
+### 15.3 封面回退链路（用回导入平台原始封面）
+
+- 根因：`applyPendingResolution` 用 `...resolved` 展开，B 站等 UGC 音源搜索结果无封面时会把导入时 `song.cover` 抹成 `undefined`，于是首字占位。
+- `Track` 新增 `originCoverUri`（导入时保存，永不覆盖）；`Playlist` 新增 `artworkUri`（保存分享歌单自带封面）；`validation.ts` 同步持久化校验。
+- `applyPendingResolution` / `PluginProvider.resolveTrack` / `LibraryProvider.applyTrackUpdate` 三层保护：音源封面优先，缺失时回退导入封面；`Cover` 新增 `fallbackUri` 双候选加载。
+- 新增 `resolvePlaylistCover`（WeakMap 按歌单引用缓存），音乐页 / 我的页 / 歌单页封面统一按「歌单自带封面 > 曲目当前封面 > 曲目导入原始封面 > 首字」展示；`LibraryProvider.applyTrackUpdate` 只重建包含该曲目的歌单，避免其它歌单封面缓存失效。
+
+### 15.4 回归测试
+
+新增 `__tests__/v079Polish.test.ts`（9 项）：时段问候 24 小时边界、字标样式契约、封面保留与优先级、持久化字段、导入链路、长列表窗口化与 memo 契约。测试总数 379 → 388 项全绿。
+
+### 15.5 自评（满分 10）
+
+| 维度 | v0.78 | v0.79 | 说明 |
+|---|---|---|---|
+| 视觉设计 | 9.2 | 9.7 | slogan 字标 + 时段问候取代大字标题，克制留白、不杂乱 |
+| 长列表流畅度 | 8.0 | 9.6 | 消除 O(N) 查找与进度触发的全表重渲染，窗口化 + 单元格 memo |
+| 封面完整度 | 7.5 | 9.5 | 导入平台原始封面全程保留，音源无封面时自动回退 |
+| 交互响应 | 9.0 | 9.5 | 背景 memo 化、仅重建受影响歌单、失效图 5 分钟 TTL |
+| 工程基线 | 9.5 | 9.6 | 388 项测试、typecheck/lint/原生双包编译通过 |
+
+**综合：9.6 / 10**。剩余扣分：`removeClippedSubviews` 在极少数定制 ROM 上可能出现滚动瞬间空白单元格；导入平台若本身未返回封面或封面带强防盗链，仍会回退到首字占位；首字占位本身视觉较朴素，后续可考虑按歌名字母/主题色生成渐变纹理。

@@ -703,7 +703,11 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.content}
-            initialNumToRender={16}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={7}
+            updateCellsBatchingPeriod={50}
+            removeClippedSubviews
             scrollEventThrottle={16}
             onScroll={event => {
               const offset = event.nativeEvent.contentOffset?.y ?? 0;

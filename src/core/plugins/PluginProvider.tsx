@@ -620,14 +620,24 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       // 搜索结果里的曲目还没有可播放地址（B站要再走一次 playurl 解析），
       // 继续走插件解析拿到直链；只匹配到曲目信息不解析的话会永远报「未找到可播放音源」
       const resolved = await resolvePluginTrack(matched);
+      // 搜索命中的封面可能比 playurl 解析结果更完整，先并起来再交给回填
+      const enriched = resolved.artworkUri
+        ? resolved
+        : { ...resolved, artworkUri: matched.artworkUri };
       logInfo(
         'Plugin/resolve',
         `播放时按需匹配成功 | ${describeTrack(track)} -> ${describeTrack(resolved)}`,
       );
       // 沿用待匹配曲目的 id，并保留导入时的歌名/歌手；歌单、收藏、播放队列用同一 id 对齐
-      return applyPendingResolution(track, resolved);
+      return applyPendingResolution(track, enriched);
     }
-    return resolvePluginTrack(track);
+    const resolved = await resolvePluginTrack(track);
+    // 播放解析不得抹掉曲目已有的原始封面（导入平台 / 本地标签）
+    return {
+      ...resolved,
+      artworkUri: resolved.artworkUri || track.artworkUri,
+      originCoverUri: resolved.originCoverUri || track.originCoverUri,
+    };
   }, [findPendingMatch, resolvePluginTrack]);
 
   const findBestMatch = useCallback(

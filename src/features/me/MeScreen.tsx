@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
+import { resolvePlaylistCover } from '../../core/library/playlistCover';
 import { usePlugins } from '../../core/plugins/PluginProvider';
-import { withAlpha } from '../../design/color';
 import { floatingText } from '../../design/floatingText';
 import { useCardTint } from '../../design/backdrop/cardTint';
+import { Cover } from '../../design/components/Cover';
 import { Icon, type IconName } from '../../design/components/Icon';
 import { PromptModal } from '../../design/components/PromptModal';
 import { contentMaxWidth, radius, space } from '../../design/tokens';
@@ -229,7 +230,9 @@ export function MeScreen() {
             </Text>
           </View>
         ) : (
-          playlists.map(playlist => (
+          playlists.map(playlist => {
+            const cover = resolvePlaylistCover(playlist);
+            return (
             <Pressable
               key={playlist.id}
               accessibilityRole="button"
@@ -248,22 +251,14 @@ export function MeScreen() {
                 },
               ]}
             >
-              <View
-                style={[
-                  styles.playlistCover,
-                  { backgroundColor: cardTint.inkSoft },
-                ]}
-              >
-                <View
-                  pointerEvents="none"
-                  style={[
-                    styles.playlistBlob,
-                    { backgroundColor: withAlpha(cardTint.ink, 0.2) },
-                  ]}
+              <View style={styles.playlistCover}>
+                <Cover
+                  uri={cover.uri}
+                  fallbackUri={cover.fallbackUri}
+                  title={playlist.name}
+                  size={50}
+                  borderRadius={radius[16]}
                 />
-                <Text style={[styles.playlistLetter, { color: cardTint.ink }]}>
-                  {playlist.name.slice(0, 1)}
-                </Text>
               </View>
               <View style={styles.playlistInfo}>
                 <Text
@@ -282,7 +277,8 @@ export function MeScreen() {
               </View>
               <Icon name="chevronRight" size={16} color={colors.textMuted} />
             </Pressable>
-          ))
+            );
+          })
         )}
       </ScrollView>
 

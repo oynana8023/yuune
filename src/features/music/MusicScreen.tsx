@@ -9,12 +9,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
+import { resolvePlaylistCover } from '../../core/library/playlistCover';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
 import { withAlpha } from '../../design/color';
 import { floatingText } from '../../design/floatingText';
 import { useCardTint } from '../../design/backdrop/cardTint';
 import { BrandLogo } from '../../design/components/BrandLogo';
+import { BrandWordmark } from '../../design/components/BrandWordmark';
 import { Cover } from '../../design/components/Cover';
 import { EqualizerBars } from '../../design/components/EqualizerBars';
 import { Icon } from '../../design/components/Icon';
@@ -94,10 +96,8 @@ export function MusicScreen() {
       >
         <View style={styles.header}>
           <View style={styles.brandCol}>
-            <View style={styles.brandRow}>
-              <BrandLogo size={34} />
-              <Text style={[styles.brand, { color: colors.text }]}>予音</Text>
-            </View>
+            <BrandLogo size={34} />
+            <BrandWordmark />
           </View>
           <Pressable
             accessibilityRole="button"
@@ -407,7 +407,9 @@ export function MusicScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.horizontalList}
             >
-              {playlists.map(playlist => (
+              {playlists.map(playlist => {
+                const cover = resolvePlaylistCover(playlist);
+                return (
                 <Pressable
                   key={playlist.id}
                   accessibilityRole="button"
@@ -426,36 +428,14 @@ export function MusicScreen() {
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.playlistCover,
-                      { backgroundColor: cardTint.inkSoft },
-                    ]}
-                  >
-                    <View
-                      pointerEvents="none"
-                      style={[
-                        styles.playlistBlob,
-                        { backgroundColor: withAlpha(cardTint.ink, 0.2) },
-                      ]}
+                  <View style={styles.playlistCover}>
+                    <Cover
+                      uri={cover.uri}
+                      fallbackUri={cover.fallbackUri}
+                      title={playlist.name}
+                      size={112}
+                      borderRadius={radius[18]}
                     />
-                    <View
-                      pointerEvents="none"
-                      style={[
-                        styles.playlistSheen,
-                        {
-                          backgroundColor: withAlpha(
-                            '#FFFFFF',
-                            mode === 'dark' ? 0.08 : 0.34,
-                          ),
-                        },
-                      ]}
-                    />
-                    <Text
-                      style={[styles.playlistLetter, { color: cardTint.ink }]}
-                    >
-                      {playlist.name.slice(0, 1)}
-                    </Text>
                   </View>
                   <Text
                     numberOfLines={1}
@@ -471,7 +451,8 @@ export function MusicScreen() {
                       : `${playlist.tracks.length} 首`}
                   </Text>
                 </Pressable>
-              ))}
+                );
+              })}
             </ScrollView>
           </View>
         ) : null}
@@ -497,22 +478,15 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginBottom: space[24],
+    marginBottom: space[20],
   },
   brandCol: {
     flex: 1,
-  },
-  brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[10],
-  },
-  brand: {
-    fontSize: 30,
-    fontWeight: '800',
-    letterSpacing: 2,
   },
   searchPill: {
     flexDirection: 'row',
@@ -520,6 +494,7 @@ const styles = StyleSheet.create({
     gap: space[6],
     paddingHorizontal: space[4],
     minHeight: 42,
+    marginTop: space[4],
   },
   searchPillText: {
     fontSize: 13,
@@ -705,33 +680,8 @@ const styles = StyleSheet.create({
     padding: space[4],
   },
   playlistCover: {
-    width: '100%',
     height: 112,
-    borderRadius: radius[18],
     alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: space[8],
-    overflow: 'hidden',
-  },
-  playlistBlob: {
-    position: 'absolute',
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    top: -44,
-    right: -34,
-  },
-  playlistSheen: {
-    position: 'absolute',
-    width: 34,
-    height: 180,
-    borderRadius: radius.full,
-    left: 88,
-    top: -30,
-    transform: [{ rotate: '22deg' }],
-  },
-  playlistLetter: {
-    fontSize: 38,
-    fontWeight: '800',
   },
 });

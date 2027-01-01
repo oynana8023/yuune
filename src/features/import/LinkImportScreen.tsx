@@ -85,13 +85,18 @@ export function LinkImportScreen() {
           : 0,
         uri: '',
         artworkUri: song.cover,
-        // 记住导入来源（平台 + 曲 id + 原曲页）：
-        // 应用内音源都没有这首歌时，点击即可唤起对应官方 App 播放原曲
+        // 导入平台自带的封面永不参与匹配覆盖，作为音源无封面时的兜底
+        originCoverUri: song.cover,
+        // 记住导入来源（平台 + 曲 id + 原曲页）
         originPlatform: song.platform,
         originId: song.originId,
         originalUri: song.originalUri,
       }));
-      const playlist = createPlaylistWithTracks(baseName, tracks);
+      const playlist = createPlaylistWithTracks(
+        baseName,
+        tracks,
+        resolved.kind === 'playlist' ? resolved.cover : undefined,
+      );
       if (!playlist) {
         setError('创建歌单失败');
         return;

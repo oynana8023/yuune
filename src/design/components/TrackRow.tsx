@@ -22,7 +22,7 @@ interface TrackRowProps {
   onMore?: () => void;
 }
 
-export function TrackRow({
+function TrackRowImpl({
   track,
   index,
   active = false,
@@ -86,6 +86,7 @@ export function TrackRow({
       {showCover ? (
         <Cover
           uri={track.artworkUri}
+          fallbackUri={track.originCoverUri}
           title={track.title}
           size={48}
           borderRadius={radius[16]}
@@ -165,6 +166,9 @@ export function TrackRow({
     </Pressable>
   );
 }
+
+/** 曲目行：长歌单滚动时只重渲染真正变化的单元格 */
+export const TrackRow = React.memo(TrackRowImpl);
 
 const styles = StyleSheet.create({
   row: {

@@ -47,12 +47,17 @@ export function pendingErrorCode(error: unknown): string | undefined {
  * 只取音源的播放地址与关联信息，避免歌单被 UGC 视频标题覆盖。
  */
 export function applyPendingResolution(pending: Track, resolved: Track): Track {
+  // 导入平台自带的封面是真实专辑/歌单封面，B 站等 UGC 音源搜索结果常不带封面，
+  // 不能直接让 resolved 的空 artworkUri 把它抹掉；保留原始封面供展示层回退。
+  const originCoverUri = pending.originCoverUri || pending.artworkUri;
   return {
     ...resolved,
     id: pending.id,
     title: pending.title || resolved.title,
     artist: pending.artist || resolved.artist,
     album: pending.album || resolved.album,
+    artworkUri: resolved.artworkUri || originCoverUri,
+    originCoverUri,
     resolved: true,
     resolvedAt: resolved.resolvedAt ?? Date.now(),
     // 保留导入来源：即使已匹配到应用内音源，用户仍可一键回原平台播放；

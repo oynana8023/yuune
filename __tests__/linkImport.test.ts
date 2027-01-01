@@ -886,7 +886,7 @@ describe('播放时按需匹配', () => {
   it('自动匹配回填保留原待匹配 id 与导入时的歌名，歌单/队列/收藏三处对齐', () => {
     const { readFileSync } = require('fs');
     const plugins = readFileSync('src/core/plugins/PluginProvider.tsx', 'utf-8');
-    expect(plugins).toContain('applyPendingResolution(track, resolved)');
+    expect(plugins).toContain('applyPendingResolution(track, enriched)');
     // 搜索命中的只是曲目信息（B站搜索结果没有播放地址），必须继续解析拿到直链再回填
     expect(plugins).toContain('const resolved = await resolvePluginTrack(matched)');
     const resolveStart = plugins.indexOf('const resolvePluginTrack');

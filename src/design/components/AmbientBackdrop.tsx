@@ -360,7 +360,7 @@ function AmbientGlow({
  * 主题在「设置 → 外观 → 背景主题」里切换，深浅色各有一套完整配色；
  * 切换时新旧两层交叉淡入淡出，避免背景硬切造成的突兀感。
  */
-export function AmbientBackdrop({ intensity = 1 }: AmbientBackdropProps) {
+function AmbientBackdropImpl({ intensity = 1 }: AmbientBackdropProps) {
   const { mode, reducedMotion } = useTheme();
   const { settings } = useSettings();
   const { width, height } = useWindowDimensions();
@@ -454,6 +454,12 @@ export function AmbientBackdrop({ intensity = 1 }: AmbientBackdropProps) {
     </View>
   );
 }
+
+/**
+ * 全局背景含 300+ 矢量场景节点与多层粒子，导航切换 / Toast 出现时父级会频繁重渲染；
+ * memo 化后只在主题或自身订阅变化时重算，避免无谓的 JS 节点重建阻塞交互响应。
+ */
+export const AmbientBackdrop = React.memo(AmbientBackdropImpl);
 
 const styles = StyleSheet.create({
   root: {

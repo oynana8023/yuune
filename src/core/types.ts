@@ -14,7 +14,10 @@ export interface Track {
   uri: string;
   /** 播放该 uri 需要携带的请求头（如 B 站 / 抖音 CDN 要求的 Referer、User-Agent） */
   headers?: Record<string, string>;
+  /** 当前展示用封面（音源 / 本地标签 / 导入封面） */
   artworkUri?: string;
+  /** 第三方链接导入时自带的原始封面，匹配回填时永不覆盖，作为封面兜底 */
+  originCoverUri?: string;
   /** 本地媒体库文件名（用于识别缺失标签） */
   fileName?: string;
   pluginId?: string;
@@ -51,6 +54,8 @@ export type PlaybackStatus =
 export interface Playlist {
   id: string;
   name: string;
+  /** 歌单导入时来源平台自带的封面，优先于曲目封面展示 */
+  artworkUri?: string;
   tracks: Track[];
   createdAt: number;
   updatedAt: number;

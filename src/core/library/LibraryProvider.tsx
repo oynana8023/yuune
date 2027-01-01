@@ -105,7 +105,11 @@ interface LibraryContextValue {
   toggleFavorite: (track: Track) => void;
   createPlaylist: (name: string) => Playlist | null;
   /** 一次性创建含整批曲目的歌单，避免导入大歌单时逐首 setState */
-  createPlaylistWithTracks: (name: string, tracks: Track[]) => Playlist | null;
+  createPlaylistWithTracks: (
+    name: string,
+    tracks: Track[],
+    artworkUri?: string,
+  ) => Playlist | null;
   renamePlaylist: (playlistId: string, name: string) => void;
   deletePlaylist: (playlistId: string) => void;
   addToPlaylist: (playlistId: string, track: Track) => void;
@@ -336,17 +340,29 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const applyTrackUpdate = useCallback((updated: Track) => {
+    const has = (list: Track[]) => list.some(track => track.id === updated.id);
     const merge = (track: Track) =>
-      track.id === updated.id ? { ...track, ...updated } : track;
-    tracksRef.current = tracksRef.current.map(merge);
-    setTracks(prev => prev.map(merge));
-    setFavorites(prev => prev.map(merge));
-    setRecentTracks(prev => prev.map(merge));
+      track.id === updated.id
+        ? {
+            ...track,
+            ...updated,
+            artworkUri: updated.artworkUri || track.artworkUri,
+            originCoverUri: updated.originCoverUri || track.originCoverUri,
+          }
+        : track;
+    const mergeList = (list: Track[]) => (has(list) ? list.map(merge) : list);
+    tracksRef.current = mergeList(tracksRef.current);
+    setTracks(prev => mergeList(prev));
+    setFavorites(prev => mergeList(prev));
+    setRecentTracks(prev => mergeList(prev));
+    // 只重建包含该曲目的歌单，其它歌单保持引用不变：
+    // 减少后台逐首匹配时的对象复制，也让封面缓存与其它歌单卡片免于重渲染
     setPlaylists(prev =>
-      prev.map(playlist => ({
-        ...playlist,
-        tracks: playlist.tracks.map(merge),
-      })),
+      prev.map(playlist =>
+        has(playlist.tracks)
+          ? { ...playlist, tracks: playlist.tracks.map(merge) }
+          : playlist,
+      ),
     );
   }, []);
 
@@ -504,7 +520,11 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const createPlaylistWithTracks = useCallback(
-    (name: string, initialTracks: Track[]): Playlist | null => {
+    (
+      name: string,
+      initialTracks: Track[],
+      artworkUri?: string,
+    ): Playlist | null => {
       const trimmed = name.trim();
       if (!trimmed) {
         return null;
@@ -513,6 +533,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       const playlist: Playlist = {
         id: `playlist-${now}-${Math.floor(Math.random() * 1000)}`,
         name: trimmed,
+        ...(artworkUri ? { artworkUri } : {}),
         tracks: initialTracks,
         createdAt: now,
         updatedAt: now,
@@ -536,7 +557,15 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
             ? {
                 ...item,
                 tracks: item.tracks.map(track =>
-                  track.id === pendingId ? resolved : track,
+                  track.id === pendingId
+                    ? {
+                        ...track,
+                        ...resolved,
+                        artworkUri: resolved.artworkUri || track.artworkUri,
+                        originCoverUri:
+                          resolved.originCoverUri || track.originCoverUri,
+                      }
+                    : track,
                 ),
                 updatedAt: Date.now(),
               }

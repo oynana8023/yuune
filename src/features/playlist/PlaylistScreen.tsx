@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,6 +14,7 @@ import {
 } from '../../core/import/batchMatch';
 import { buildPlaylistSections, type MatchFilter } from './sections';
 import { useLibrary } from '../../core/library/LibraryProvider';
+import { resolvePlaylistCover } from '../../core/library/playlistCover';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { withAlpha } from '../../design/color';
 import { floatingIcon, floatingText } from '../../design/floatingText';
@@ -28,8 +29,19 @@ import { PromptModal } from '../../design/components/PromptModal';
 import { TrackRow } from '../../design/components/TrackRow';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
+import type { Track } from '../../core/types';
 import { useNavigation } from '../navigation/NavigationProvider';
 import { useTrackMenu } from '../track/TrackMenuProvider';
+
+const EMPTY_TRACKS: Track[] = [];
+const EMPTY_COVER = { uri: undefined, fallbackUri: undefined };
+const trackKeyExtractor = (track: Track) => track.id;
+
+interface RowHandlers {
+  track: Track;
+  onPress: () => void;
+  onMore: () => void;
+}
 
 interface PlaylistScreenProps {
   playlistId: string;
@@ -61,8 +73,114 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
   const [filter, setFilter] = useState<MatchFilter>('all');
 
   const playing = status === 'playing' || status === 'buffering';
-
   const playlist = playlists.find(item => item.id === playlistId);
+  const list = playlist?.tracks ?? EMPTY_TRACKS;
+  // 稳定引用，供交互回调读取最新曲目而不必在每次歌单更新时重建回调
+  const listRef = useRef(list);
+  listRef.current = list;
+
+  // 所有重计算只在歌单曲目或筛选条件真正变化时执行，不在匹配进度更新时反复扫全表
+  const summary = useMemo(() => summarizeMatch(list), [list]);
+  const unmatched = useMemo(
+    () => groupTracksByMatch(list).unmatched,
+    [list],
+  );
+  const sections = useMemo(
+    () => buildPlaylistSections(list, filter),
+    [list, filter],
+  );
+  const indexById = useMemo(() => {
+    const map = new Map<string, number>();
+    list.forEach((track, i) => map.set(track.id, i));
+    return map;
+  }, [list]);
+  const cover = useMemo(
+    () => (playlist ? resolvePlaylistCover(playlist) : EMPTY_COVER),
+    [playlist],
+  );
+  const firstPlayable = useMemo(
+    () => list.find(track => track.source !== 'pending'),
+    [list],
+  );
+  const activeJob = matchJob?.playlistId === playlistId ? matchJob : null;
+  const matching = Boolean(activeJob);
+  const progress = activeJob?.progress ?? null;
+  const activeResult =
+    matchResult?.playlistId === playlistId ? matchResult : null;
+  const resultVisible = Boolean(activeResult);
+
+  const startMatching = useCallback(() => {
+    if (matching || summary.unmatched === 0) {
+      return;
+    }
+    void startBatchMatch(playlistId);
+  }, [matching, summary.unmatched, startBatchMatch, playlistId]);
+
+  const handlePlayAll = useCallback(() => {
+    if (!firstPlayable) {
+      showNotice('歌单里还没有已匹配的歌曲');
+      return;
+    }
+    void playTrack(firstPlayable, listRef.current);
+  }, [firstPlayable, playTrack, showNotice]);
+
+  const handleTrackPress = useCallback(
+    (track: Track) => {
+      // 未匹配曲目不播放、不自动跳第三方 App：灰显提示，由用户主动重新匹配或移除
+      if (track.source === 'pending') {
+        showNotice('未匹配歌曲暂不可播放，点右侧「⋯」可重新匹配或移除');
+        return;
+      }
+      void playTrack(track, listRef.current);
+    },
+    [playTrack, showNotice],
+  );
+
+  // 固定每行的回调引用，让 React.memo(TrackRow) 在滚动与进度刷新时真正跳过无关行
+  const rowHandlersRef = useRef<{
+    playlistId: string;
+    map: Map<string, RowHandlers>;
+  }>({ playlistId: '', map: new Map() });
+  const getRowHandlers = useCallback(
+    (track: Track): RowHandlers => {
+      const cache = rowHandlersRef.current;
+      if (cache.playlistId !== playlistId) {
+        cache.playlistId = playlistId;
+        cache.map.clear();
+      }
+      const hit = cache.map.get(track.id);
+      if (hit && hit.track === track) {
+        return hit;
+      }
+      const entry: RowHandlers = {
+        track,
+        onPress: () => handleTrackPress(track),
+        onMore: () => openTrackMenu(track, { playlistId }),
+      };
+      cache.map.set(track.id, entry);
+      return entry;
+    },
+    [playlistId, handleTrackPress, openTrackMenu],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: Track }) => {
+      const handlers = getRowHandlers(item);
+      return (
+        <TrackRow
+          track={item}
+          index={indexById.get(item.id) ?? 0}
+          active={currentTrack?.id === item.id}
+          playing={playing}
+          onPress={handlers.onPress}
+          onMore={handlers.onMore}
+        />
+      );
+    },
+    [getRowHandlers, indexById, currentTrack?.id, playing],
+  );
+
+  const cardTintInk = colors.accent;
 
   if (!playlist) {
     return (
@@ -84,46 +202,6 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
       </View>
     );
   }
-
-  const list = playlist.tracks;
-  const coverTrack = list.find(track => track.artworkUri) ?? list[0];
-  const summary = summarizeMatch(list);
-  const { unmatched } = groupTracksByMatch(list);
-  const activeJob = matchJob?.playlistId === playlist.id ? matchJob : null;
-  const matching = Boolean(activeJob);
-  const progress = activeJob?.progress ?? null;
-  const activeResult =
-    matchResult?.playlistId === playlist.id ? matchResult : null;
-  const resultVisible = Boolean(activeResult);
-  const firstPlayable = list.find(track => track.source !== 'pending');
-
-  const sections = buildPlaylistSections(list, filter);
-
-  const startMatching = () => {
-    if (matching || summary.unmatched === 0) {
-      return;
-    }
-    void startBatchMatch(playlist.id);
-  };
-
-  const handlePlayAll = () => {
-    if (!firstPlayable) {
-      showNotice('歌单里还没有已匹配的歌曲');
-      return;
-    }
-    void playTrack(firstPlayable, list);
-  };
-
-  const handleTrackPress = (track: (typeof list)[number]) => {
-    // 未匹配曲目不播放、不自动跳第三方 App：灰显提示，由用户主动重新匹配或移除
-    if (track.source === 'pending') {
-      showNotice('未匹配歌曲暂不可播放，点右侧「⋯」可重新匹配或移除');
-      return;
-    }
-    void playTrack(track, list);
-  };
-
-  const cardTintInk = colors.accent;
 
   const renderFilter = (key: MatchFilter, label: string, count: number) => {
     const active = filter === key;
@@ -200,10 +278,16 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
       ) : (
         <SectionList
           sections={sections}
-          keyExtractor={item => item.id}
+          keyExtractor={trackKeyExtractor}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
-          extraData={`${currentTrack?.id ?? ''}|${filter}|${list.length}|${summary.matched}|${summary.unmatched}|${matching}|${progress?.done ?? 0}`}
+          // 窗口只保留视口附近单元格；匹配进度不再作为 extraData，避免每完成一首全表重渲染
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews
+          extraData={`${currentTrack?.id ?? ''}|${filter}`}
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <EmptyState icon="disc" title="这个分组暂时没有歌曲" />
@@ -223,7 +307,8 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
                   ]}
                 >
                   <Cover
-                    uri={coverTrack?.artworkUri}
+                    uri={cover.uri}
+                    fallbackUri={cover.fallbackUri}
                     title={playlist.name}
                     size={86}
                     borderRadius={radius[24]}
@@ -329,19 +414,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
               </Text>
             </View>
           )}
-          renderItem={({ item: track }) => {
-            const index = list.findIndex(row => row.id === track.id);
-            return (
-              <TrackRow
-                track={track}
-                index={Math.max(index, 0)}
-                active={currentTrack?.id === track.id}
-                playing={playing}
-                onPress={() => handleTrackPress(track)}
-                onMore={() => openTrackMenu(track, { playlistId: playlist.id })}
-              />
-            );
-          }}
+          renderItem={renderItem}
         />
       )}
 

@@ -95,6 +95,10 @@ export function sanitizeTrack(value: unknown): Track | null {
   if (artworkUri) {
     track.artworkUri = artworkUri;
   }
+  const originCoverUri = asString(value.originCoverUri).trim();
+  if (originCoverUri) {
+    track.originCoverUri = originCoverUri;
+  }
   const fileName = asString(value.fileName).trim();
   if (fileName) {
     track.fileName = fileName;
@@ -207,9 +211,11 @@ export function sanitizePlaylist(value: unknown): Playlist | null {
   const now = Date.now();
   const createdAt = asFiniteNumber(value.createdAt);
   const updatedAt = asFiniteNumber(value.updatedAt);
+  const artworkUri = asString(value.artworkUri).trim();
   return {
     id,
     name,
+    ...(artworkUri ? { artworkUri } : {}),
     tracks: sanitizeTrackList(value.tracks),
     createdAt: createdAt !== undefined && createdAt > 0 ? createdAt : now,
     updatedAt: updatedAt !== undefined && updatedAt > 0 ? updatedAt : now,

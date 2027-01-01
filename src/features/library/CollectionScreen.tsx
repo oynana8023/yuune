@@ -105,6 +105,11 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
           keyExtractor={item => item.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews
           extraData={currentTrack?.id ?? null}
           ListHeaderComponent={
             <View

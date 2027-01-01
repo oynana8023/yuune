@@ -205,7 +205,7 @@ describe('歌单后台匹配：全局任务 + 前台服务保活 + 一键清除�
 
   it('歌单页操作收进菜单：一键匹配 / 清除未匹配 / 重命名 / 删除', () => {
     const playlist = read('src/features/playlist/PlaylistScreen.tsx');
-    expect(playlist).toContain('startBatchMatch(playlist.id)');
+    expect(playlist).toContain('startBatchMatch(playlistId)');
     expect(playlist).toContain('removeUnmatchedTracks(playlist.id)');
     expect(playlist).toContain('清除未匹配歌曲');
     expect(playlist).toContain('停止后台匹配');
