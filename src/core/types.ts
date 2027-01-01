@@ -1,3 +1,5 @@
+import type { SourceKind } from './matching/rules';
+
 /** 导入来源的音乐平台，用于应用内无源时兜底唤起原平台 App */
 export type OriginPlatform = 'kugou' | 'qq' | 'netease' | 'kuwo';
 
@@ -21,6 +23,10 @@ export interface Track {
   /** 本地媒体库文件名（用于识别缺失标签） */
   fileName?: string;
   pluginId?: string;
+  /** 音源原始标题（未清洗的 rawTitle），版本标签与歌名核对必须看它 */
+  sourceTitle?: string;
+  /** 音源类型：catalog 曲库（官方歌手/时长可信） / ugc 用户上传 */
+  sourceKind?: SourceKind;
   raw?: Record<string, string>;
   /** MusicFree 兼容插件返回的原始曲目 JSON，用于后续解析与歌词请求 */
   pluginRaw?: string;

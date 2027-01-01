@@ -1,16 +1,15 @@
 import type { Track } from '../types';
+import { candidateExtra } from '../import/linkImport';
 import {
-  artistSimilarity,
-  candidateExtra,
-  titleSimilarity,
-} from '../import/linkImport';
-import {
-  LOCAL_MATCH_MIN_SCORE,
-  LOCAL_SCORE_WEIGHTS,
-  TITLE_SIM_FLOOR,
-  durationSimilarity,
-  isMatchEligible,
+  evaluateCandidate,
+  normalizeForMatch,
+  verdictRank,
+  type CandidateEvaluation,
+  type MatchCandidateInput,
+  type MatchQueryInput,
 } from '../matching';
+
+export { normalizeForMatch };
 
 export const UNKNOWN_TITLE = '未知歌曲';
 export const UNKNOWN_ARTIST = '未知歌手';
@@ -214,69 +213,63 @@ export function buildSearchKeywords(track: Track): string[] {
   return Array.from(new Set(keywords)).slice(0, 2);
 }
 
-export function normalizeForMatch(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[([（【].*?[)\]）】]/g, ' ')
-    .replace(/[\s\-_·.,!?，。！？、'"“”‘’:/\\|]+/g, '')
-    .trim();
+/** 本地曲目作为查询：标题 / 歌手来自文件标签，歌手可信 */
+function localQuery(local: Track): MatchQueryInput {
+  return {
+    title: local.title,
+    artist: isUnknownArtist(local.artist) ? '' : local.artist,
+    durationMs: local.duration,
+    artistTrusted: true,
+  };
 }
 
+/** 音源候选转为统一判定输入（原始标题、UP 主/标签/简介全文一并带上） */
+function localCandidateInput(candidate: Track): MatchCandidateInput {
+  return {
+    title: candidate.title,
+    sourceTitle: candidate.raw?.rawTitle,
+    artist: candidate.artist,
+    durationMs: candidate.duration,
+    extra: candidateExtra(candidate),
+    pluginId: candidate.pluginId,
+    sourceKind: candidate.sourceKind,
+  };
+}
+
+/** 候选排序分（硬失败记 0，供外部排序用） */
 export function scoreLocalCandidate(local: Track, candidate: Track): number {
-  const localTitle = normalizeForMatch(local.title);
-  const candidateTitle = normalizeForMatch(candidate.title);
-  const titleScore = titleSimilarity(localTitle, candidateTitle);
-  if (titleScore < TITLE_SIM_FLOOR) {
-    return 0;
-  }
-  let artistScore = 0.65;
-  if (!isUnknownArtist(local.artist)) {
-    const localArtist = normalizeForMatch(local.artist);
-    // 候选的 artist 可能是 UGC 音源的 UP 主名，歌手名常出现在标题/标签/简介里
-    artistScore = isUnknownArtist(candidate.artist)
-      ? 0.35
-      : artistSimilarity(
-          localArtist,
-          normalizeForMatch(candidate.artist),
-          candidateExtra(candidate),
-        );
-  }
-  return (
-    titleScore * LOCAL_SCORE_WEIGHTS.title +
-    artistScore * LOCAL_SCORE_WEIGHTS.artist +
-    durationSimilarity(local.duration, candidate.duration) *
-      LOCAL_SCORE_WEIGHTS.duration
+  const evaluation: CandidateEvaluation = evaluateCandidate(
+    localQuery(local),
+    localCandidateInput(candidate),
   );
+  return evaluation.verdict === 'reject' ? 0 : evaluation.score;
 }
 
 export function pickBestLocalMatch(
   local: Track,
   candidates: Track[],
 ): Track | null {
+  const query = localQuery(local);
   let best: Track | null = null;
-  let bestScore = 0;
+  let bestEvaluation: CandidateEvaluation | null = null;
   for (const candidate of candidates) {
-    // 统一闸门：噪音红线（有声书/分集）与时长红线（±5 秒）不通过的候选不参与本地歌匹配
-    if (
-      !isMatchEligible(
-        {
-          title: candidate.title,
-          artist: candidate.artist,
-          durationMs: candidate.duration,
-          durationSec: candidate.duration > 0 ? candidate.duration / 1000 : undefined,
-        },
-        local.duration,
-      )
-    ) {
+    // 统一判定：体裁 / 歌名 / 歌手 / 时长（含 ±5 秒红线与 5~45 秒 near-miss）一次判定
+    const evaluation = evaluateCandidate(query, localCandidateInput(candidate));
+    if (evaluation.verdict === 'reject') {
       continue;
     }
-    const score = scoreLocalCandidate(local, candidate);
-    if (score > bestScore) {
+    if (
+      !bestEvaluation ||
+      verdictRank(evaluation.verdict) > verdictRank(bestEvaluation.verdict) ||
+      (evaluation.verdict === bestEvaluation.verdict &&
+        evaluation.score > bestEvaluation.score)
+    ) {
       best = candidate;
-      bestScore = score;
+      bestEvaluation = evaluation;
     }
   }
-  return bestScore >= LOCAL_MATCH_MIN_SCORE ? best : null;
+  // 本地曲库自动改写只接受证据票全过的结果（auto），review 级不下手
+  return bestEvaluation && bestEvaluation.verdict === 'auto' ? best : null;
 }
 
 export function buildEnrichmentPatch(

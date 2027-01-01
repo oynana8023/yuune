@@ -93,18 +93,18 @@ describe('v0.84 噪音过滤：四条匹配路径全量应用（红线）', () =
 
   it('换源候选 / 手动兜底（pickSourceCandidates）先滤噪音再评分', () => {
     expect(searchAll).toContain("from '../matching'");
-    expect(searchAll).toContain('filterMatchEligible');
+    expect(searchAll).toContain('evaluateCandidate');
     expect(rulesSource).toContain('MAX_SOURCE_CANDIDATES = 30');
   });
 
   it('本地歌自动匹配（pickBestLocalMatch）跳过噪音', () => {
     expect(enrichment).toContain("from '../matching'");
-    expect(enrichment).toContain('isMatchEligible');
+    expect(enrichment).toContain('evaluateCandidate');
   });
 
   it('待匹配曲目自动匹配（pickBest）先滤噪音再按时长筛选', () => {
     expect(pendingMatch).toContain("from '../matching'");
-    expect(pendingMatch).toContain('isMatchEligible');
+    expect(pendingMatch).toContain('evaluateCandidate');
   });
 
   it('B站音源源头同步：有声书来源词 + 无「第」字的集数编号 + 强体裁豁免', () => {

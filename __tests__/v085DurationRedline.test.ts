@@ -142,8 +142,13 @@ describe('四路径统一应用（与音源无关）', () => {
       track('c:cover', '读心 (翻唱)', '别人', 179_500),
       track('c:noise', '读心：七喜临门旺农家 121集', '喜马拉雅', 180_000),
       track('c:diff', '读心', '某歌手', 240_000),
+      track('c:orig', '读心', '某歌手', 179_500),
     ];
-    expect(pickBestLocalMatch(local, candidates)?.id).toBe('c:cover');
+    // 翻唱与噪音都不能盖过原唱；只有证据票全过的原唱才会被采用
+    expect(pickBestLocalMatch(local, candidates)?.id).toBe('c:orig');
+    expect(
+      pickBestLocalMatch(local, candidates.filter(item => item.id === 'c:cover')),
+    ).toBeNull();
   });
 
   it('公共评分 matchSharedSong：时长超差直接 none，不进入人工确认', () => {
@@ -166,13 +171,13 @@ describe('四路径统一应用（与音源无关）', () => {
     expect(gateSource).toContain('export function isDurationCompatible');
     expect(gateSource).toContain('export function isMatchEligible');
     expect(searchAll).toContain("from '../matching'");
-    expect(searchAll).toContain('filterMatchEligible');
+    expect(searchAll).toContain('evaluateCandidate');
     expect(searchAll).toContain('FALLBACK_SOURCE_CANDIDATES');
     expect(enrichment).toContain("from '../matching'");
-    expect(enrichment).toContain('isMatchEligible');
+    expect(enrichment).toContain('evaluateCandidate');
     expect(pendingMatch).toContain("from '../matching'");
-    expect(pendingMatch).toContain('isMatchEligible');
-    expect(linkImport).toContain('isDurationCompatible(shared.durationMs, candidate.durationMs)');
+    expect(pendingMatch).toContain('evaluateCandidate');
+    expect(linkImport).toContain('evaluateCandidate');
   });
 
   it('噪音过滤与时长红线叠加生效', () => {

@@ -1048,12 +1048,34 @@ describe('播放时按需匹配', () => {
       async keyword => {
         keywords.push(keyword);
         return keyword.includes('어떻게')
-          ? [{ pluginId: 'yuune.bilibili', pluginName: 'B站免费音源', tracks: [makeTrack('어떻게 이별까지 사랑하리', '搬运UP主', 242000)] }]
+          ? [
+              {
+                pluginId: 'yuune.bilibili',
+                pluginName: 'B站免费音源',
+                tracks: [
+                  {
+                    ...makeTrack('어떻게 이별까지 사랑하리', '搬运UP主', 242000),
+                    // 歌手证据来自视频简介（非标题、非关键词），关键词降级与证据票互不替代
+                    raw: { description: 'AKMU（乐童音乐家）2019 单曲 · 韩文原版' },
+                  },
+                ],
+              },
+            ]
           : [];
       },
     );
     expect(keywords[0]).toBe('어떻게 이별까지 사랑하리 AKMU（乐童音乐家）');
     expect(chosen?.duration).toBe(242000);
+
+    // 没有歌手证据时不靠时长硬凑（v0.87 起降级 review，不自动播放）
+    const noEvidence = await matchPendingTrack(
+      { title: '어떻게 이별까지 사랑하리', artist: 'AKMU（乐童音乐家）', durationMs: 241000 },
+      async keyword =>
+        keyword.includes('어떻게')
+          ? [{ pluginId: 'yuune.bilibili', pluginName: 'B站免费音源', tracks: [makeTrack('어떻게 이별까지 사랑하리', '搬运UP主', 242000)] }]
+          : [],
+    );
+    expect(noEvidence).toBeNull();
   });
 
   it('批量匹配失败后标记无源，列表灰显；成功回填后恢复音源曲目', () => {

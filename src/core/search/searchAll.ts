@@ -1,10 +1,12 @@
 import type { Track } from '../types';
-import { candidateExtra, scoreCandidate } from '../import/linkImport';
+import { candidateExtra } from '../import/linkImport';
 import {
   FALLBACK_SOURCE_CANDIDATES,
   MAX_SOURCE_CANDIDATES,
-  TITLE_SIM_FLOOR,
-  filterMatchEligible,
+  evaluateCandidate,
+  isNoiseCandidate,
+  verdictRank,
+  type CandidateEvaluation,
 } from '../matching';
 
 export interface LocalSearchProvider {
@@ -66,61 +68,65 @@ export async function searchEverything(
 
 /**
  * 从多组插件结果里挑选最接近当前曲目的候选，用于同歌换源与待匹配曲目的「重新匹配音源」。
- * 不再要求标题逐字相等（B 站等 UGC 标题常带歌手名/修饰词），改为按匹配评分排序取前若干条，
- * 由用户在候选列表里自己挑。
- * 红线规则：先剔除有声书 / 播客 / 分集连载等噪音，再按统一时长红线剔除
- * 时长差过大的候选（全音源统一），然后评分排序，避免干扰项占满候选列表把真歌挤下去。
+ * 判定沿用统一证据票：硬失败（噪音 / 歌名不沾边 / 曲库歌手不符 / 时长超 45 秒窗）直接排除；
+ * 通过者按 verdict（auto 优先于 review）与排序分排先后，near-miss（5~45 秒）也保留在列表里
+ * 供用户点选，但不参与自动播放。
  */
 export function pickSourceCandidates(
   groups: PluginSearchGroup[],
   track: Track,
 ): Track[] {
-  // 统一闸门（噪音红线 + 时长红线）：与音源无关，B站 / 酷我 / 网易云一视同仁
-  const pool = filterMatchEligible(
-    groups
-      .flatMap(group => group.tracks)
-      .filter(item => item.id !== track.id)
-      .map(item => ({
-        item,
-        title: item.title,
-        artist: item.artist,
-        durationMs: item.duration,
-        durationSec: item.duration > 0 ? item.duration / 1000 : undefined,
-      })),
-    track.duration,
-  ).map(entry => entry.item);
-  if (pool.length === 0) {
+  const items = groups.flatMap(group => group.tracks).filter(item => item.id !== track.id);
+  if (items.length === 0) {
     return [];
   }
   const query = {
     title: track.title,
     artist: track.artist,
     durationMs: track.duration > 0 ? track.duration : undefined,
+    // 查询曲目自身是 UGC 音源时 artist 是 UP 主名，不能拿它当歌手要求
+    artistTrusted: track.sourceKind !== 'ugc',
   };
-  const normalizedTitle = track.title.trim().toLowerCase();
-  const scored = pool
-    .map(item => {
-      const result = scoreCandidate(query, {
-        title: item.title,
-        artist: item.artist,
-        durationMs: item.duration > 0 ? item.duration : undefined,
-        extra: candidateExtra(item),
-      });
-      const exactTitle = item.title.trim().toLowerCase() === normalizedTitle;
-      return { item, result, exactTitle };
-    })
-    .filter(entry => entry.result.titleSim >= TITLE_SIM_FLOOR || entry.exactTitle)
-    .sort((a, b) => {
-      if (b.result.score !== a.result.score) {
-        return b.result.score - a.result.score;
-      }
-      return Number(b.exactTitle) - Number(a.exactTitle);
+  const evaluated: { item: Track; evaluation: CandidateEvaluation }[] = [];
+  for (const item of items) {
+    const evaluation = evaluateCandidate(query, {
+      title: item.title,
+      sourceTitle: item.raw?.rawTitle,
+      artist: item.artist,
+      durationMs: item.duration > 0 ? item.duration : undefined,
+      extra: candidateExtra(item),
+      pluginId: item.pluginId,
+      sourceKind: item.sourceKind,
     });
-  const picked = scored.slice(0, MAX_SOURCE_CANDIDATES).map(entry => entry.item);
+    if (evaluation.hardFails.length > 0) {
+      continue;
+    }
+    // 红线内，或 5~45 秒 near-miss（同曲不同版本，标注后留给用户点选）
+    evaluated.push({ item, evaluation });
+  }
+  evaluated.sort((a, b) => {
+    const rank = verdictRank(b.evaluation.verdict) - verdictRank(a.evaluation.verdict);
+    if (rank !== 0) {
+      return rank;
+    }
+    return b.evaluation.score - a.evaluation.score;
+  });
+  const picked = evaluated.slice(0, MAX_SOURCE_CANDIDATES).map(entry => entry.item);
   if (picked.length > 0) {
     return picked;
   }
   // 参考曲目没有时长元数据时，才退回原始结果兜底；
   // 有参考时长却一个都不沾边，宁可返回空也不塞时长明显不符的候选。
-  return track.duration > 0 ? [] : pool.slice(0, FALLBACK_SOURCE_CANDIDATES);
+  if (track.duration > 0) {
+    return [];
+  }
+  return items
+    .filter(item =>
+      !isNoiseCandidate({
+        title: [item.title, item.raw?.rawTitle].filter(Boolean).join(' '),
+        artist: item.artist,
+        durationSec: item.duration > 0 ? item.duration / 1000 : undefined,
+      }),
+    )
+    .slice(0, FALLBACK_SOURCE_CANDIDATES);
 }

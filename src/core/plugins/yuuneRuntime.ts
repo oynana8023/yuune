@@ -9,6 +9,7 @@ import {
   summarizeUrl,
 } from '../diagnostics/logger';
 import { parseDurationValue } from './pluginRuntime';
+import { sourceKindOf } from '../matching';
 import { recoverSandboxCall } from './sandboxRecovery';
 import { normalizeMusicFreeHeaders } from './musicFreeRuntime';
 import { APP_VERSION } from '../version';
@@ -277,6 +278,8 @@ export function mapYuuneTrack(
     headers,
     artworkUri: artwork || undefined,
     pluginId: manifest.id,
+    sourceTitle: toText(item.rawTitle).trim() || title.trim(),
+    sourceKind: sourceKindOf(manifest.id),
     raw: flattenRaw(item),
     pluginRaw,
   };

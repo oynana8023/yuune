@@ -14,12 +14,14 @@
  */
 import { md5 } from './md5';
 import {
-  AUTO_MATCH_SCORE,
-  AUTO_MATCH_TITLE_SIM,
-  SHARED_SCORE_WEIGHTS,
-  analyzeVersionTags,
-  durationSimilarity,
-  isDurationCompatible,
+  ARTIST_NEUTRAL_SIM,
+  evaluateCandidate,
+  hasArtistEvidence,
+  verdictRank,
+  type HardFailReason,
+  type MatchQueryInput,
+  type MatchVerdict,
+  type SourceKind,
 } from '../matching';
 
 // 兼容旧引用：规则实现已归拢到 src/core/matching/，这里保留同名重导出
@@ -975,54 +977,13 @@ export async function resolveShareLink(
 
 /* ---------------- 音源匹配评分 ---------------- */
 
-/** 归一化标题 / 歌手：去括号附注（Live、现场、feat 等）、标点与空白，转小写 */
-export function normalizeForMatch(text: string): string {
-  return String(text || '')
-    .toLowerCase()
-    .replace(/[（(【[].*?[）)】\]]/g, '')
-    .replace(/feat\.?|ft\.?|live|现场版?|伴奏|remix|cover/g, '')
-    .replace(/[\s:：·・\-—_/~,,，。.、'’"“”!？?]+/g, '')
-    .trim();
-}
-
-/** 字符二元组 Jaccard 相似度，对中文友好且不依赖分词 */
-function bigramSimilarity(a: string, b: string): number {
-  if (!a || !b) {
-    return 0;
-  }
-  if (a === b) {
-    return 1;
-  }
-  const grams = (str: string) => {
-    const set = new Set<string>();
-    for (let i = 0; i < str.length - 1; i++) {
-      set.add(str.slice(i, i + 2));
-    }
-    return set;
-  };
-  const setA = grams(a);
-  const setB = grams(b);
-  if (setA.size === 0 || setB.size === 0) {
-    return a === b ? 1 : 0;
-  }
-  let inter = 0;
-  setA.forEach(gram => {
-    if (setB.has(gram)) {
-      inter += 1;
-    }
-  });
-  return (2 * inter) / (setA.size + setB.size);
-}
-
-/**
- * 宽松归一化：只去掉空白与标点、转小写，保留括号里的内容。
- * 用于判断歌手名是否出现在候选的整段文本里（标题 / 标签 / 简介 / UP主名）。
- */
-function normalizeLoose(text: string): string {
-  return String(text || '')
-    .toLowerCase()
-    .replace(/[\s:：·・\-—_/~,，。.、'’"“”!！?？|｜()（）【】[]《》]+/g, '');
-}
+// 归一化与相似度实现已迁移至 src/core/matching/title.ts（规则单一来源），
+// 这里保留同名导出，兼容旧调用方与测试。
+export {
+  bigramSimilarity,
+  normalizeForMatch,
+  titleSimilarity,
+} from '../matching';
 
 /**
  * 候选可检索文本：标题、歌手、原始标题、UP 主名、标签、简介，以及详情页摊平的其它文字字段。
@@ -1053,10 +1014,17 @@ export interface MatchCandidateInfo {
    * 真实歌手通常写在标题、标签或简介里，需要靠这段文本兜底判断。
    */
   extra?: string;
+  /** 原始标题（UGC 音源的 rawTitle），版本标签检测必须看到它 */
+  sourceTitle?: string;
+  /** 曲目所属音源，用于按曲库 / UGC 分派歌手证据规则 */
+  pluginId?: string;
+  /** 调用方显式声明的音源类型，缺省按 pluginId 查登记表 */
+  sourceKind?: SourceKind;
 }
 
 export interface MatchScore<T extends MatchCandidateInfo = MatchCandidateInfo> {
   candidate: T;
+  /** 排序分：只用于同一 verdict 内排序，不再作为放行阈值 */
   score: number;
   titleSim: number;
   artistSim: number;
@@ -1065,89 +1033,48 @@ export interface MatchScore<T extends MatchCandidateInfo = MatchCandidateInfo> {
   versionPenalty: number;
   /** 候选是翻唱 / 伴奏 / 纯音乐 / 变速等衍生版本，而查询本身并没有要求该版本 */
   derivative: boolean;
+  /** 证据票判定结果：auto 可直接播放，review 需确认，reject 直接排除 */
+  verdict: MatchVerdict;
+  hardFails: HardFailReason[];
+  nearMiss: boolean;
 }
 
-/**
- * 标题相似度：二元组相似度之外，再看包含关系。
- * UGC 音源的标题常写成「歌手 歌名」「歌手 - 歌名 高音质」，归一化后歌名是候选标题的子串，
- * 纯二元组相似度会把这种正确结果压到 0.5 以下，因此包含时按长度余量给 0.84~0.97。
- */
-export function titleSimilarity(sharedTitle: string, candTitle: string): number {
-  if (!sharedTitle || !candTitle) {
-    return 0;
-  }
-  if (sharedTitle === candTitle) {
-    return 1;
-  }
-  const sim = bigramSimilarity(sharedTitle, candTitle);
-  if (sharedTitle.length >= 2 && candTitle.includes(sharedTitle)) {
-    const extra = candTitle.length - sharedTitle.length;
-    return Math.max(sim, Math.min(0.97, 0.94 - extra * 0.025));
-  }
-  if (
-    candTitle.length >= 2 &&
-    sharedTitle.includes(candTitle) &&
-    candTitle.length >= sharedTitle.length * 0.5
-  ) {
-    return Math.max(sim, 0.7);
-  }
-  return sim;
-}
-
-/**
- * 歌手相似度：候选的任意文本里出现查询歌手名即视为命中。
- * B 站等 UGC 音源的 artist 是 UP 主名（「音乐搬运工」），不能拿它和原唱比对；
- * 查不到歌手名时给中性偏低的 0.4，不因为「歌手对不上」直接否掉一个标题、时长都对的结果。
- */
+/** 兼容旧签名：歌手相似度（0 / 1 证据命中，或中性分） */
 export function artistSimilarity(
   sharedArtist: string,
   candArtist: string,
   extraText: string,
+  sourceKind: SourceKind = 'ugc',
 ): number {
   if (!sharedArtist) {
-    return 0.4;
+    return ARTIST_NEUTRAL_SIM;
   }
-  const haystack = normalizeLoose(`${extraText} ${candArtist}`);
-  if (sharedArtist.length >= 2 && haystack.includes(sharedArtist)) {
-    return 1;
-  }
-  if (!candArtist) {
-    return 0.4;
-  }
-  const sim = bigramSimilarity(sharedArtist, candArtist);
-  return sim >= 0.6 ? sim : 0.4;
+  return hasArtistEvidence(
+    sharedArtist,
+    { artist: candArtist, extra: extraText },
+    sourceKind,
+  )
+    ? 1
+    : ARTIST_NEUTRAL_SIM;
 }
 
-/** 对候选做加权评分：标题 0.45 / 歌手 0.25 / 时长 0.3（时长为关键项，5 秒内满分） */
+/** 对候选做统一判定并折算成排序分（判定规则全部来自 gate.evaluateCandidate） */
 export function scoreCandidate<T extends MatchCandidateInfo>(
-  shared: MatchCandidateInfo,
+  shared: MatchQueryInput,
   candidate: T,
 ): MatchScore<T> {
-  const sharedTitle = normalizeForMatch(shared.title);
-  const candTitle = normalizeForMatch(candidate.title);
-  const titleSim = titleSimilarity(sharedTitle, candTitle);
-  const sharedArtist = normalizeForMatch(shared.artist);
-  const candArtist = normalizeForMatch(candidate.artist);
-  const artistSim = artistSimilarity(
-    sharedArtist,
-    candArtist,
-    candidate.extra ?? '',
-  );
-  const durationSim = durationSimilarity(shared.durationMs ?? 0, candidate.durationMs ?? 0);
-  const tagInfo = analyzeVersionTags(shared.title, candidate.title);
-  const rawScore =
-    titleSim * SHARED_SCORE_WEIGHTS.title +
-    artistSim * SHARED_SCORE_WEIGHTS.artist +
-    durationSim * SHARED_SCORE_WEIGHTS.duration;
-  const score = Math.max(0, rawScore - tagInfo.penalty);
+  const evaluation = evaluateCandidate(shared, candidate);
   return {
     candidate,
-    score,
-    titleSim,
-    artistSim,
-    durationSim,
-    versionPenalty: tagInfo.penalty,
-    derivative: tagInfo.derivative,
+    score: evaluation.score,
+    titleSim: evaluation.titleSim,
+    artistSim: evaluation.artistSim,
+    durationSim: evaluation.durationSim,
+    versionPenalty: evaluation.versionPenalty,
+    derivative: evaluation.derivative,
+    verdict: evaluation.verdict,
+    hardFails: evaluation.hardFails,
+    nearMiss: evaluation.nearMiss,
   };
 }
 
@@ -1161,30 +1088,32 @@ export interface MatchResult<T extends MatchCandidateInfo> {
 
 /**
  * 从候选里挑最佳匹配。
- * auto 门槛：总分 ≥0.82 且标题相似度 ≥0.82；否则标记为待定，
- * 宁可多让用户点一次，也不把《晴天》匹配成《晴天 (摇滚版)》。
+ * 先按统一判定剔除硬失败（噪音 / 歌名不沾边 / 曲库歌手不符 / 时长超窗），
+ * 再按 verdict（auto 优先于 review）、排序分高低排序。
+ * auto 条件见 rules.ts 的 MATCH_VOTES，不再使用 0.82 之类单一总分阈值。
  */
 export function matchSharedSong<T extends MatchCandidateInfo>(
-  shared: MatchCandidateInfo,
+  shared: MatchQueryInput,
   candidates: T[],
 ): MatchResult<T> {
-  // 红线规则：时长超出统一容差的候选概率上不是同一首歌，直接排除，
-  // 不再进入「人工确认」让用户从一堆不相干的候选里挑。
-  const eligible = candidates.filter(candidate =>
-    isDurationCompatible(shared.durationMs, candidate.durationMs),
-  );
-  if (eligible.length === 0) {
+  const scored = candidates
+    .map(candidate => scoreCandidate(shared, candidate))
+    .filter(entry => entry.verdict !== 'reject');
+  if (scored.length === 0) {
     return { best: null, score: 0, status: 'none', ranked: [] };
   }
-  const ranked = eligible
-    .map(candidate => scoreCandidate(shared, candidate))
-    .sort((a, b) => b.score - a.score);
+  const ranked = scored.sort((a, b) => {
+    const rank = verdictRank(b.verdict) - verdictRank(a.verdict);
+    if (rank !== 0) {
+      return rank;
+    }
+    return b.score - a.score;
+  });
   const top = ranked[0];
-  const auto = top.score >= AUTO_MATCH_SCORE && top.titleSim >= AUTO_MATCH_TITLE_SIM;
   return {
     best: top.candidate,
     score: top.score,
-    status: auto ? 'auto' : 'review',
+    status: top.verdict === 'auto' ? 'auto' : 'review',
     ranked,
   };
 }

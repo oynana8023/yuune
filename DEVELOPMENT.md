@@ -779,3 +779,51 @@ npm test
 ### 22.4 自评
 
 规则从「五处散落」收拢为「一处定义、一处实现、四条路径统一调用」，后续调规则只改 `rules.ts` 一个文件并同步手册；时长从 ±15~45s 收紧为 ±5s，错配与片段拦截率显著提升。已知边界：带片头口播的 B站 UGC 版本若时长差 >5s 会被排除；任一方缺时长时仍放行（避免元数据不全误杀）。
+
+## 23. v0.87.0 匹配引擎改为「硬闸门 + 证据票」
+
+### 23.1 背景
+
+230 首酷狗歌单复核（v0.86.0 规则）暴露 47 条问题命中：名义命中 93.9%，干净命中只有 73.9%。三条结构性缺陷：
+
+1. 加权和 `0.45×标题 + 0.25×歌手 + 0.30×时长` 允许「时长补歌手」：歌手对不上给 0.4 中性分，`0.45×1 + 0.25×0.4 + 0.30×1 = 0.85` 照样过线（21 条酷我错配的主因）；
+2. 曲库与 UGC 证据语义混用：酷我 `artist` 是官方歌手（可信），B 站 `artist` 是 UP 主名（不可信），同一套 `artistSimilarity` 同一个 0.4；
+3. 版本标签只看清洗后的 `title`，B 站 `rawTitle` 里的「翻唱 / 伴奏 / 鼓谱」被洗掉永远检测不到（17 + 3 条）；另有三套阈值（0.45 / 0.58 / 0.82）散在三处。
+
+### 23.2 方案
+
+规则集升级为 `MATCH_RULES_VERSION = '1.2.0'`，判定与排序分离：
+
+- **四道硬闸门 + 四张证据票**（`gate.ts` 的 `evaluateCandidate(query, candidate)`，全部路径统一调用）：
+  - G0 体裁（噪音红线，原样）；
+  - G1 身份：`title.ts` 新增 `titleCoreVariants` / `titleIdentity` —— 去括号、去平台装饰词（`CORE_TITLE_DECORATIONS`）、按分隔符拆段、去歌手名后取「核心歌名」，完全相等才算强证据；单字歌名只认完全相等（修《环》，不再误杀「环游记」）；
+  - G2 歌手：按音源类型分派（`SOURCE_KIND_BY_PLUGIN`：`yuune.kuwo`/`yuune.netease` = catalog，`yuune.bilibili` = ugc，未登记按 ugc）；catalog 只认候选 `artist` 字段，多歌手按 `ARTIST_SPLIT_PATTERN` 拆 token 任一命中，不符即硬失败；占位词（群星 / V.A. / 未知）不判死；ugc 从 `artist + extra + rawTitle` 取证，取不到 = 无票、降级 review（不再用「歌名+时长凑巧一致」的替代证据放行）；查询方是 UGC 曲目时 `artistTrusted=false`，不作歌手要求；
+  - G3 形态：版本标签扫描 `title + sourceTitle`（rawTitle），强标记含新增的谱类（鼓谱 / 吉他谱 / 总谱 / 贝斯谱 / 乐队谱 / gtp谱 / 五线谱 / 谱例）、器材类（音箱 / 耳返 / 声卡 / 卡座 / 开箱）、器乐翻奏（翻弹 / 翻奏 / 箫 / 古琴 / 琵琶 / 葫芦丝 / 清唱 / 教唱）；查询自带同类标记时豁免。命中强标记 → `derivative=true`，禁 auto、降 review；
+  - G4 时长：auto 仍 ±5 秒；5~45 秒（`NEAR_MISS_TOLERANCE_MS`）且歌名强相等、歌手成立 → `nearMiss`，进 review 候选由用户点选；>45 秒硬失败。
+- **证据票**：标题 1 + 歌手 1 + 时长（≤2 秒）1 + 干净 1，`MATCH_VOTES.autoMin = 3`；auto = 无硬失败 + 标题强相等 + 歌手成立 + 时长在 ±5 秒内 + 非衍生态 + 至少 3 票。数值分（`SHARED_SCORE_WEIGHTS` / `LOCAL_SCORE_WEIGHTS`）只用于同 verdict 内排序，删除 `AUTO_MATCH_SCORE` / `AUTO_MATCH_TITLE_SIM` / `LOCAL_MATCH_MIN_SCORE` 三套阈值。
+- **结果三态** `auto / review / reject`：待匹配 `pickBest` 只收 auto；分享链接 `matchSharedSong` auto 才自动导入、review 留给人工确认；本地曲库 `pickBestLocalMatch` 只用 auto；换源候选 `pickSourceCandidates` 收 auto + review（含 near-miss 置后）。
+- **数据契约**：`Track` 新增 `sourceTitle`（原始标题）与 `sourceKind`，由 `mapYuuneTrack` 统一填充，不再依赖插件把 `rawTitle` 塞进 `raw`；`evaluateCandidate` 同时把 `sourceTitle` 并入 UGC 取证文本。
+
+### 23.3 文件改动
+
+- 新增 `src/core/matching/title.ts`（归一化 / 核心歌名 / 相似度 / 歌手 token），`matching/index.ts` 统一导出；
+- 重写 `rules.ts`（1.2.0）与 `gate.ts`（`evaluateCandidate` / `hasArtistEvidence` / `sourceKindOf` / `verdictRank`）；`analyzeVersionTags` 支持传多段文本；
+- `linkImport.ts` 评分段改为调用 `evaluateCandidate`，保留 `normalizeForMatch` / `titleSimilarity` / `artistSimilarity` 兼容导出；
+- `pendingMatch.ts`、`searchAll.ts`、`enrichment.ts` 三路径切到 `evaluateCandidate`；
+- `types.ts` 加字段，`yuuneRuntime.ts` 的 `mapYuuneTrack` 填 `sourceTitle` / `sourceKind`；
+- `MATCHING_RULES.md` 升 1.2.0（新增判定结构、音源类型、证据票、near-miss 说明）。
+
+### 23.4 回归测试
+
+新增 `__tests__/v087Engine.test.ts`（20 项，覆盖复核里的真实样本：丑八怪、哑巴、钗头凤、动态鼓谱、环、花粥/马雨阳、306s→298s 等）。同步修订 `v086`（规则版本 1.2.0、新常量与结构断言）、`v084` / `v085`（统一判定入口断言、翻唱不得覆盖原唱）、`linkImport`（韩文歌补证据票，无证据不再 auto）。测试总数 461 → 482 项全绿。
+
+### 23.5 实测（同一 230 首酷狗歌单）
+
+| 指标 | v0.86.0 | v0.87.0 |
+|---|---|---|
+| 自动命中 | 216 / 230 = 93.9% | 196 / 230 = 85.2% |
+| 干净命中 | 170 / 230 = 73.9% | 191 / 230 = 83.0% |
+| 错歌手 / 错歌 | 47 = 20.4% | 5 = 2.2% |
+| 干净 / 命中 | 78.6% | 97.4% |
+
+明细见 `/workspace/yuune-v0.87-engine-verify.md` 与 `.csv`。残留 5 条全为 B 站无标注翻唱/恶搞（歌手名只出现在简介、标题为「【其他歌手】歌名」）；另有 2 条旧干净命中按设计降级 review（3 秒差标题弱相似、8 秒差 near-miss）。观察：单会话连续 700+ 次 B 站搜索会触发软限流（返回 200 + 空列表），换会话恢复。

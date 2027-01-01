@@ -1,7 +1,7 @@
 import type { PluginSearchGroup } from '../search/searchAll';
 import type { Track } from '../types';
-import { isMatchEligible } from '../matching';
-import { candidateExtra, matchSharedSong } from './linkImport';
+import { evaluateCandidate } from '../matching';
+import { candidateExtra } from './linkImport';
 
 export interface PendingQuery {
   title: string;
@@ -133,52 +133,39 @@ export function pendingKeywordVariants(query: PendingQuery): string[] {
   return variants;
 }
 
-/** 从一组候选里按评分挑出可直接播放的曲目；没有合格的就返回 null */
+/**
+ * 从一组候选里挑出可直接播放的曲目；没有合格的就返回 null。
+ * 只接受统一判定的 auto（硬闸门全过 + 证据票达标），review 级候选宁可不播，
+ * 避免「歌手对不上、只有时长刚好」的翻唱被静默当成原唱播出去。
+ */
 function pickBest(query: PendingQuery, tracks: Track[]): Track | null {
-  // 统一闸门：噪音红线（有声书/分集）与时长红线（±5 秒）一次判定
-  const playable = tracks.filter(track =>
-    isMatchEligible(
-      {
-        title: track.title,
-        artist: track.artist,
-        durationMs: track.duration,
-        durationSec: track.duration > 0 ? track.duration / 1000 : undefined,
-      },
-      query.durationMs,
-    ),
-  );
-  if (playable.length === 0) {
-    return null;
+  const queryInput = {
+    title: query.title,
+    artist: query.artist,
+    durationMs: query.durationMs,
+    artistTrusted: true,
+  };
+  let best: Track | null = null;
+  let bestScore = -1;
+  for (const track of tracks) {
+    const evaluation = evaluateCandidate(queryInput, {
+      title: track.title,
+      sourceTitle: track.raw?.rawTitle,
+      artist: track.artist,
+      durationMs: track.duration,
+      extra: candidateExtra(track),
+      pluginId: track.pluginId,
+      sourceKind: track.sourceKind,
+    });
+    if (evaluation.verdict !== 'auto') {
+      continue;
+    }
+    if (evaluation.score > bestScore) {
+      best = track;
+      bestScore = evaluation.score;
+    }
   }
-  const candidates = playable.map(track => ({
-    track,
-    title: track.title,
-    artist: track.artist,
-    durationMs: track.duration > 0 ? track.duration : undefined,
-    extra: candidateExtra(track),
-  }));
-  const match = matchSharedSong(
-    {
-      title: query.title,
-      artist: query.artist,
-      durationMs: query.durationMs,
-    },
-    candidates,
-  );
-  // 标题都不沾边或分数过低则宁可提示未找到也不播错歌；
-  // 候选是翻唱 / 伴奏 / 纯音乐 / 变速等衍生版本（而查询本身不是）时也直接拒绝，
-  // 避免「时长刚好一样、简介里提到原唱名」的翻唱被误判成原唱。
-  const top = match.ranked[0];
-  if (
-    !match.best ||
-    !top ||
-    match.score < 0.45 ||
-    top.titleSim < 0.5 ||
-    top.derivative
-  ) {
-    return null;
-  }
-  return match.best.track;
+  return best;
 }
 
 /** 播放待匹配曲目时自动挑最佳音源：直接返回可播放曲目，不再要求用户逐首确认。 */
