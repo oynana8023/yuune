@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -72,6 +73,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [searchKeyword, setSearchKeyword] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const close = useCallback(() => {
@@ -98,12 +100,12 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadCandidates = useCallback(
-    async (track: Track) => {
+    async (track: Track, keyword?: string) => {
       setSourceLoading(true);
       setSourceError(null);
       setCandidates(null);
       try {
-        const list = await findSourceCandidates(track);
+        const list = await findSourceCandidates(track, keyword);
         setCandidates(list);
       } catch (error) {
         setSourceError(error instanceof Error ? error.message : '搜索音源失败');
@@ -114,6 +116,14 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
     },
     [findSourceCandidates],
   );
+
+  /** 进入换源子菜单时用默认关键词预填输入框，用户可改词重搜 */
+  const openSourceSubmenu = useCallback((track: Track) => {
+    setSearchKeyword(
+      `${track.title} ${track.artist === '未知歌手' ? '' : track.artist}`.trim(),
+    );
+    setSubmenu('source');
+  }, []);
 
   useEffect(() => {
     if (
@@ -304,7 +314,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                   { icon: 'plus' },
                 )}
                 {targetTrack.source === 'pending'
-                  ? renderRow('重新匹配音源', () => setSubmenu('source'), {
+                  ? renderRow('重新匹配音源', () => openSourceSubmenu(targetTrack), {
                       icon: 'swap',
                     })
                   : renderRow('同歌换源', () => setSubmenu('source'), {
@@ -336,6 +346,16 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                         });
                       },
                       { icon: 'disc' },
+                    )
+                  : null}
+                {targetTrack.originalUri
+                  ? renderRow(
+                      '用浏览器打开原页面',
+                      () => {
+                        void Linking.openURL(targetTrack.originalUri ?? '');
+                        close();
+                      },
+                      { icon: 'link' },
                     )
                   : null}
                 {activePlaylistId
@@ -416,6 +436,30 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
 
         {targetTrack && submenu === 'source' ? (
           <View style={styles.section}>
+            <View style={styles.createRow}>
+              <TextInput
+                value={searchKeyword}
+                onChangeText={setSearchKeyword}
+                placeholder="搜索关键词"
+                placeholderTextColor={colors.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.surfaceAlt,
+                    color: colors.text,
+                    borderColor: colors.border,
+                  },
+                ]}
+              />
+              <PrimaryButton
+                label="搜索"
+                compact
+                disabled={!searchKeyword.trim() || sourceLoading}
+                onPress={() => {
+                  void loadCandidates(targetTrack, searchKeyword.trim());
+                }}
+              />
+            </View>
             {sourceLoading ? (
               <View style={styles.loadingBox}>
                 <ActivityIndicator color={colors.accent} />
@@ -434,7 +478,10 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                   compact
                   variant="soft"
                   onPress={() => {
-                    void loadCandidates(targetTrack);
+                    void loadCandidates(
+                      targetTrack,
+                      searchKeyword.trim() || undefined,
+                    );
                   }}
                 />
               </View>

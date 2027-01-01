@@ -67,6 +67,74 @@ function withinDuration(query: PendingQuery, track: Track): boolean {
   return Math.abs(track.duration - query.durationMs) <= DURATION_REJECT_MS;
 }
 
+/**
+ * 搜索前清理歌名里的版本词与括号内容：导入歌单的歌名常带
+ * 「(Live)」「【无损】」「DJ版」等修饰，第三方音源未必收录同款写法，
+ * 清理后再搜能显著提高命中概率。保留正文，只删修饰。
+ */
+export function cleanTitleForSearch(title: string): string {
+  // 括号内容几乎都是版本 / 修饰说明，整段去掉
+  const withoutBrackets = title
+    .replace(/[【〔[][^】〕\]]*[】〕\]]/g, ' ')
+    .replace(/[（(<][^）)>]*[）)>]/g, ' ');
+  // 常见版本词（含组合形式）出现在结尾时删除
+  const versionWords = [
+    'live',
+    'remix',
+    'cover',
+    '伴奏',
+    '纯音乐',
+    '现场版',
+    'dj版',
+    'dj',
+    'remaster',
+    'cover版',
+    '翻唱',
+    'cover自',
+    '高音质',
+    '无损',
+    '完整版',
+    '原版',
+    'mv版',
+  ];
+  let cleaned = withoutBrackets;
+  for (const word of versionWords) {
+    const pattern = new RegExp(
+      `[\\s·\\-–—_]*${word}[\\s·\\-–—_]*$`,
+      'i',
+    );
+    cleaned = cleaned.replace(pattern, ' ');
+  }
+  return cleaned.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * 匹配搜索的降级关键词序列：同一首歌换着关键词多搜几轮，
+ * 每一轮都会在所有已启用音源里找，谁先命中就用谁。
+ */
+export function pendingKeywordVariants(query: PendingQuery): string[] {
+  const title = query.title.trim();
+  const artist = query.artist.trim();
+  // 没有歌名就无法判定「是不是这首歌」，搜了也会被评分门槛挡掉，直接不搜
+  if (!title) {
+    return [];
+  }
+  const variants: string[] = [];
+  const push = (keyword: string) => {
+    const trimmed = keyword.replace(/\s+/g, ' ').trim();
+    if (trimmed && !variants.includes(trimmed)) {
+      variants.push(trimmed);
+    }
+  };
+  // 1. 歌名 + 歌手：最精确
+  push(`${title} ${artist}`);
+  // 2. 只搜歌名：歌手名写法不同（音译 / 昵称）时靠时长与标题兜底
+  push(title);
+  // 3. 清理版本词后的歌名：导入歌名带 Live / DJ版 等修饰时
+  push(cleanTitleForSearch(title));
+  return variants;
+}
+
 /** 从一组候选里按评分挑出可直接播放的曲目；没有合格的就返回 null */
 function pickBest(query: PendingQuery, tracks: Track[]): Track | null {
   const playable = tracks.filter(track => withinDuration(query, track));
@@ -101,7 +169,6 @@ export async function matchPendingTrack(
   query: PendingQuery,
   searchPlugins: SearchPlugins,
 ): Promise<Track | null> {
-  const keyword = query.artist ? `${query.title} ${query.artist}` : query.title;
   const search = async (kw: string, page: number): Promise<Track[]> => {
     try {
       const groups = await searchPlugins(kw, page);
@@ -110,24 +177,22 @@ export async function matchPendingTrack(
       return [];
     }
   };
-  const tracks = await search(keyword, 1);
-  const first = pickBest(query, tracks);
-  if (first) {
-    return first;
-  }
-  // 歌名+歌手没结果时退回只用歌名搜
-  if (tracks.length === 0 && query.artist) {
-    const byTitle = await search(query.title, 1);
-    const found = pickBest(query, byTitle);
+  // 逐个关键词变体尝试：每个变体先看第一页，有结果但不合格再翻第二页；
+  // 该变体毫无结果时直接换下一个变体，避免把搜索次数浪费在死词上
+  for (const keyword of pendingKeywordVariants(query)) {
+    const tracks = await search(keyword, 1);
+    const first = pickBest(query, tracks);
+    if (first) {
+      return first;
+    }
+    if (tracks.length === 0) {
+      continue;
+    }
+    const more = await search(keyword, 2);
+    const found = pickBest(query, [...tracks, ...more]);
     if (found) {
       return found;
     }
-    return pickBest(query, [...byTitle, ...(await search(query.title, 2))]);
   }
-  // 首屏没有合格候选时再翻一页
-  const more = await search(keyword, 2);
-  if (more.length === 0) {
-    return null;
-  }
-  return pickBest(query, [...tracks, ...more]);
+  return null;
 }

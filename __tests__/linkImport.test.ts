@@ -12,6 +12,8 @@ import { md5 } from '../src/core/import/md5';
 import {
   applyPendingResolution,
   matchPendingTrack,
+  cleanTitleForSearch,
+  pendingKeywordVariants,
   pendingErrorCode,
   pendingResolveError,
 } from '../src/core/import/pendingMatch';
@@ -968,7 +970,9 @@ describe('播放时按需匹配', () => {
   it('待匹配曲目有「待匹配」徽标，解析期间播放键显示加载态', () => {
     const { readFileSync } = require('fs');
     const row = readFileSync('src/design/components/TrackRow.tsx', 'utf-8');
-    expect(row).toContain("track.source === 'pending' ? '待匹配'");
+    expect(row).toContain("track.source === 'pending'");
+    expect(row).toContain("'未找到音源'");
+    expect(row).toContain("track.matchFailedAt");
     const stage = readFileSync(
       'src/features/player/PlayerStageThemes.tsx',
       'utf-8',
@@ -997,4 +1001,81 @@ describe('播放时按需匹配', () => {
     expect(plugins).not.toContain('if (!matched || !matched.uri)');
     expect(plugins).toContain("'PENDING_SEARCH_FAILED'");
   });
+
+  it('搜索关键词降级：歌名+歌手 → 只搜歌名 → 清理版本词后的歌名，换词重搜直到命中', async () => {
+    const keywords: string[] = [];
+    const chosen = await matchPendingTrack(
+      { title: '晴天 (Live)', artist: '周杰伦', durationMs: 269000 },
+      async keyword => {
+        keywords.push(keyword);
+        // 音源里只有不带版本词的录音室版本：前两轮都搜不到
+        return keyword === '晴天'
+          ? [{ pluginId: 'yuune', pluginName: '予音', tracks: [makeTrack('晴天', '周杰伦', 269000)] }]
+          : [];
+      },
+    );
+    expect(keywords).toEqual(['晴天 (Live) 周杰伦', '晴天 (Live)', '晴天']);
+    expect(chosen?.title).toBe('晴天');
+  });
+
+  it('清理版本词只删修饰、不伤正文', () => {
+    expect(cleanTitleForSearch('晴天 (Live)')).toBe('晴天');
+    expect(cleanTitleForSearch('【无损】告白气球 DJ版')).toBe('告白气球');
+    expect(cleanTitleForSearch('稻香')).toBe('稻香');
+    expect(cleanTitleForSearch('七里香-Remix')).toBe('七里香');
+    // 歌名本身含版本词但不在结尾时不误删
+    expect(cleanTitleForSearch('现场版的人')).toBe('现场版的人');
+  });
+
+  it('韩文歌场景：歌手为原文写法时降级只搜歌名，靠时长锁定同一首', async () => {
+    const keywords: string[] = [];
+    const chosen = await matchPendingTrack(
+      { title: '어떻게 이별까지 사랑하리', artist: 'AKMU（乐童音乐家）', durationMs: 241000 },
+      async keyword => {
+        keywords.push(keyword);
+        return keyword.includes('어떻게')
+          ? [{ pluginId: 'yuune.bilibili', pluginName: 'B站免费音源', tracks: [makeTrack('어떻게 이별까지 사랑하리', '搬运UP主', 242000)] }]
+          : [];
+      },
+    );
+    expect(keywords[0]).toBe('어떻게 이별까지 사랑하리 AKMU（乐童音乐家）');
+    expect(chosen?.duration).toBe(242000);
+  });
+
+  it('匹配失败后列表显示「未找到音源」，成功回填后恢复音源曲目', () => {
+    const { readFileSync } = require('fs');
+    const player = readFileSync('src/core/player/PlayerProvider.tsx', 'utf-8');
+    expect(player).toContain('markPendingFailed(startTrackForLog.id)');
+    const library = readFileSync('src/core/library/LibraryProvider.tsx', 'utf-8');
+    expect(library).toContain('markPendingFailed');
+    expect(library).toContain('matchFailedAt: Date.now()');
+  });
+
+  it('导入时保存酷狗原歌曲页链接，应用内无源时可跳回原平台', () => {
+    const { readFileSync } = require('fs');
+    const screen = readFileSync('src/features/import/LinkImportScreen.tsx', 'utf-8');
+    expect(screen).toContain('https://www.kugou.com/song/#hash=');
+    const menu = readFileSync('src/features/track/TrackMenuProvider.tsx', 'utf-8');
+    expect(menu).toContain('用浏览器打开原页面');
+    expect(menu).toContain('Linking.openURL');
+  });
+
+  it('手动重新匹配可改搜索关键词，默认预填歌名+歌手', () => {
+    const { readFileSync } = require('fs');
+    const menu = readFileSync('src/features/track/TrackMenuProvider.tsx', 'utf-8');
+    expect(menu).toContain('setSearchKeyword');
+    expect(menu).toContain('searchKeyword.trim() || undefined');
+    expect(menu).toContain('loadCandidates(targetTrack, searchKeyword.trim())');
+    const plugins = readFileSync('src/core/plugins/PluginProvider.tsx', 'utf-8');
+    expect(plugins).toContain('findSourceCandidates: (track: Track, keyword?: string)');
+  });
+
+  it('关键词变体去重：歌名无版本词时只有两轮搜索', () => {
+    expect(pendingKeywordVariants({ title: '晴天', artist: '周杰伦' })).toEqual([
+      '晴天 周杰伦',
+      '晴天',
+    ]);
+    expect(pendingKeywordVariants({ title: '', artist: '周杰伦' })).toEqual([]);
+  });
+
 });

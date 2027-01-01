@@ -138,7 +138,12 @@ interface SessionData {
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { settings, loaded: settingsLoaded } = useSettings();
-  const { recordPlay, recordListenTime, resolvePendingTrack } = useLibrary();
+  const {
+    recordPlay,
+    recordListenTime,
+    resolvePendingTrack,
+    markPendingFailed,
+  } = useLibrary();
   const { resolveTrack, findSourceCandidates } = usePlugins();
 
   const [sessionReady, setSessionReady] = useState(false);
@@ -643,6 +648,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           startTrackForLog?.source === 'pending' &&
           pendingErrorCode(error) === 'PENDING_NOT_FOUND'
         ) {
+          // 给这首打上「未找到音源」标记，列表里能区分没找过的和确认无源的
+          markPendingFailed(startTrackForLog.id);
           const nextIndex = safeStart + 1;
           const attempt = pendingSkipRef.current + 1;
           if (nextIndex < tracks.length && attempt <= MAX_PENDING_AUTO_SKIP) {
@@ -676,6 +683,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       applyQueue,
       applyStatus,
       extendNativeQueue,
+      markPendingFailed,
       prepareQueue,
       showNotice,
     ],

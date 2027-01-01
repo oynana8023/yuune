@@ -24,6 +24,8 @@ export interface Track {
   resolvedAt?: number;
   /** 解析前的原始 uri，用于过期后重新解析 */
   originalUri?: string;
+  /** 待匹配曲目最近一次自动匹配失败的时间（用于区分「未找过」与「找过但无源」） */
+  matchFailedAt?: number;
   dateAdded?: number;
   trackNumber?: number;
 }

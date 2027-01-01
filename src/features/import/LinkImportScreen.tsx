@@ -86,6 +86,11 @@ export function LinkImportScreen() {
           : 0,
         uri: '',
         artworkUri: song.cover,
+        // 记住原平台页面（酷狗 hash → 网页版歌曲页）：
+        // 应用内音源都没有这首歌时，用户还能跳回原平台听
+        originalUri: song.hash
+          ? `https://www.kugou.com/song/#hash=${song.hash}`
+          : undefined,
       }));
       const playlist = createPlaylistWithTracks(baseName, tracks);
       if (!playlist) {

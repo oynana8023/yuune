@@ -99,6 +99,8 @@ interface LibraryContextValue {
   removeFromPlaylist: (playlistId: string, trackId: string) => void;
   /** 播放时匹配的音源回填到歌单里的待匹配曲目，下次播放无需重搜 */
   resolvePendingTrack: (pendingId: string, resolved: Track) => void;
+  /** 待匹配曲目自动匹配失败后打上标记，列表里显示「未找到音源」而不是「待匹配」 */
+  markPendingFailed: (pendingId: string) => void;
   recordPlay: (track: Track) => number;
   recordListenTime: (playedAt: number, deltaMs: number) => void;
   resetUserData: () => Promise<void>;
@@ -515,6 +517,27 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const markPendingFailed = useCallback((pendingId: string) => {
+    const mark = (track: Track): Track =>
+      track.id === pendingId && track.source === 'pending'
+        ? { ...track, matchFailedAt: Date.now() }
+        : track;
+    setPlaylists(prev =>
+      prev.map(item =>
+        item.tracks.some(track => track.id === pendingId)
+          ? {
+              ...item,
+              tracks: item.tracks.map(mark),
+              updatedAt: Date.now(),
+            }
+          : item,
+      ),
+    );
+    setFavorites(prev =>
+      prev.some(track => track.id === pendingId) ? prev.map(mark) : prev,
+    );
+  }, []);
+
   const renamePlaylist = useCallback((playlistId: string, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) {
@@ -646,6 +669,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       addToPlaylist,
       removeFromPlaylist,
       resolvePendingTrack,
+      markPendingFailed,
       recordPlay,
       recordListenTime,
       resetUserData,
@@ -673,6 +697,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       addToPlaylist,
       removeFromPlaylist,
       resolvePendingTrack,
+      markPendingFailed,
       recordPlay,
       recordListenTime,
       resetUserData,

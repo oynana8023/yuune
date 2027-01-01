@@ -131,7 +131,7 @@ interface PluginContextValue {
   searchLyrics: (track: Track) => Promise<string>;
   findBestMatch: (track: Track) => Promise<Track | null | undefined>;
   cacheRevision: number;
-  findSourceCandidates: (track: Track) => Promise<Track[]>;
+  findSourceCandidates: (track: Track, keyword?: string) => Promise<Track[]>;
   resetPlugins: () => void;
 }
 
@@ -628,14 +628,17 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   );
 
   const findSourceCandidates = useCallback(
-    async (track: Track): Promise<Track[]> => {
-      const keyword = `${track.title} ${
-        track.artist === '未知歌手' ? '' : track.artist
-      }`.trim();
-      if (!keyword) {
+    async (track: Track, keyword?: string): Promise<Track[]> => {
+      // 手动重新匹配时允许用户改关键词：导入歌名带版本词 / 音译名时默认词常搜不到
+      const query = (
+        keyword ?? `${track.title} ${
+          track.artist === '未知歌手' ? '' : track.artist
+        }`.trim()
+      ).trim();
+      if (!query) {
         return [];
       }
-      const groups = await searchPlugins(keyword);
+      const groups = await searchPlugins(query);
       return pickSourceCandidates(groups, track).filter(
         item => item.id !== track.id,
       );

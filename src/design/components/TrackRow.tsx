@@ -40,7 +40,13 @@ export function TrackRow({
   const right = trailing ?? formatDurationLabel(track.duration);
   const hasIndex = typeof index === 'number';
   // 导入歌单里还没匹配过音源的曲目：播放时才自动匹配，这里先标出来避免误以为没导入成功
-  const tag = badge ?? (track.source === 'pending' ? '待匹配' : undefined);
+  const tag =
+    badge ??
+    (track.source === 'pending'
+      ? track.matchFailedAt
+        ? '未找到音源'
+        : '待匹配'
+      : undefined);
 
   return (
     <Pressable

@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.64.0（versionCode 64）· 音源 v4.6.2 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.65.0（versionCode 65）· 音源 v4.6.2 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -116,6 +116,16 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.25 小众歌曲（韩文歌等）匹配与兜底（v0.65.0）
+
+问题：导入酷狗歌单里的韩文歌等小众曲目，B站音源常常搜不到，自动匹配失败后用户既看不出哪些确认无源，也没有回原平台听的出口。
+
+- **搜索关键词降级**：新增 `pendingKeywordVariants(query)`，按「歌名+歌手 → 只搜歌名 → 清理版本词后的歌名」逐轮搜索（`cleanTitleForSearch` 去掉 `(Live)` / `【无损】` / `DJ版` 等修饰，只删修饰不伤正文），每一轮都在所有已启用音源里找，命中即停。
+- **无源曲目可见**：`Track` 新增 `matchFailedAt`；自动匹配失败（`PENDING_NOT_FOUND`）时 `LibraryProvider.markPendingFailed` 给歌单与收藏里的曲目打标，列表徽标从「待匹配」变为「未找到音源」，成功回填后自动消失。
+- **手动匹配可改词**：曲目菜单「重新匹配音源」顶部新增搜索关键词输入框（默认预填歌名+歌手），`findSourceCandidates(track, keyword?)` 支持自定义关键词，音译名 / 版本词导致的搜不到可自己换词重搜。
+- **原平台兜底**：导入时把酷狗 hash 记入 `originalUri`（`https://www.kugou.com/song/#hash=...`）；曲目菜单新增「用浏览器打开原页面」，应用内确实无源时还能跳回原平台听。
+- **测试**：新增 7 项（变体序列、清理函数、韩文降级场景、失败标记、原页链接、改词重搜、空歌名不搜索），279 项全绿。
 
 ### 3.24 待匹配命中后必须继续解析播放地址（v0.64.0）
 
