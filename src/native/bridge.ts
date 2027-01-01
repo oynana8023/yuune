@@ -149,6 +149,14 @@ interface YuuneNativeModule {
   ): Promise<NativeDownloadResult>;
   deleteDownloadedFile(fileRef: string): Promise<boolean>;
   openMusicFolder(): Promise<boolean>;
+  getUpdateApkStatus(version: string): Promise<NativeUpdateApkStatus>;
+  downloadUpdateApk(
+    url: string,
+    version: string,
+  ): Promise<NativeUpdateDownloadResult>;
+  installUpdateApk(version: string): Promise<NativeUpdateInstallResult>;
+  deleteUpdateApk(version: string): Promise<boolean>;
+  cleanupUpdateApks(currentVersion: string): Promise<number>;
 }
 
 /**
@@ -162,6 +170,33 @@ export type DevicePerformanceTier = 'low' | 'medium' | 'high';
 
 export const PLAYBACK_EVENT = 'YuunePlaybackState';
 export const UI_EVENT = 'YuuneUiEvent';
+export const UPDATE_PROGRESS_EVENT = 'YuuneUpdateProgress';
+
+export interface NativeUpdateApkStatus {
+  version: string;
+  partialSize: number;
+  completeSize: number;
+  complete: boolean;
+  path: string;
+}
+
+export interface NativeUpdateDownloadResult {
+  path: string;
+  size: number;
+  resumed: boolean;
+}
+
+export interface NativeUpdateInstallResult {
+  status: 'installing' | 'permission';
+}
+
+export interface UpdateProgressEvent {
+  version: string;
+  received: number;
+  total: number;
+  phase: 'downloading' | 'done' | 'error';
+  message?: string;
+}
 
 const native: YuuneNativeModule | undefined = (
   NativeModules as { YuuneNative?: YuuneNativeModule }
@@ -956,4 +991,84 @@ export async function openMusicFolder(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** 查询某版本更新包的本地状态（半成品大小 / 是否完整）。 */
+export async function getUpdateApkStatus(
+  version: string,
+): Promise<NativeUpdateApkStatus | null> {
+  if (!native) {
+    return null;
+  }
+  try {
+    return await native.getUpdateApkStatus(version);
+  } catch {
+    return null;
+  }
+}
+
+/** 后台断点续传下载更新 APK；失败保留半成品并返回 null。 */
+export async function downloadUpdateApk(
+  url: string,
+  version: string,
+): Promise<NativeUpdateDownloadResult | null> {
+  if (!native) {
+    return null;
+  }
+  try {
+    return await native.downloadUpdateApk(url, version);
+  } catch {
+    return null;
+  }
+}
+
+/** 拉起系统安装器；无权限时跳转授权页并返回 'permission'。 */
+export async function installUpdateApk(
+  version: string,
+): Promise<'installing' | 'permission' | 'failed'> {
+  if (!native) {
+    return 'failed';
+  }
+  try {
+    const result = await native.installUpdateApk(version);
+    return result.status;
+  } catch {
+    return 'failed';
+  }
+}
+
+/** 删除某版本的更新包文件。 */
+export async function deleteUpdateApk(version: string): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return await native.deleteUpdateApk(version);
+  } catch {
+    return false;
+  }
+}
+
+/** 清理已安装 / 过期版本的更新包，返回删除数量。 */
+export async function cleanupUpdateApks(
+  currentVersion: string,
+): Promise<number> {
+  if (!native) {
+    return 0;
+  }
+  try {
+    return await native.cleanupUpdateApks(currentVersion);
+  } catch {
+    return 0;
+  }
+}
+
+/** 订阅更新包下载进度（原生产事件）。 */
+export function subscribeUpdateProgress(
+  listener: (event: UpdateProgressEvent) => void,
+): { remove: () => void } {
+  return DeviceEventEmitter.addListener(
+    UPDATE_PROGRESS_EVENT,
+    (payload: UpdateProgressEvent) => listener(payload),
+  );
 }

@@ -1472,4 +1472,305 @@ class YuuneNativeModule(
             }
         }
     }
+
+    // ==================== 应用内更新（后台断点续传下载 APK） ====================
+
+    private fun sanitizeVersion(version: String): String =
+        version.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "unknown" }
+
+    private fun updatesDir(): File {
+        val base = reactContext.getExternalFilesDir(null)
+            ?: File(reactContext.filesDir, "external")
+        val dir = File(base, "updates")
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        return dir
+    }
+
+    private fun updateApkFile(version: String): File =
+        File(updatesDir(), "yuune-${sanitizeVersion(version)}.apk")
+
+    private fun updatePartFile(version: String): File =
+        File(updatesDir(), "yuune-${sanitizeVersion(version)}.apk.part")
+
+    private fun updateMetaFile(version: String): File =
+        File(updatesDir(), "yuune-${sanitizeVersion(version)}.json")
+
+    /** 语义化版本比较：正数表示 a 更新。 */
+    private fun compareAppVersions(a: String, b: String): Int {
+        fun parse(v: String): List<Int> = v.trim()
+            .removePrefix("v").removePrefix("V")
+            .substringBefore('-')
+            .split('.')
+            .map { it.toIntOrNull() ?: 0 }
+        val pa = parse(a)
+        val pb = parse(b)
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val x = pa.getOrElse(i) { 0 }
+            val y = pb.getOrElse(i) { 0 }
+            if (x != y) return x - y
+        }
+        return 0
+    }
+
+    private fun emitUpdateProgress(payload: com.facebook.react.bridge.WritableMap) {
+        if (!reactContext.hasActiveReactInstance()) {
+            return
+        }
+        mainHandler.post {
+            if (reactContext.hasActiveReactInstance()) {
+                reactContext.emitDeviceEvent("YuuneUpdateProgress", payload)
+            }
+        }
+    }
+
+    private fun updateProgressEvent(
+        version: String,
+        received: Long,
+        total: Long,
+        phase: String,
+        message: String = "",
+    ) = Arguments.createMap().apply {
+        putString("version", version)
+        putDouble("received", received.toDouble())
+        putDouble("total", total.toDouble())
+        putString("phase", phase)
+        if (message.isNotBlank()) {
+            putString("message", message)
+        }
+    }
+
+    /** 查询某个版本的更新包状态：半成品大小与是否完整。 */
+    @ReactMethod
+    fun getUpdateApkStatus(version: String, promise: Promise) {
+        downloadExecutor.execute {
+            try {
+                val safe = sanitizeVersion(version)
+                val apk = updateApkFile(safe)
+                val part = updatePartFile(safe)
+                val complete = apk.exists() && apk.length() > 0L
+                val result = Arguments.createMap().apply {
+                    putString("version", safe)
+                    putDouble("partialSize", (if (complete) 0L else part.length()).toDouble())
+                    putDouble("completeSize", (if (complete) apk.length() else 0L).toDouble())
+                    putBoolean("complete", complete)
+                    putString("path", apk.absolutePath)
+                }
+                promise.resolve(result)
+            } catch (e: Exception) {
+                promise.reject("E_UPDATE_STATUS", e.message ?: "查询更新包状态失败", e)
+            }
+        }
+    }
+
+    /**
+     * 后台断点续传下载更新 APK：
+     * - 半成品存于 Android/data 包私有目录 updates 下的 .apk.part 文件，跨进程与网络波动保留；
+     * - 已有半成品时发送 Range 请求接续下载，服务器不支持 Range 时自动从头重下；
+     * - 下载完成后改名 .apk 并写 meta 标记，进度通过 YuuneUpdateProgress 事件上报。
+     */
+    @ReactMethod
+    fun downloadUpdateApk(url: String, version: String, promise: Promise) {
+        downloadExecutor.execute {
+            var connection: HttpURLConnection? = null
+            val safe = sanitizeVersion(version)
+            try {
+                val part = updatePartFile(safe)
+                val meta = updateMetaFile(safe)
+                // 换了下载地址（新 Release 替换资产）时丢弃旧半成品
+                if (meta.exists()) {
+                    try {
+                        val old = JSONObject(meta.readText())
+                        if (old.optString("url") != url) {
+                            part.delete()
+                            meta.delete()
+                        }
+                    } catch (_: Exception) {
+                        meta.delete()
+                    }
+                }
+                val resumed = part.length()
+                connection = URL(url).openConnection() as HttpURLConnection
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 15000
+                connection.readTimeout = 60000
+                connection.setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                )
+                if (resumed > 0L) {
+                    connection.setRequestProperty("Range", "bytes=$resumed-")
+                }
+                val status = connection.responseCode
+                if (status != 200 && status != 206) {
+                    promise.reject("E_UPDATE_HTTP", "更新服务器返回 $status")
+                    return@execute
+                }
+                val append = status == 206 && resumed > 0L
+                // 服务器不支持断点续传：从头重下
+                if (!append && resumed > 0L) {
+                    part.delete()
+                }
+                val contentLength = connection.contentLengthLong
+                val total = when {
+                    append -> resumed + contentLength
+                    contentLength > 0L -> contentLength
+                    else -> -1L
+                }
+                var received = if (append) resumed else 0L
+                var lastEmit = 0L
+                connection.inputStream.use { input ->
+                    FileOutputStream(part, append).use { out ->
+                        val buffer = ByteArray(128 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            out.write(buffer, 0, read)
+                            received += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit > 400L) {
+                                lastEmit = now
+                                emitUpdateProgress(
+                                    updateProgressEvent(safe, received, total, "downloading")
+                                )
+                            }
+                        }
+                        out.flush()
+                    }
+                }
+                if (received <= 0L) {
+                    throw IllegalStateException("更新包内容为空")
+                }
+                val apk = updateApkFile(safe)
+                if (!part.renameTo(apk)) {
+                    part.copyTo(apk, overwrite = true)
+                    part.delete()
+                }
+                meta.writeText(JSONObject().apply {
+                    put("url", url)
+                    put("version", safe)
+                    put("size", apk.length())
+                    put("complete", true)
+                }.toString())
+                emitUpdateProgress(updateProgressEvent(safe, apk.length(), apk.length(), "done"))
+                val result = Arguments.createMap().apply {
+                    putString("path", apk.absolutePath)
+                    putDouble("size", apk.length().toDouble())
+                    putBoolean("resumed", append)
+                }
+                promise.resolve(result)
+            } catch (e: Exception) {
+                // 失败保留半成品，等下次进入应用或手动重试时续传
+                emitUpdateProgress(
+                    updateProgressEvent(safe, 0L, -1L, "error", e.message ?: "下载失败")
+                )
+                promise.reject("E_UPDATE_DOWNLOAD", e.message ?: "下载更新包失败", e)
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    /** 拉起系统安装器安装更新包；无安装权限时先跳转授权页。 */
+    @ReactMethod
+    fun installUpdateApk(version: String, promise: Promise) {
+        mainHandler.post {
+            try {
+                val apk = updateApkFile(version)
+                if (!apk.exists() || apk.length() <= 0L) {
+                    promise.reject("E_UPDATE_NO_APK", "更新包不存在或尚未下载完成")
+                    return@post
+                }
+                val pm = reactContext.packageManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !pm.canRequestPackageInstalls()
+                ) {
+                    try {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:${reactContext.packageName}")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        reactContext.startActivity(intent)
+                    } catch (_: Exception) {
+                        val fallback = Intent(Settings.ACTION_SECURITY_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        reactContext.startActivity(fallback)
+                    }
+                    promise.resolve(Arguments.createMap().apply {
+                        putString("status", "permission")
+                    })
+                    return@post
+                }
+                val uri: Uri = androidx.core.content.FileProvider.getUriForFile(
+                    reactContext,
+                    "${reactContext.packageName}.fileprovider",
+                    apk
+                )
+                val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_ACTIVITY_NEW_TASK
+                    )
+                }
+                reactContext.startActivity(intent)
+                promise.resolve(Arguments.createMap().apply {
+                    putString("status", "installing")
+                })
+            } catch (e: Exception) {
+                promise.reject("E_UPDATE_INSTALL", e.message ?: "无法拉起安装器", e)
+            }
+        }
+    }
+
+    /** 删除某个版本的更新包（半成品、成品与 meta 一起清理）。 */
+    @ReactMethod
+    fun deleteUpdateApk(version: String, promise: Promise) {
+        downloadExecutor.execute {
+            try {
+                val safe = sanitizeVersion(version)
+                val deleted = updatePartFile(safe).delete() or
+                    updateMetaFile(safe).delete() or
+                    updateApkFile(safe).delete()
+                promise.resolve(deleted)
+            } catch (e: Exception) {
+                promise.reject("E_UPDATE_DELETE", e.message ?: "删除更新包失败", e)
+            }
+        }
+    }
+
+    /**
+     * 启动清理：删除已不需要的更新包。
+     * 版本小于等于当前版本的都视为「已安装或过期」，直接删除；
+     * 比当前版本新的（下载完还没装）保留，供用户继续安装。
+     */
+    @ReactMethod
+    fun cleanupUpdateApks(currentVersion: String, promise: Promise) {
+        downloadExecutor.execute {
+            try {
+                var removed = 0
+                val dir = updatesDir()
+                for (file in dir.listFiles() ?: emptyArray()) {
+                    val name = file.name
+                    if (!name.startsWith("yuune-")) {
+                        continue
+                    }
+                    val version = name
+                        .removePrefix("yuune-")
+                        .removeSuffix(".apk.part")
+                        .removeSuffix(".apk")
+                        .removeSuffix(".json")
+                    if (compareAppVersions(version, currentVersion) <= 0) {
+                        if (file.delete()) {
+                            removed += 1
+                        }
+                    }
+                }
+                promise.resolve(removed)
+            } catch (e: Exception) {
+                promise.reject("E_UPDATE_CLEANUP", e.message ?: "清理更新包失败", e)
+            }
+        }
+    }
 }

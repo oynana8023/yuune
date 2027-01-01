@@ -36,6 +36,9 @@ export function AboutScreen() {
     checking,
     checkNow,
     ignoreUpdate,
+    apk,
+    startDownload,
+    installApk,
   } = useUpdate();
   const { showNotice } = usePlayer();
   const [disclaimerVisible, setDisclaimerVisible] = useState(false);
@@ -58,10 +61,27 @@ export function AboutScreen() {
     const release = await checkNow(true);
     if (release) {
       showNotice(`发现新版本 v${release.version}`);
+      if (release.apkUrl) {
+        void startDownload(release);
+      } else {
+        void Linking.openURL(release.url);
+      }
     } else {
       showNotice('当前已是最新版本');
     }
   };
+
+  const handleInstall = async () => {
+    const result = await installApk();
+    if (result === 'permission') {
+      showNotice('请在系统设置允许安装应用，返回后再次点击安装');
+    } else if (result === 'failed') {
+      showNotice('无法拉起安装器，请重试');
+    }
+  };
+
+  const formatMB = (bytes: number) =>
+    bytes > 0 ? (bytes / (1024 * 1024)).toFixed(1) : '0.0';
 
   return (
     <View
@@ -151,13 +171,61 @@ export function AboutScreen() {
           </View>
           {availableUpdate ? (
             <View style={styles.actionStack}>
-              <PrimaryButton
-                label={`前往更新 v${availableUpdate.version}`}
-                compact
-                onPress={() => {
-                  void Linking.openURL(availableUpdate.url);
-                }}
-              />
+              {apk && apk.version === availableUpdate.version && apk.phase === 'downloading' ? (
+                <View style={styles.progressStack}>
+                  <View style={[styles.progressTrack, { backgroundColor: colors.border }]}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        {
+                          backgroundColor: colors.accent,
+                          width: `${Math.min(
+                            100,
+                            apk.total > 0
+                              ? Math.round((apk.received / apk.total) * 100)
+                              : 5,
+                          )}%` as `${number}%`,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.progressText,
+                      textGlow,
+                      { color: colors.textMuted },
+                    ]}
+                  >
+                    {apk.total > 0
+                      ? `后台下载中 ${Math.round(
+                          (apk.received / apk.total) * 100,
+                        )}% · ${formatMB(apk.received)} / ${formatMB(apk.total)} MB`
+                      : '正在接续上次进度…'}
+                  </Text>
+                </View>
+              ) : apk && apk.version === availableUpdate.version && apk.phase === 'ready' ? (
+                <PrimaryButton
+                  label={`安装新版本 v${availableUpdate.version}`}
+                  compact
+                  onPress={() => void handleInstall()}
+                />
+              ) : (
+                <PrimaryButton
+                  label={
+                    availableUpdate.apkUrl
+                      ? `下载并更新 v${availableUpdate.version}`
+                      : `前往更新 v${availableUpdate.version}`
+                  }
+                  compact
+                  onPress={() => {
+                    if (availableUpdate.apkUrl) {
+                      void startDownload(availableUpdate);
+                    } else {
+                      void Linking.openURL(availableUpdate.url);
+                    }
+                  }}
+                />
+              )}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="忽略此次更新"
@@ -310,6 +378,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#ef4444',
   },
   actionStack: { gap: space[8] },
+  progressStack: { gap: space[8] },
+  progressTrack: {
+    height: 8,
+    borderRadius: radius.full,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: radius.full,
+  },
+  progressText: { fontSize: 13, fontWeight: '600' },
   ignoreButton: { alignItems: 'center', paddingVertical: space[6] },
   ignoreText: { fontSize: 14, fontWeight: '600' },
   releaseNotes: { fontSize: 13, lineHeight: 20 },

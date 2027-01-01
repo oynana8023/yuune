@@ -369,12 +369,20 @@ export function AmbientBackdrop({ intensity = 1 }: AmbientBackdropProps) {
   const [shown, setShown] = useState<BackdropTheme>(theme);
   const [previous, setPrevious] = useState<BackdropTheme | null>(null);
   const fade = useRef(new Animated.Value(1)).current;
+  // shownRef 记录当前正在展示的目标主题，避免 effect 依赖 shown 触发二次执行：
+  // 二次执行会先跑 cleanup 把淡入动画 stop 在 0，导致新主题永远不出现，
+  // 直到下一次切换才把上一次的主题「顶」出来。
+  const shownRef = useRef<BackdropTheme>(theme);
+  const animRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
-    if (theme === shown) {
+    if (theme === shownRef.current) {
       return;
     }
-    setPrevious(shown);
+    const from = shownRef.current;
+    shownRef.current = theme;
+    animRef.current?.stop();
+    setPrevious(from);
     setShown(theme);
     fade.setValue(0);
     const anim = Animated.timing(fade, {
@@ -388,8 +396,15 @@ export function AmbientBackdrop({ intensity = 1 }: AmbientBackdropProps) {
         setPrevious(null);
       }
     });
-    return () => anim.stop();
-  }, [theme, shown, fade]);
+    animRef.current = anim;
+  }, [theme, fade]);
+
+  // 卸载时停止进行中的淡入，避免对已卸载组件 setState
+  useEffect(() => {
+    return () => {
+      animRef.current?.stop();
+    };
+  }, []);
 
   const dark = mode === 'dark';
   const motion = motionEnabled(reducedMotion);

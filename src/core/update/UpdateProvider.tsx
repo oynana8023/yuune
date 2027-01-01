@@ -7,7 +7,15 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { getAppVersion } from '../../native/bridge';
+import {
+  getAppVersion,
+  subscribeUpdateProgress,
+  cleanupUpdateApks,
+  downloadUpdateApk,
+  getUpdateApkStatus,
+  installUpdateApk,
+  type UpdateProgressEvent,
+} from '../../native/bridge';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import { APP_VERSION } from '../version';
 import {
@@ -24,6 +32,16 @@ import {
 const DOWNLOAD_PAGE_URL =
   'https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U';
 
+/** 应用内更新包阶段：未开始 / 后台下载中 / 下载完成待安装 */
+export type UpdateApkPhase = 'downloading' | 'ready';
+
+export interface UpdateApkProgress {
+  version: string;
+  received: number;
+  total: number;
+  phase: UpdateApkPhase;
+}
+
 interface UpdateContextValue {
   currentVersion: string;
   availableUpdate: ReleaseInfo | null;
@@ -33,6 +51,12 @@ interface UpdateContextValue {
   checkNow: (force?: boolean) => Promise<ReleaseInfo | null>;
   /** 忽略当前新版本，红点消失，7 天后再提示 */
   ignoreUpdate: () => void;
+  /** 应用内更新包状态：null 表示当前没有进行中/就绪的包 */
+  apk: UpdateApkProgress | null;
+  /** 立即开始（或续传）下载更新包 */
+  startDownload: (release: ReleaseInfo) => Promise<void>;
+  /** 拉起系统安装器；返回是否需要先去授权 */
+  installApk: () => Promise<'installing' | 'permission' | 'failed'>;
 }
 
 const UpdateContext = createContext<UpdateContextValue | null>(null);
@@ -63,17 +87,29 @@ function normalizeState(raw: unknown): UpdateState {
             version: cached.version,
             url: cached.url,
             notes: String(cached.notes ?? ''),
+            apkUrl:
+              typeof cached.apkUrl === 'string' && cached.apkUrl
+                ? cached.apkUrl
+                : null,
           }
         : null,
   };
 }
 
+const RETRY_DELAYS_MS = [5000, 15000, 30000];
+
 export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const [currentVersion, setCurrentVersion] = useState(APP_VERSION);
   const [state, setState] = useState<UpdateState>(DEFAULT_UPDATE_STATE);
   const [checking, setChecking] = useState(false);
+  const [apk, setApk] = useState<UpdateApkProgress | null>(null);
   const stateRef = useRef<UpdateState>(DEFAULT_UPDATE_STATE);
   const versionRef = useRef(APP_VERSION);
+  const startedRef = useRef<Set<string>>(new Set());
+  const retryCountRef = useRef<Map<string, number>>(new Map());
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resumeRef = useRef<(() => void) | null>(null);
+  const bootstrappedRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -151,13 +187,113 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     [commit],
   );
 
-  // 进入 APP 后延迟 3 秒静默检测（3/7 天一次），绝不弹窗提醒
+  /** 应用内后台下载（含续传），供手动触发与启动恢复共用 */
+  const startDownload = useCallback(async (release: ReleaseInfo) => {
+    if (!release.apkUrl) {
+      return;
+    }
+    if (startedRef.current.has(release.version)) {
+      return;
+    }
+    startedRef.current.add(release.version);
+    setApk({
+      version: release.version,
+      received: 0,
+      total: 0,
+      phase: 'downloading',
+    });
+    const result = await downloadUpdateApk(release.apkUrl, release.version);
+    if (result) {
+      retryCountRef.current.delete(release.version);
+      setApk({
+        version: release.version,
+        received: result.size,
+        total: result.size,
+        phase: 'ready',
+      });
+    } else {
+      startedRef.current.delete(release.version);
+    }
+  }, []);
+
+  // 下载进度事件：网络波动中断时保留半成品，错误自动重试后放弃
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void checkNow(false);
-    }, 3000);
-    return () => clearTimeout(timer);
-  }, [checkNow]);
+    const sub = subscribeUpdateProgress((event: UpdateProgressEvent) => {
+      if (event.phase === 'error') {
+        startedRef.current.delete(event.version);
+        const count = retryCountRef.current.get(event.version) ?? 0;
+        if (count < RETRY_DELAYS_MS.length) {
+          retryCountRef.current.set(event.version, count + 1);
+          if (retryTimerRef.current) {
+            clearTimeout(retryTimerRef.current);
+          }
+          retryTimerRef.current = setTimeout(() => {
+            const release = stateRef.current.cachedRelease;
+            if (release && release.version === event.version && release.apkUrl) {
+              void startDownload(release);
+            }
+          }, RETRY_DELAYS_MS[count]);
+        }
+        setApk(null);
+        return;
+      }
+      setApk({
+        version: event.version,
+        received: event.received,
+        total: event.total,
+        phase: event.phase === 'done' ? 'ready' : 'downloading',
+      });
+    });
+    return () => {
+      sub.remove();
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+      }
+    };
+  }, [startDownload]);
+
+  // 启动链路：清理已安装/过期安装包 → 半成品续传 → 有新版本且未下载时后台静默下载
+  resumeRef.current = () => {
+    const release = stateRef.current.cachedRelease;
+    const current = versionRef.current;
+    if (!release || !isNewerVersion(release.version, current)) {
+      return;
+    }
+    void (async () => {
+      const status = await getUpdateApkStatus(release.version);
+      if (status?.complete) {
+        setApk({
+          version: release.version,
+          received: status.completeSize,
+          total: status.completeSize,
+          phase: 'ready',
+        });
+        return;
+      }
+      if (status && status.partialSize > 0) {
+        // 上一次下载的半成品还在：接着下，不重来
+        setApk({
+          version: release.version,
+          received: status.partialSize,
+          total: 0,
+          phase: 'downloading',
+        });
+      }
+      await startDownload(release);
+    })();
+  };
+
+  useEffect(() => {
+    if (bootstrappedRef.current) {
+      return;
+    }
+    if (currentVersion === APP_VERSION && state === DEFAULT_UPDATE_STATE) {
+      return;
+    }
+    bootstrappedRef.current = true;
+    void cleanupUpdateApks(currentVersion);
+    resumeRef.current?.();
+  }, [currentVersion, state]);
 
   const ignoreUpdate = useCallback(() => {
     commit(prev => ({
@@ -166,6 +302,14 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       ignoredAt: Date.now(),
     }));
   }, [commit]);
+
+  const installApk = useCallback(async () => {
+    const target = apk?.version ?? stateRef.current.cachedRelease?.version;
+    if (!target) {
+      return 'failed';
+    }
+    return installUpdateApk(target);
+  }, [apk?.version]);
 
   const availableUpdate = useMemo(
     () =>
@@ -183,8 +327,21 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       lastCheckAt: state.lastCheckAt,
       checkNow,
       ignoreUpdate,
+      apk,
+      startDownload,
+      installApk,
     }),
-    [currentVersion, availableUpdate, checking, state.lastCheckAt, checkNow, ignoreUpdate],
+    [
+      currentVersion,
+      availableUpdate,
+      checking,
+      state.lastCheckAt,
+      checkNow,
+      ignoreUpdate,
+      apk,
+      startDownload,
+      installApk,
+    ],
   );
 
   return (

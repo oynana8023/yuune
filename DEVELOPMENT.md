@@ -423,3 +423,34 @@ npm test
 - 14 个页面移除自带背景层，根容器改透明，切换页面时背景不再重复叠加与闪变。
 - PageHeader 标题补柔光投影，保证二级页标题在鲜明插画上可读。
 - 342 项测试全绿，typecheck / lint 干净，新增契约测试锁定全局背景结构。
+
+## 11. v0.75.0 主题即时切换与应用内断点续传更新
+
+### 主题切换「点第二次才生效」根因修复
+
+`AmbientBackdrop` 的交叉淡入 effect 原依赖 `[theme, shown, fade]`：点击新主题后
+`setShown` 触发二次渲染，React 先执行 cleanup（`anim.stop()`）把淡入动画停在 0，
+再跑 effect 时 `theme === shown` 直接 return——新主题层永远停在透明，
+要等下一次切换才把上一次的主题「顶」出来，与用户观察完全吻合。
+
+- 改用 `shownRef` 记录当前展示主题，动画 effect 依赖收敛为 `[theme, fade]`，一次点击立即生效；
+- 卸载时统一停止动画，避免对已卸载组件 setState；
+- designPolish 契约测试新增回归锁定：切换动画 effect 依赖中不允许出现 `shown`。
+
+### 应用内更新（后台断点续传）
+
+原先发现新版本后只能 `Linking` 跳转下载页。现改为完全应用内闭环：
+
+| 环节 | 实现 |
+|---|---|
+| 直链解析 | `updateCheck.pickApkAssetUrl` 从 Release assets 精确匹配 `yuune-v{version}-local.apk`，只有 lite 资产时回退跳转 |
+| 原生下载 | `downloadUpdateApk`：半成品存 `Android/data/<pkg>/files/updates/*.apk.part`，发 `Range` 请求断点续传；服务器不支持续传则自动重下 |
+| 进度上报 | `YuuneUpdateProgress` 事件（约 400ms 一次），关于 APP 页显示进度条与百分比 |
+| 网络波动 | 失败保留半成品，JS 侧按 5s/15s/30s 自动重试三次；再失败等下次启动续传 |
+| 误退出 | 下次进入应用：完整包直接标记可安装；半成品自动接着下载，不重来 |
+| 安装 | `installUpdateApk`：无安装权限先跳系统授权页；有权限经 FileProvider 拉起系统安装器 |
+| 安装后清理 | 启动时 `cleanupUpdateApks(currentVersion)` 删除所有 ≤ 当前版本的安装包与半成品 |
+
+权限与清单：新增 `REQUEST_INSTALL_PACKAGES`，注册 `FileProvider`（`@xml/file_paths` 指向 updates 目录）。
+
+343 项测试全绿，typecheck / lint 干净。

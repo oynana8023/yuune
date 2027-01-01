@@ -7,6 +7,52 @@ export interface ReleaseInfo {
   version: string;
   url: string;
   notes: string;
+  /** 应用内更新用的完整版 APK 直链；Release 未附 APK 时为 null */
+  apkUrl: string | null;
+}
+
+/**
+ * 从 Release 资产里挑出应用内更新可用的完整版 APK 直链。
+ * 优先精确匹配 yuune-v{version}-local.apk，其次任意不带 lite 的 APK 资产。
+ */
+export function pickApkAssetUrl(
+  assets: unknown,
+  version: string,
+): string | null {
+  if (!Array.isArray(assets)) {
+    return null;
+  }
+  const normalized = version.trim().replace(/^v/i, '');
+  interface Asset {
+    name: string;
+    url: string;
+  }
+  const list: Asset[] = [];
+  for (const item of assets) {
+    if (!item || typeof item !== 'object') {
+      continue;
+    }
+    const raw = item as Record<string, unknown>;
+    const name = String(raw.name ?? '').trim();
+    const url = String(raw.browser_download_url ?? raw.url ?? '').trim();
+    if (name.toLowerCase().endsWith('.apk') && url) {
+      list.push({ name, url });
+    }
+  }
+  if (list.length === 0) {
+    return null;
+  }
+  const exact = list.find(
+    asset =>
+      asset.name.toLowerCase() ===
+        `yuune-v${normalized}-local.apk`.toLowerCase() ||
+      asset.name.toLowerCase() === `yuune-${normalized}-local.apk`.toLowerCase(),
+  );
+  if (exact) {
+    return exact.url;
+  }
+  const full = list.find(asset => !asset.name.toLowerCase().includes('lite'));
+  return full ? full.url : null;
 }
 
 export interface UpdateState {
@@ -106,5 +152,8 @@ export function parseLatestRelease(
   const url =
     String(raw.html_url ?? raw.url ?? '').trim() || fallbackUrl;
   const notes = String(raw.body ?? raw.notes ?? '').trim();
-  return { version, url, notes };
+  const apkUrl =
+    pickApkAssetUrl(raw.assets, version) ||
+    (url.toLowerCase().endsWith('.apk') ? url : null);
+  return { version, url, notes, apkUrl };
 }

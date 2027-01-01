@@ -4,11 +4,19 @@ import {
   isIgnoredRecently,
   isNewerVersion,
   parseLatestRelease,
+  pickApkAssetUrl,
   shouldCheckForUpdate,
   shouldShowUpdateBadge,
 } from '../src/core/update/updateCheck';
 
 const DAY = 24 * 60 * 60 * 1000;
+
+const release = {
+  version: '0.69.0',
+  url: 'https://example.com/release',
+  notes: '',
+  apkUrl: null,
+};
 
 describe('在线更新静默检测与红点', () => {
   it('语义化版本比较兼容 v 前缀与 -lite 后缀', () => {
@@ -27,11 +35,6 @@ describe('在线更新静默检测与红点', () => {
 
   it('忽略之后 7 天内红点不再出现，到期后重新出现', () => {
     const now = 10 * DAY;
-    const release = {
-      version: '0.69.0',
-      url: 'https://example.com/release',
-      notes: '',
-    };
     const ignored = {
       ...DEFAULT_UPDATE_STATE,
       cachedRelease: release,
@@ -61,7 +64,57 @@ describe('在线更新静默检测与红点', () => {
       version: 'v0.69.0',
       url: 'https://github.com/oynana8023/yuune/releases/tag/v0.69.0',
       notes: '更新说明',
+      apkUrl: null,
     });
     expect(parseLatestRelease({}, 'https://fallback.example')).toBeNull();
+  });
+
+  it('从 Release 资产中挑选应用内更新的完整版 APK 直链', () => {
+    // 精确匹配完整版 APK
+    expect(
+      pickApkAssetUrl(
+        [
+          {
+            name: 'yuune-v0.75.0-local-lite.apk',
+            browser_download_url: 'https://example.com/yuune-v0.75.0-local-lite.apk',
+          },
+          {
+            name: 'yuune-v0.75.0-local.apk',
+            browser_download_url: 'https://example.com/yuune-v0.75.0-local.apk',
+          },
+        ],
+        'v0.75.0',
+      ),
+    ).toBe('https://example.com/yuune-v0.75.0-local.apk');
+    // 没有精确名时取不带 lite 的任意 APK
+    expect(
+      pickApkAssetUrl(
+        [
+          { name: 'yuune-lite.apk', browser_download_url: 'https://example.com/lite.apk' },
+          { name: 'yuune-full.apk', browser_download_url: 'https://example.com/full.apk' },
+        ],
+        '0.76.0',
+      ),
+    ).toBe('https://example.com/full.apk');
+    // 只有 lite 资产时不做应用内更新（避免 lite 覆盖完整版），回退到跳转更新
+    expect(
+      pickApkAssetUrl(
+        [{ name: 'yuune-lite.apk', browser_download_url: 'https://example.com/lite.apk' }],
+        '0.77.0',
+      ),
+    ).toBeNull();
+    // 无 APK 资产返回 null，走原跳转兜底
+    expect(pickApkAssetUrl([{ name: 'notes.md' }], '0.78.0')).toBeNull();
+    expect(pickApkAssetUrl(null, '0.78.0')).toBeNull();
+    // URL 直链本身是 APK 时解析结果直接可用
+    expect(
+      parseLatestRelease(
+        {
+          tag_name: 'v0.75.0',
+          url: 'https://example.com/yuune-v0.75.0-local.apk',
+        },
+        'https://fallback.example',
+      )?.apkUrl,
+    ).toBe('https://example.com/yuune-v0.75.0-local.apk');
   });
 });

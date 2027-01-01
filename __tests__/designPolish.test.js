@@ -60,11 +60,21 @@ describe('设计系统统一：触感反馈', () => {
 });
 
 describe('背景主题打磨', () => {
-  it('主题切换交叉淡入淡出，不再硬切', () => {
+  it('主题切换交叉淡入淡出，动画不被二次渲染打断（点一次立即生效）', () => {
     const backdrop = read('src/design/components/AmbientBackdrop.tsx');
-    expect(backdrop).toContain('setPrevious(shown)');
+    // 用 shownRef 记录当前展示主题，动画 effect 不再依赖 shown，
+    // 否则 cleanup 会把淡入动画 stop 在 0，导致「点第二次才生效」
+    expect(backdrop).toContain('shownRef.current');
+    expect(backdrop).toContain('setPrevious(from)');
     expect(backdrop).toContain('Animated.timing(fade');
     expect(backdrop).toContain('previous ? fade : 1');
+    // 回归锁定：切换动画 effect 的依赖里不允许出现 shown
+    const effect = backdrop.split('useEffect(').find(part =>
+      part.includes('Animated.timing(fade'),
+    );
+    expect(effect).toBeTruthy();
+    expect(effect).not.toMatch(/\[theme, shown/);
+    expect(effect).not.toMatch(/, shown, /);
   });
 
   it('场景之上叠一层氛围光晕，让静态背景有呼吸感', () => {
