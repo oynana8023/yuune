@@ -4,7 +4,7 @@ import {
   candidateExtra,
   titleSimilarity,
 } from '../import/linkImport';
-import { isNoiseCandidate } from '../search/relevanceFilter';
+import { isDurationCompatible, isNoiseCandidate } from '../search/relevanceFilter';
 
 export const UNKNOWN_TITLE = '未知歌曲';
 export const UNKNOWN_ARTIST = '未知歌手';
@@ -269,13 +269,14 @@ export function pickBestLocalMatch(
   let best: Track | null = null;
   let bestScore = 0;
   for (const candidate of candidates) {
-    // 红线规则：有声书 / 播客 / 分集连载等噪音不参与本地歌匹配
+    // 红线规则：有声书 / 播客 / 分集连载等噪音，以及时长超出红线的候选，不参与本地歌匹配
     if (
       isNoiseCandidate({
         title: candidate.title,
         artist: candidate.artist,
         durationSec: candidate.duration > 0 ? candidate.duration : undefined,
-      })
+      }) ||
+      !isDurationCompatible(local.duration, candidate.duration)
     ) {
       continue;
     }

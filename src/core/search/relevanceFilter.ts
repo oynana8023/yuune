@@ -1,10 +1,12 @@
 /**
- * 搜索候选噪音过滤（红线规则，所有音源全路径同步）
+ * 搜索候选匹配红线（噪音 + 时长，所有音源全路径同步）
  *
  * 背景：搜「读心」时 B站结果被喜马拉雅有声书片段（如「读心：七喜临门旺农家 121集」）
- * 淹没，换源候选与自动匹配都受干扰。本模块是显式规则的纯函数过滤器，
+ * 淹没；同时短歌被时长差一两分钟的其他歌曲 / 音频片段污染。本模块是显式规则的纯函数，
  * 在换源候选、手动兜底、本地歌匹配、待匹配曲目四条路径统一应用；
  * 音源插件内部也做源头过滤（如 B站），但公共层兜底保证任何音源漏网都拦得住。
+ * 时长红线与音源无关：B站 / 酷我 / 网易云一视同仁，只保留与导入歌曲时长接近的版本，
+ * 从而保留翻唱、排除片段与张冠李戴的结果。
  */
 export interface NoiseCandidateInput {
   title: string;
@@ -69,4 +71,48 @@ export function filterNoiseCandidates<T extends NoiseCandidateInput>(
   items: readonly T[],
 ): T[] {
   return items.filter(item => !isNoiseCandidate(item));
+}
+
+/**
+ * 时长红线：误差下限 15 秒、相对比例 6%、相对上限 20%、绝对封顶 45 秒。
+ * 公式：min(max(15s, 参考时长 × 6%), 参考时长 × 20%, 45s)
+ *   - 3 分钟歌 → ±15s：1/2/4/6 分钟的候选全部排除，翻唱版本时长基本不变故保留；
+ *   - 短歌（<60s）由 20% 相对上限收紧，片段（短一截）必被排除；
+ *   - 长歌由 6% 放宽但封顶 45s，避免超长音频误差无限放大。
+ * 任一方时长缺失（<=0）时不做硬判死，避免元数据不全的音源被误杀，交给评分中性处理。
+ */
+export const DURATION_MIN_TOLERANCE_MS = 15_000;
+export const DURATION_MAX_TOLERANCE_MS = 45_000;
+export const DURATION_RELATIVE_TOLERANCE = 0.06;
+export const DURATION_MAX_RELATIVE_TOLERANCE = 0.2;
+
+export function durationToleranceMs(referenceMs: number): number {
+  if (!Number.isFinite(referenceMs) || referenceMs <= 0) {
+    return 0;
+  }
+  const byRelative = referenceMs * DURATION_RELATIVE_TOLERANCE;
+  const byAbsolute = Math.max(DURATION_MIN_TOLERANCE_MS, byRelative);
+  return Math.min(
+    byAbsolute,
+    DURATION_MAX_TOLERANCE_MS,
+    referenceMs * DURATION_MAX_RELATIVE_TOLERANCE,
+  );
+}
+
+/** 候选时长是否与参考歌曲接近；任一方缺失时长时放行（不硬判死） */
+export function isDurationCompatible(
+  referenceMs: number | undefined,
+  candidateMs: number | undefined,
+): boolean {
+  if (
+    typeof referenceMs !== 'number' ||
+    !Number.isFinite(referenceMs) ||
+    referenceMs <= 0 ||
+    typeof candidateMs !== 'number' ||
+    !Number.isFinite(candidateMs) ||
+    candidateMs <= 0
+  ) {
+    return true;
+  }
+  return Math.abs(candidateMs - referenceMs) <= durationToleranceMs(referenceMs);
 }

@@ -13,6 +13,7 @@
  * mid 只用于接口身份标识，随机生成一次并持久化即可。
  */
 import { md5 } from './md5';
+import { isDurationCompatible } from '../search/relevanceFilter';
 import type { OriginPlatform, Track } from '../types';
 
 /** 酷狗 H5 接口固定盐值（来自分享页 @kg_request chunk） */
@@ -1273,10 +1274,15 @@ export function matchSharedSong<T extends MatchCandidateInfo>(
   shared: MatchCandidateInfo,
   candidates: T[],
 ): MatchResult<T> {
-  if (candidates.length === 0) {
+  // 红线规则：时长超出统一容差的候选概率上不是同一首歌，直接排除，
+  // 不再进入「人工确认」让用户从一堆不相干的候选里挑。
+  const eligible = candidates.filter(candidate =>
+    isDurationCompatible(shared.durationMs, candidate.durationMs),
+  );
+  if (eligible.length === 0) {
     return { best: null, score: 0, status: 'none', ranked: [] };
   }
-  const ranked = candidates
+  const ranked = eligible
     .map(candidate => scoreCandidate(shared, candidate))
     .sort((a, b) => b.score - a.score);
   const top = ranked[0];

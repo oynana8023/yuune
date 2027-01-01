@@ -1,6 +1,6 @@
 import type { Track } from '../types';
 import { candidateExtra, scoreCandidate } from '../import/linkImport';
-import { isNoiseCandidate } from './relevanceFilter';
+import { isDurationCompatible, isNoiseCandidate } from './relevanceFilter';
 
 export interface LocalSearchProvider {
   searchLocal(keyword: string): Track[];
@@ -66,8 +66,8 @@ const MAX_SOURCE_CANDIDATES = 30;
  * 从多组插件结果里挑选最接近当前曲目的候选，用于同歌换源与待匹配曲目的「重新匹配音源」。
  * 不再要求标题逐字相等（B 站等 UGC 标题常带歌手名/修饰词），改为按匹配评分排序取前若干条，
  * 由用户在候选列表里自己挑。
- * 红线规则：先剔除有声书 / 播客 / 分集连载等噪音（全音源统一），再评分排序，
- * 避免干扰项占满候选列表把真歌挤下去。
+ * 红线规则：先剔除有声书 / 播客 / 分集连载等噪音，再按统一时长红线剔除
+ * 时长差过大的候选（全音源统一），然后评分排序，避免干扰项占满候选列表把真歌挤下去。
  */
 export function pickSourceCandidates(
   groups: PluginSearchGroup[],
@@ -82,7 +82,7 @@ export function pickSourceCandidates(
           title: item.title,
           artist: item.artist,
           durationSec: item.duration > 0 ? item.duration : undefined,
-        }),
+        }) && isDurationCompatible(track.duration, item.duration),
     );
   if (pool.length === 0) {
     return [];
@@ -112,6 +112,10 @@ export function pickSourceCandidates(
       return Number(b.exactTitle) - Number(a.exactTitle);
     });
   const picked = scored.slice(0, MAX_SOURCE_CANDIDATES).map(entry => entry.item);
-  // 一个都不沾边时给前 8 条原始结果兜底，至少让用户有东西可选
-  return picked.length > 0 ? picked : pool.slice(0, 8);
+  if (picked.length > 0) {
+    return picked;
+  }
+  // 参考曲目没有时长元数据时，才退回原始结果兜底；
+  // 有参考时长却一个都不沾边，宁可返回空也不塞时长明显不符的候选。
+  return track.duration > 0 ? [] : pool.slice(0, 8);
 }

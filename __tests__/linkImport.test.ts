@@ -179,11 +179,12 @@ describe('音源匹配评分', () => {
     expect(result.best?.title).toBe('晴天');
   });
 
-  it('时长差异大时不自动通过，进入人工确认', () => {
+  it('时长差异大时直接排除（红线规则，不再进入人工确认）', () => {
     const result = matchSharedSong(shared, [
       { title: '晴天', artist: '周杰伦', durationMs: 180000 },
     ]);
-    expect(result.status).toBe('review');
+    expect(result.status).toBe('none');
+    expect(result.best).toBeNull();
   });
 
   it('歌手对不上（翻唱 / 搬运）时仍可选标题时长一致的版本，但排名低于原唱', () => {

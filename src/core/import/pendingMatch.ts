@@ -1,11 +1,7 @@
 import type { PluginSearchGroup } from '../search/searchAll';
 import type { Track } from '../types';
-import { isNoiseCandidate } from '../search/relevanceFilter';
-import {
-  DURATION_REJECT_MS,
-  candidateExtra,
-  matchSharedSong,
-} from './linkImport';
+import { isDurationCompatible, isNoiseCandidate } from '../search/relevanceFilter';
+import { candidateExtra, matchSharedSong } from './linkImport';
 
 export interface PendingQuery {
   title: string;
@@ -69,12 +65,9 @@ export function applyPendingResolution(pending: Track, resolved: Track): Track {
   };
 }
 
-/** 时长误差 15 秒以上的候选直接排除；任一方没有时长则不排除 */
+/** 时长红线：统一容差之外一律排除；任一方没有时长则不硬判死 */
 function withinDuration(query: PendingQuery, track: Track): boolean {
-  if (!query.durationMs || track.duration <= 0) {
-    return true;
-  }
-  return Math.abs(track.duration - query.durationMs) <= DURATION_REJECT_MS;
+  return isDurationCompatible(query.durationMs, track.duration);
 }
 
 /**
