@@ -16,6 +16,10 @@ import {
   View,
 } from 'react-native';
 import { useLibrary } from '../../core/library/LibraryProvider';
+import {
+  hasOnlineSourceFlow,
+  isDownloadableTrack,
+} from '../../core/download/eligibility';
 import { applyPendingResolution } from '../../core/import/pendingMatch';
 import { originPlayLabel } from '../../core/import/originPlayback';
 import { playTrackInOriginApp } from '../../core/import/originLauncher';
@@ -96,7 +100,10 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
       playlistId: options?.playlistId,
       onRemoved: options?.onRemoved,
     });
-    setSubmenu(options?.submenu ?? 'main');
+    // 本地音乐不走在线音源体系，直达主菜单
+    setSubmenu(
+      hasOnlineSourceFlow(track) ? options?.submenu ?? 'main' : 'main',
+    );
     setCandidates(null);
     setSourceError(null);
     setSourceLoading(false);
@@ -215,8 +222,12 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
   );
 
   const openDownloadSheet = useCallback((track: Track) => {
+    if (!isDownloadableTrack(track)) {
+      showNotice('本地音乐已在手机中，无需下载');
+      return;
+    }
     setDownloadTarget(track);
-  }, []);
+  }, [showNotice]);
 
   const value = useMemo<TrackMenuContextValue>(
     () => ({ openTrackMenu, openDownloadSheet }),
@@ -343,17 +354,21 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                     })
                   : (
                     <>
-                      {renderRow(
-                        '下载音频',
-                        () => {
-                          close();
-                          openDownloadSheet(targetTrack);
-                        },
-                        { icon: 'download' },
-                      )}
-                      {renderRow('同歌换源', () => setSubmenu('source'), {
-                        icon: 'swap',
-                      })}
+                      {isDownloadableTrack(targetTrack)
+                        ? renderRow(
+                            '下载音频',
+                            () => {
+                              close();
+                              openDownloadSheet(targetTrack);
+                            },
+                            { icon: 'download' },
+                          )
+                        : null}
+                      {hasOnlineSourceFlow(targetTrack)
+                        ? renderRow('同歌换源', () => setSubmenu('source'), {
+                            icon: 'swap',
+                          })
+                        : null}
                     </>
                   )}
                 {targetTrack.source === 'local'

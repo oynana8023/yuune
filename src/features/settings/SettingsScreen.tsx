@@ -866,7 +866,7 @@ const styles = StyleSheet.create({
   segmentPad: { flex: 1 },
   segmentDot: { width: 6, height: 6, borderRadius: 3 },
   segmentText: { fontSize: 13, fontWeight: '600' },
-  segmentTextStack: { fontSize: 12 },
+  segmentTextStack: { fontSize: 13 },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -937,5 +937,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: space[8],
   },
-  footer: { fontSize: 12, letterSpacing: 0.6 },
+  footer: { fontSize: 13, letterSpacing: 0.6 },
 });

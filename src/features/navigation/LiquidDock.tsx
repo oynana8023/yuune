@@ -145,7 +145,7 @@ export function LiquidDock() {
       mode === 'dark' ? 0.65 : 0.85,
     ),
     textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
+    textShadowRadius: 6,
   };
 
   // 小标签显示的是「另一页」，点它就切到那一页（未播放时两标签都在，逻辑一致）
@@ -341,7 +341,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   tabLabel: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     letterSpacing: 1,
   },
@@ -368,12 +368,12 @@ const styles = StyleSheet.create({
   },
   miniTitle: {
     flexShrink: 1,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
   },
   miniArtist: {
     marginTop: 2,
-    fontSize: 11.5,
+    fontSize: 13,
   },
   miniBtn: {
     width: 34,

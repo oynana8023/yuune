@@ -434,7 +434,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   sectionMeta: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '600',
   },
   emptyUpNext: {

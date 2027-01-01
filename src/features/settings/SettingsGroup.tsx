@@ -10,9 +10,8 @@ import {
 import { withAlpha } from '../../design/color';
 import { useCardTint } from '../../design/backdrop/cardTint';
 import { haptic } from '../../design/haptics';
-import { radius, space } from '../../design/tokens';
+import { space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
-import { CardDecor } from '../../design/components/CardDecor';
 import { Icon, type IconName } from '../../design/components/Icon';
 
 interface SettingsGroupProps {
@@ -110,13 +109,11 @@ export function SettingsGroup({
           style={[
             styles.card,
             {
-              backgroundColor: cardTint.wash,
-              borderColor: colors.border,
+              borderTopColor: colors.border,
               opacity: fade,
             },
           ]}
         >
-          <CardDecor borderRadius={radius[24]} blobSize={180} wash={0.1} />
           {children}
         </Animated.View>
       ) : null}
@@ -156,17 +153,10 @@ const styles = StyleSheet.create({
   },
   // 没有摘要文字时同样把箭头推到最右侧，保证所有分组箭头对齐
   chevron: { marginLeft: 'auto' },
+  // 展开内容同样透明悬浮，仅用细分隔线与标题行分层，不铺底色容器
   card: {
-    position: 'relative',
-    borderRadius: radius[24],
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space[16],
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space[4],
     paddingVertical: space[4],
-    overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOpacity: 0.07,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 3,
   },
 });

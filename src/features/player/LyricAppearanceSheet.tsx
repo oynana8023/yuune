@@ -468,7 +468,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   perTrack: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '500',
     marginTop: 1,
   },

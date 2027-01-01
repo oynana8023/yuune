@@ -14,6 +14,7 @@ import {
   downloadAudioFile,
   openMusicFolder,
 } from '../../native/bridge';
+import { isDownloadableTrack } from './eligibility';
 import { buildDownloadFileName } from './naming';
 import type { AudioQuality } from './quality';
 
@@ -95,12 +96,18 @@ export function DownloadProvider({ children }: { children: React.ReactNode }) {
 
   const startDownload = useCallback(
     async (track: Track, options: DownloadOptions): Promise<DownloadRecord> => {
+      if (!isDownloadableTrack(track)) {
+        throw new Error('本地音乐已在手机中，无需下载');
+      }
       setDownloadingId(track.id);
       try {
         const resolved =
           track.source === 'pending' || !track.uri
             ? await resolveTrack(track)
             : track;
+        if (!isDownloadableTrack(resolved)) {
+          throw new Error('未能获取到可下载的在线音频地址');
+        }
         const fileName = buildDownloadFileName(
           options.title,
           options.artist,

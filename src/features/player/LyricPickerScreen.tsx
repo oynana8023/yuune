@@ -460,7 +460,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
   },
   sourceDot: { width: 6, height: 6, borderRadius: 3 },
-  sourceText: { fontSize: 11, fontWeight: '700' },
+  sourceText: { fontSize: 12, fontWeight: '700' },
   unbindRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -493,9 +493,9 @@ const styles = StyleSheet.create({
   versionInfo: { flex: 1, minWidth: 0 },
   versionTitle: { fontSize: 15, fontWeight: '700' },
   versionSub: { marginTop: 3, fontSize: 12 },
-  versionDuration: { fontSize: 11, fontVariant: ['tabular-nums'] },
+  versionDuration: { fontSize: 12, fontVariant: ['tabular-nums'] },
   boundBadge: { paddingHorizontal: space[10], paddingVertical: space[4], borderRadius: radius.full },
-  boundText: { fontSize: 11, fontWeight: '700' },
+  boundText: { fontSize: 12, fontWeight: '700' },
   stateWrap: { flex: 1, justifyContent: 'center' },
   sheetMask: {
     position: 'absolute',

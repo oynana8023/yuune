@@ -92,4 +92,30 @@ describe('透明悬浮与对齐细节统一', () => {
     const group = read('src/features/settings/SettingsGroup.tsx');
     expect(group).toContain("chevron: { marginLeft: 'auto' }");
   });
+
+  it('设置分组展开后同样透明悬浮，不铺底色容器与阴影', () => {
+    const group = read('src/features/settings/SettingsGroup.tsx');
+    expect(group).not.toContain('cardTint.wash');
+    expect(group).not.toContain('CardDecor');
+    expect(group).not.toContain('shadowOpacity');
+    expect(group).not.toContain('elevation');
+    expect(group).toContain('borderTopWidth: StyleSheet.hairlineWidth');
+  });
+
+  it('全站字号不小于 12px，照顾弱视与大屏阅读', () => {
+    const files = [
+      'src/features/navigation/LiquidDock.tsx',
+      'src/features/player/MiniPlayer.tsx',
+      'src/design/components/TrackRow.tsx',
+      'src/features/settings/SettingsScreen.tsx',
+      'src/features/settings/SettingsGroup.tsx',
+      'src/features/player/LandscapePanels.tsx',
+      'src/features/player/LyricAppearanceSheet.tsx',
+      'src/features/player/LyricPickerScreen.tsx',
+      'src/features/me/CrashLogModal.tsx',
+    ];
+    for (const file of files) {
+      expect(read(file)).not.toMatch(/fontSize:\s*(?:9|10|11)(?:\.\d+)?/);
+    }
+  });
 });

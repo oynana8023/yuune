@@ -1050,27 +1050,29 @@ function StageTopBar({
         <Icon name="chevronDown" size={21} color={tint} />
       </Pressable>
       <View style={styles.stageTopActions}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="下载当前歌曲"
-          hitSlop={10}
-          onPress={() => {
-            haptic('light');
-            props.onDownload?.();
-          }}
-          style={({ pressed }) => [
-            styles.stageTopButton,
-            circle
-              ? [
-                  styles.stageCircleButton,
-                  { backgroundColor: circleBg, borderColor: circleBorder },
-                ]
-              : null,
-            { opacity: pressed ? 0.55 : 1 },
-          ]}
-        >
-          <Icon name="download" size={19} color={tint} />
-        </Pressable>
+        {props.onDownload ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="下载当前歌曲"
+            hitSlop={10}
+            onPress={() => {
+              haptic('light');
+              props.onDownload?.();
+            }}
+            style={({ pressed }) => [
+              styles.stageTopButton,
+              circle
+                ? [
+                    styles.stageCircleButton,
+                    { backgroundColor: circleBg, borderColor: circleBorder },
+                  ]
+                : null,
+              { opacity: pressed ? 0.55 : 1 },
+            ]}
+          >
+            <Icon name="download" size={19} color={tint} />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="切换舞台"

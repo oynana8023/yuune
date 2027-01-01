@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   sub: {
-    fontSize: 11,
+    fontSize: 12,
   },
   close: {
     width: 28,
@@ -269,8 +269,8 @@ const styles = StyleSheet.create({
     padding: space[12],
   },
   logText: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 17,
     fontFamily: Platform.OS === 'android' ? 'monospace' : 'Menlo',
   },
   actions: {
@@ -295,7 +295,7 @@ const styles = StyleSheet.create({
   },
   flash: {
     marginTop: space[8],
-    fontSize: 11,
+    fontSize: 12,
     textAlign: 'center',
   },
 });

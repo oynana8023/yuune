@@ -27,7 +27,7 @@ export function MiniPlayer() {
       mode === 'dark' ? 0.65 : 0.85,
     ),
     textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
+    textShadowRadius: 6,
   };
 
   const progress = useMemo(() => {
@@ -162,12 +162,12 @@ const styles = StyleSheet.create({
   },
   title: {
     flexShrink: 1,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
   },
   artist: {
     marginTop: 2,
-    fontSize: 12,
+    fontSize: 13,
   },
   playButton: {
     width: 38,

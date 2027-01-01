@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useDownloads } from '../../core/download/DownloadProvider';
+import { isDownloadableTrack } from '../../core/download/eligibility';
 import {
   buildDownloadFileName,
   normalizeDownloadMetadata,
@@ -58,7 +59,7 @@ export function DownloadSheet({
     setBusy(false);
   }, [visible, track]);
 
-  if (!track) {
+  if (!track || !isDownloadableTrack(track)) {
     return null;
   }
 

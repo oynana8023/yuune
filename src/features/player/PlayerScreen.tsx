@@ -17,6 +17,10 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  hasOnlineSourceFlow,
+  isDownloadableTrack,
+} from '../../core/download/eligibility';
 import { findActiveLineIndex, formatTime } from '../../core/lyrics';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { nextLayout } from '../../core/player/queue';
@@ -340,7 +344,9 @@ export function PlayerScreen() {
     onToggleFavorite: () => toggleFavorite(currentTrack),
     onCycleLayout: () => setLayout(prev => nextLayout(prev)),
     onOpenMore: () => setMoreVisible(true),
-    onDownload: () => openDownloadSheet(currentTrack),
+    onDownload: isDownloadableTrack(currentTrack)
+      ? () => openDownloadSheet(currentTrack)
+      : undefined,
     onSearchLyrics: handleSearchLyrics,
     onJumpTo: index => {
       setDrawerOpen(false);
@@ -411,15 +417,19 @@ export function PlayerScreen() {
         setSleepVisible(true);
       },
     },
-    {
-      key: 'source',
-      label: '换源',
-      icon: 'swap',
-      onPress: () => {
-        setMoreVisible(false);
-        openTrackMenu(currentTrack, { submenu: 'source' });
-      },
-    },
+    ...(hasOnlineSourceFlow(currentTrack)
+      ? [
+          {
+            key: 'source',
+            label: '换源',
+            icon: 'swap' as const,
+            onPress: () => {
+              setMoreVisible(false);
+              openTrackMenu(currentTrack, { submenu: 'source' as const });
+            },
+          },
+        ]
+      : []),
   ];
 
   const jumpLyric = (delta: number) => {
