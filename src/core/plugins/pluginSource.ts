@@ -302,6 +302,55 @@ async function fetchDirect(
   return { text: response.text, source };
 }
 
+/**
+ * MusicFree 社区通用的订阅清单格式：{ plugins: [{ name, url, version }] }。
+ * 粘贴订阅链接时展开成候选列表，让用户逐个挑选安装，而不是当插件脚本装载失败。
+ */
+export function parseSubscriptionManifest(
+  text: string,
+  source: string,
+): PluginSourceResolution | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  const entries = Array.isArray(parsed)
+    ? parsed
+    : isRecord(parsed) && Array.isArray(parsed.plugins)
+    ? parsed.plugins
+    : [];
+  const candidates: PluginSourceCandidate[] = [];
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const scriptUrl = typeof entry.url === 'string' ? entry.url.trim() : '';
+    if (!scriptUrl || !/^https?:\/\//i.test(scriptUrl)) {
+      continue;
+    }
+    const name =
+      (typeof entry.name === 'string' && entry.name.trim()) ||
+      scriptUrl.split('/').pop()?.replace(/\.js$/i, '') ||
+      '未命名音源';
+    candidates.push({
+      path: scriptUrl,
+      name,
+      url: scriptUrl,
+      source: `${source} · ${name}`,
+    });
+  }
+  if (candidates.length === 0) {
+    return null;
+  }
+  return { kind: 'candidates', candidates, source };
+}
+
 async function fetchDefaultBranch(
   host: RepoHost,
   owner: string,
@@ -623,6 +672,11 @@ export async function resolvePluginSource(
   const parsed = parsePluginSourceLink(input);
   if (parsed.kind === 'direct') {
     const result = await fetchDirect(parsed.url, parsed.source, fetchImpl);
+    // 订阅清单（plugins.json）不是脚本：展开成候选音源让用户挑选
+    const manifest = parseSubscriptionManifest(result.text, parsed.source);
+    if (manifest && manifest.kind === 'candidates') {
+      return manifest;
+    }
     return { kind: 'source', text: result.text, source: result.source };
   }
   return fetchFromRepo(parsed, fetchImpl);

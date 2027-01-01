@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.65.0（versionCode 65）· 音源 v4.6.2 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.66.0（versionCode 66）· 音源 v4.6.2 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -116,6 +116,12 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.26 MusicFree 订阅清单导入与插件链路实测（v0.66.0）
+
+- **订阅清单导入**：插件页新增对 MusicFree 社区通用订阅格式 `{ plugins: [{ name, url, version }] }` 的支持（`parseSubscriptionManifest`）。粘贴 `plugins.json` 订阅链接会展开成候选音源列表供逐个挑选安装，不再按脚本装载报「不是有效的插件」；普通 JSON 插件脚本不受影响。
+- **插件链路实测**：搭建与原生 `MusicFreeSandbox` 同协议的 Node 沙箱（加载同一份 WebView 运行时与 crypto-js），对酷狗歌单「韩系伤感」（27 首，含大量韩文歌）跑完整链路：解析歌单 → 逐首待匹配 → 插件搜索 → 予音真实评分 → 取链验证。沙箱内自动导入网易云 / QQ 音乐社区插件（本环境 IP 被网易 462 / QQ 500 反爬拦截）与酷我夹具插件（可联网）——酷我单源下 27 首命中 18 首，18 首全部解析出真实可播放地址；韩文原曲在酷我无免费原版，设备上启用网易云 / QQ 后覆盖率会更高。
+- **测试**：新增订阅清单 3 项用例 + 真实订阅链接实测，282 项全绿。
 
 ### 3.25 小众歌曲（韩文歌等）匹配与兜底（v0.65.0）
 

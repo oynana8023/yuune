@@ -1,6 +1,7 @@
 import {
   fetchPluginSource,
   parsePluginSourceLink,
+  parseSubscriptionManifest,
   resolvePluginSource,
   type PluginSourceFetch,
 } from '../src/core/plugins/pluginSource';
@@ -295,4 +296,60 @@ describe('plugin source links', () => {
       fetchPluginSource('https://example.test/repo-page', fetchImpl),
     ).rejects.toThrow('返回的是网页而非插件文件');
   });
+
+describe('MusicFree 订阅清单', () => {
+  const manifest = JSON.stringify({
+    desc: '此链接为 MusicFree 插件',
+    plugins: [
+      {
+        name: 'QQ音乐 (稳定版)',
+        url: 'https://cdn.jsdelivr.net/gh/lukaizj/musicfree-plugins@main/qq.js',
+        version: '1.1.0',
+      },
+      {
+        name: '网易云音乐 (稳定版)',
+        url: 'https://cdn.jsdelivr.net/gh/lukaizj/musicfree-plugins@main/netease.js',
+        version: '1.1.0',
+      },
+      { name: '坏条目', url: 'ftp://not-http/x.js' },
+    ],
+  });
+
+  it('粘贴 plugins.json 订阅链接时展开为候选音源列表', async () => {
+    const fetchImpl = createFetch({
+      'https://cdn.jsdelivr.net/gh/lukaizj/musicfree-plugins@main/plugins.json': {
+        text: manifest,
+      },
+    });
+    const resolution = await resolvePluginSource(
+      'https://cdn.jsdelivr.net/gh/lukaizj/musicfree-plugins@main/plugins.json',
+      fetchImpl,
+    );
+    expect(resolution.kind).toBe('candidates');
+    if (resolution.kind !== 'candidates') {
+      return;
+    }
+    expect(resolution.candidates.map(item => item.name)).toEqual([
+      'QQ音乐 (稳定版)',
+      '网易云音乐 (稳定版)',
+    ]);
+    expect(resolution.candidates[0].url).toContain('qq.js');
+    expect(resolution.candidates[0].source).toContain('QQ音乐');
+  });
+
+  it('非订阅清单的 JSON 插件脚本仍按脚本内容安装', async () => {
+    const fetchImpl = createFetch({
+      'https://example.test/plain.json': { text: manifestText() },
+    });
+    const result = await fetchPluginSource('https://example.test/plain.json', fetchImpl);
+    expect(result.text).toBe(manifestText());
+  });
+
+  it('parseSubscriptionManifest 对脚本内容 / 非清单 JSON 返回 null', () => {
+    expect(parseSubscriptionManifest(manifestText(), '订阅')).toBeNull();
+    expect(parseSubscriptionManifest('{ "foo": 1 }', '订阅')).toBeNull();
+    expect(parseSubscriptionManifest('module.exports = {};', '订阅')).toBeNull();
+  });
+});
+
 });
