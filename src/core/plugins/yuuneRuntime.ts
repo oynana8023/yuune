@@ -30,6 +30,14 @@ const YSP_ENV = JSON.stringify({
 export /** 音源侧风控/限流类错误：出现后应立即中止换档位重试。 */
 const YSP_RISK_ERROR_RE = /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit/i;
 
+/**
+ * 确定性业务失败：会员 / 版权 / 下架等，换音质档位重试也不会改变结果。
+ * 命中时立即停止档位循环并把原始报错透传给用户，而不是吞成「未解析到可播放地址」；
+ * 同时避免对同一首 VIP 歌连续发多次预检请求放大风控。
+ */
+export const YSP_FATAL_ERROR_RE =
+  /会员|版权|下架|不存在|已失效|缺少有效|未声明|不支持解析|无法识别/i;
+
 const YSP_QUALITIES = [
   'standard',
   'high',
@@ -452,6 +460,7 @@ export async function resolveYuuneTrack(
   let headers: Record<string, string> | undefined;
   const failures: string[] = [];
   let riskMessage = '';
+  let fatalMessage = '';
   for (const quality of YSP_QUALITIES) {
     try {
       const result = await invokeYuune(plugin, 'resolve', [item, quality]);
@@ -490,6 +499,11 @@ export async function resolveYuuneTrack(
         riskMessage = message;
         break;
       }
+      // 会员/版权/下架等确定性失败：换档位结果不变，立即停止并透传真实原因
+      if (YSP_FATAL_ERROR_RE.test(message)) {
+        fatalMessage = message;
+        break;
+      }
     }
   }
   if (!url) {
@@ -497,9 +511,23 @@ export async function resolveYuuneTrack(
       'YSP/resolve',
       `解析失败耗时=${Date.now() - startedAt}ms | ${describeTrack(track)} | item(${describeItem(item)}) | 尝试=${failures.join(' ; ').slice(0, 500)}`,
     );
+    const cleanReason = (message: string) =>
+      message.replace(/^.*?::\s*/, '').replace(/\s*<-.*$/, '').trim();
     if (riskMessage) {
-      const cleaned = riskMessage.replace(/^.*?::\s*/, '').replace(/\s*<-.*$/, '').trim();
-      throw new Error(cleaned || '音源触发风控，请稍后再试');
+      throw new Error(cleanReason(riskMessage) || '音源触发风控，请稍后再试');
+    }
+    if (fatalMessage) {
+      throw new Error(cleanReason(fatalMessage));
+    }
+    // 全部档位报同一个错（排除运行时自身的结构化失败描述）时，
+    // 是音源透传的确定性原因，如实透传而不是泛化成「未解析到可播放地址」
+    const distinct = Array.from(
+      new Set(
+        failures.map(failure => failure.replace(/^[a-z0-9]+\s*:\s*/i, '').trim()),
+      ),
+    );
+    if (distinct.length === 1 && !/^(返回|未解析)/.test(distinct[0])) {
+      throw new Error(distinct[0]);
     }
     throw new Error('未解析到可播放地址');
   }
