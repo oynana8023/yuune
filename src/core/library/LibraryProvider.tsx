@@ -10,6 +10,12 @@ import React, {
 import { AppState } from 'react-native';
 import { usePlugins } from '../plugins/PluginProvider';
 import {
+  runBatchMatch,
+  type BatchMatchProgress,
+  type BatchMatchResult,
+} from '../import/batchMatch';
+import { pendingErrorCode } from '../import/pendingMatch';
+import {
   applyEnrichment,
   buildEnrichmentPatch,
   createAttemptPatch,
@@ -101,6 +107,11 @@ interface LibraryContextValue {
   resolvePendingTrack: (pendingId: string, resolved: Track) => void;
   /** 待匹配曲目自动匹配失败后打上标记，列表里显示「未找到音源」而不是「待匹配」 */
   markPendingFailed: (pendingId: string) => void;
+  /** 一键批量匹配歌单里全部未匹配曲目，逐首回填或标记无源 */
+  batchMatchPlaylist: (
+    playlistId: string,
+    onProgress?: (progress: BatchMatchProgress) => void,
+  ) => Promise<BatchMatchResult>;
   recordPlay: (track: Track) => number;
   recordListenTime: (playedAt: number, deltaMs: number) => void;
   resetUserData: () => Promise<void>;
@@ -114,6 +125,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     plugins,
     findBestMatch,
     fetchLyrics,
+    resolveTrack,
   } = usePlugins();
   const [ready, setReady] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -538,6 +550,43 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  const batchMatchPlaylist = useCallback(
+    async (
+      playlistId: string,
+      onProgress?: (progress: BatchMatchProgress) => void,
+    ): Promise<BatchMatchResult> => {
+      const playlist = playlists.find(item => item.id === playlistId);
+      if (!playlist) {
+        return {
+          matchedIds: [],
+          failedIds: [],
+          aborted: false,
+          searchFailed: false,
+        };
+      }
+      const pending = playlist.tracks.filter(track => track.source === 'pending');
+      return runBatchMatch(
+        pending,
+        async track => {
+          try {
+            const resolved = await resolveTrack(track);
+            resolvePendingTrack(track.id, resolved);
+            return resolved;
+          } catch (error) {
+            // 音源整体请求失败时不误判为「这首歌没源」，立即停止本轮
+            if (pendingErrorCode(error) === 'PENDING_SEARCH_FAILED') {
+              return undefined;
+            }
+            markPendingFailed(track.id);
+            return null;
+          }
+        },
+        { onProgress },
+      );
+    },
+    [playlists, resolveTrack, resolvePendingTrack, markPendingFailed],
+  );
+
   const renamePlaylist = useCallback((playlistId: string, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) {
@@ -670,6 +719,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       removeFromPlaylist,
       resolvePendingTrack,
       markPendingFailed,
+      batchMatchPlaylist,
       recordPlay,
       recordListenTime,
       resetUserData,
@@ -698,6 +748,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       removeFromPlaylist,
       resolvePendingTrack,
       markPendingFailed,
+      batchMatchPlaylist,
       recordPlay,
       recordListenTime,
       resetUserData,

@@ -8,6 +8,8 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useDownloads } from '../../core/download/DownloadProvider';
+import { useUpdate } from '../../core/update/UpdateProvider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
@@ -103,6 +105,8 @@ export function SettingsScreen() {
   const { resetUserData } = useLibrary();
   const { resetPlugins } = usePlugins();
   const { resetPlayer, showNotice } = usePlayer();
+  const { downloads } = useDownloads();
+  const { availableUpdate } = useUpdate();
   const [clearVisible, setClearVisible] = useState(false);
   // 同一时间只展开一个分组；默认全部收起，由用户自行点开
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -734,6 +738,55 @@ export function SettingsScreen() {
           )}
         </SettingsGroup>
 
+        <View
+          style={[
+            styles.entryCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="下载管理"
+            onPress={() => navigation.push({ name: 'downloadManager' })}
+            style={({ pressed }) => [
+              styles.entryRow,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Icon name="download" size={16} color={colors.accent} />
+            <Text style={[styles.actionText, { color: colors.text }]}>
+              下载管理
+            </Text>
+            <Text style={[styles.entrySummary, { color: colors.textMuted }]}>
+              {downloads.length > 0 ? `${downloads.length} 首` : '0 首'}
+            </Text>
+            <Icon name="chevronRight" size={14} color={colors.textMuted} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关于 APP"
+            onPress={() => navigation.push({ name: 'about' })}
+            style={({ pressed }) => [
+              styles.entryRow,
+              dividerStyle,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Icon name="info" size={16} color={colors.accent} />
+            <Text style={[styles.actionText, { color: colors.text }]}>
+              关于 APP
+            </Text>
+            {availableUpdate ? <View style={styles.updateBadge} /> : null}
+            <Text style={[styles.entrySummary, { color: colors.textMuted }]}>
+              {appVersion}
+            </Text>
+            <Icon name="chevronRight" size={14} color={colors.textMuted} />
+          </Pressable>
+        </View>
+
         <View style={styles.footerBrand}>
           <BrandLogo size={22} />
           <Text style={[styles.footer, { color: colors.textMuted }]}>
@@ -818,6 +871,26 @@ const styles = StyleSheet.create({
     minHeight: 54,
   },
   actionText: { flex: 1, fontSize: 14, fontWeight: '600' },
+  entryCard: {
+    marginTop: space[12],
+    borderRadius: radius[24],
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space[16],
+    overflow: 'hidden',
+  },
+  entryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[10],
+    minHeight: 54,
+  },
+  entrySummary: { fontSize: 12 },
+  updateBadge: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#ef4444',
+  },
   logoPreviewRow: {
     alignItems: 'center',
     paddingTop: space[14],

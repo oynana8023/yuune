@@ -73,6 +73,12 @@ jest.mock('../src/core/player/PlayerProvider', () => ({
     showNotice: mockShowNotice,
   }),
 }));
+jest.mock('../src/core/download/DownloadProvider', () => ({
+  useDownloads: () => ({ downloads: [] }),
+}));
+jest.mock('../src/core/update/UpdateProvider', () => ({
+  useUpdate: () => ({ availableUpdate: null }),
+}));
 jest.mock('../src/core/lyrics/lyricBindings', () => ({
   clearLyricBindings: jest.fn(async () => {}),
 }));

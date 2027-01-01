@@ -34,6 +34,8 @@ import { SearchScreen } from '../search/SearchScreen';
 import { LinkImportScreen } from '../import/LinkImportScreen';
 import { SourceCollectionScreen } from '../search/SourceCollectionScreen';
 import { SettingsScreen } from '../settings/SettingsScreen';
+import { AboutScreen } from '../settings/AboutScreen';
+import { DownloadManagerScreen } from '../download/DownloadManagerScreen';
 import { TrackMenuProvider } from '../track/TrackMenuProvider';
 import { useNavigation, type Route, type TabName } from './NavigationProvider';
 
@@ -145,6 +147,12 @@ export function RootNavigator() {
     }
     if (route.name === 'settings') {
       return <SettingsScreen />;
+    }
+    if (route.name === 'about') {
+      return <AboutScreen />;
+    }
+    if (route.name === 'downloadManager') {
+      return <DownloadManagerScreen />;
     }
     if (route.name === 'plugins') {
       return <PluginsScreen />;

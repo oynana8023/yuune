@@ -10,6 +10,8 @@ export const STORAGE_KEYS = {
   searchHistory: 'yuune.search.history.v1',
   lyricBindings: 'yuune.lyric.bindings.v1',
   lyricOffsets: 'yuune.lyric.offsets.v1',
+  downloads: 'yuune.downloads.v1',
+  updates: 'yuune.updates.v1',
 } as const;
 
 export async function loadJSON<T>(key: string, fallback: T): Promise<T> {

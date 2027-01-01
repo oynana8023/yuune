@@ -54,7 +54,7 @@ export function PlayerScreen() {
   const { settings } = useSettings();
   const { plugins } = usePlugins();
   const { isFavorite, toggleFavorite } = useLibrary();
-  const { openTrackMenu } = useTrackMenu();
+  const { openTrackMenu, openDownloadSheet } = useTrackMenu();
   const {
     currentTrack,
     queue,
@@ -340,6 +340,7 @@ export function PlayerScreen() {
     onToggleFavorite: () => toggleFavorite(currentTrack),
     onCycleLayout: () => setLayout(prev => nextLayout(prev)),
     onOpenMore: () => setMoreVisible(true),
+    onDownload: () => openDownloadSheet(currentTrack),
     onSearchLyrics: handleSearchLyrics,
     onJumpTo: index => {
       setDrawerOpen(false);

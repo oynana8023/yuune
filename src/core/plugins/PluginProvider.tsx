@@ -14,6 +14,7 @@ import {
   type PluginSearchProvider,
 } from '../search/searchAll';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
+import { useSettings } from '../settings/SettingsProvider';
 import type { Track } from '../types';
 import {
   applyPendingResolution,
@@ -138,6 +139,11 @@ interface PluginContextValue {
 const PluginContext = createContext<PluginContextValue | null>(null);
 
 export function PluginProvider({ children }: { children: React.ReactNode }) {
+  const {
+    settings,
+    loaded: settingsLoaded,
+  } = useSettings();
+  const builtinEnabled = settings.testing.builtinSourcesEnabled;
   const [ready, setReady] = useState(false);
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([]);
   const pluginsRef = useRef<InstalledPlugin[]>([]);
@@ -157,6 +163,9 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!settingsLoaded) {
+      return;
+    }
     let alive = true;
     (async () => {
       const stored = await loadJSON<Partial<PluginsData>>(
@@ -175,10 +184,15 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
               typeof item.enabled === 'boolean',
           )
         : [];
-      const synced = await syncBuiltinPlugins(installed);
+      // 新用户默认空壳：只有确认免责声明并开启「测试音源」后才同步内置音源；
+      // 关闭开关时移除内置音源，但保留用户自行导入的插件。
+      const synced = builtinEnabled
+        ? await syncBuiltinPlugins(installed)
+        : installed.filter(item => !item.builtin);
       if (!alive) {
         return;
       }
+      clearPluginCaches();
       pluginsRef.current = synced;
       setPlugins(synced);
       setReady(true);
@@ -186,7 +200,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [settingsLoaded, builtinEnabled, clearPluginCaches]);
 
   useEffect(() => {
     if (!ready) {
@@ -423,7 +437,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       ) {
         throw pendingResolveError(
           'PENDING_NO_SOURCE',
-          '没有可用的音源，请先启用音源插件',
+          '没有可用的音源，可在「关于 APP」开启测试音源或导入插件',
         );
       }
       // 记录本轮搜索是否全部失败：全部失败说明是网络/音源故障，不是这首歌没源

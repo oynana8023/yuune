@@ -16,6 +16,8 @@ export type Route =
   | { name: 'library' }
   | { name: 'player' }
   | { name: 'settings' }
+  | { name: 'about' }
+  | { name: 'downloadManager' }
   | { name: 'plugins' }
   | { name: 'recap' }
   | { name: 'playlist'; playlistId: string }

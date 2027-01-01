@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.68.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.69.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -84,15 +84,17 @@
 > 两版功能、架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**最新版本：** [GitHub Releases · v0.68.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.69.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.68.0.apk`：完整版（约 40 MB）
-- `yuune-v0.68.0-lite.apk`：精简版（约 22 MB，推荐手机安装）
+- `yuune-v0.69.0.apk`：完整版（约 40 MB）
+- `yuune-v0.69.0-lite.apk`：精简版（约 22 MB，推荐手机安装）
 
 仓库只保留最新版本，历史版本已清理；旧版因为播放窗口下标/风控问题不再提供下载。
 
 <details>
-<summary><b>v0.52.0 ~ v0.68.0 更新了什么</b></summary>
+<summary><b>v0.52.0 ~ v0.69.0 更新了什么</b></summary>
+
+- **一键匹配 + 分组筛选 + 下载管理 + 静默更新 + 测试音源开关（v0.69.0）**：歌单页一键批量匹配并显示进度与未匹配清单，按「全部 / 已匹配 / 未匹配」分组筛选；曲目菜单与播放页可下载已匹配音频，弹窗可自定义歌名/歌手并按音源能力选择音质，原生保存到 `Music/Yuune` 且登记系统媒体库，设置内「下载管理」可查看、播放、删除并直达手机文件夹；设置 → 关于 APP 每 7 天静默检测更新（仅红点、不弹窗，可忽略）；内置测试音源默认不启用，需在关于 APP 确认免责声明后开启
 
 - **原平台兜底播放（v0.68.0）**：导入歌单时逐首记录来源平台与歌曲 ID（酷狗 / QQ 音乐 / 网易云 / 酷我），应用内全部音源都找不到时自动跳过；点击已确认无源的曲目不再重复搜索，直接唤起导入来源的官方 App 播放原曲（酷狗导入用酷狗、QQ 导入用 QQ 音乐），先暂停予音避免叠音；未安装对应 App 时打开原曲网页并提示安装；曲目菜单也新增「用 XX 音乐播放」入口
 

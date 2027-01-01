@@ -1049,27 +1049,50 @@ function StageTopBar({
       >
         <Icon name="chevronDown" size={21} color={tint} />
       </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="切换舞台"
-        hitSlop={10}
-        onPress={() => {
-          haptic('light');
-          props.onCycleLayout();
-        }}
-        style={({ pressed }) => [
-          styles.stageTopButton,
-          circle
-            ? [
-                styles.stageCircleButton,
-                { backgroundColor: circleBg, borderColor: circleBorder },
-              ]
-            : null,
-          { opacity: pressed ? 0.55 : 1 },
-        ]}
-      >
-        <Icon name="stage" size={19} color={tint} />
-      </Pressable>
+      <View style={styles.stageTopActions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="下载当前歌曲"
+          hitSlop={10}
+          onPress={() => {
+            haptic('light');
+            props.onDownload?.();
+          }}
+          style={({ pressed }) => [
+            styles.stageTopButton,
+            circle
+              ? [
+                  styles.stageCircleButton,
+                  { backgroundColor: circleBg, borderColor: circleBorder },
+                ]
+              : null,
+            { opacity: pressed ? 0.55 : 1 },
+          ]}
+        >
+          <Icon name="download" size={19} color={tint} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="切换舞台"
+          hitSlop={10}
+          onPress={() => {
+            haptic('light');
+            props.onCycleLayout();
+          }}
+          style={({ pressed }) => [
+            styles.stageTopButton,
+            circle
+              ? [
+                  styles.stageCircleButton,
+                  { backgroundColor: circleBg, borderColor: circleBorder },
+                ]
+              : null,
+            { opacity: pressed ? 0.55 : 1 },
+          ]}
+        >
+          <Icon name="stage" size={19} color={tint} />
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -2039,6 +2062,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingBottom: 6,
+  },
+  stageTopActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   stageTopBarOverlay: {
     position: 'absolute',

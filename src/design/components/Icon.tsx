@@ -44,7 +44,8 @@ export type IconName =
   | 'stage'
   | 'refresh'
   | 'image'
-  | 'alert';
+  | 'alert'
+  | 'download';
 
 interface IconProps {
   name: IconName;
@@ -402,6 +403,14 @@ export function Icon({ name, size = 22, color, filled = false }: IconProps) {
               d="M4.2 16.6l4.4-4.1a1.6 1.6 0 0 1 2.2 0l3.2 3 1.9-1.8a1.6 1.6 0 0 1 2.2 0l5.2 4.8"
               {...strokeProps}
             />
+          </>
+        );
+      case 'download':
+        return (
+          <>
+            <Path d="M12 3.5v11" {...strokeProps} />
+            <Polyline points="7.5 10.5 12 15 16.5 10.5" {...strokeProps} />
+            <Path d="M4.5 17.5v1.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-1.5" {...strokeProps} />
           </>
         );
       default:

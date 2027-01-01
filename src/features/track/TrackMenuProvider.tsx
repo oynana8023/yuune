@@ -31,6 +31,7 @@ import { PrimaryButton } from '../../design/components/PrimaryButton';
 import { radius, space } from '../../design/tokens';
 import { useTheme } from '../../design/theme';
 import { useNavigation } from '../navigation/NavigationProvider';
+import { DownloadSheet } from '../download/DownloadSheet';
 
 type Submenu = 'main' | 'playlist' | 'source';
 
@@ -48,6 +49,8 @@ interface MenuTarget {
 
 interface TrackMenuContextValue {
   openTrackMenu: (track: Track, options?: MenuOptions) => void;
+  /** 打开下载确认弹窗（可修改歌名/歌手与音质） */
+  openDownloadSheet: (track: Track) => void;
 }
 
 const TrackMenuContext = createContext<TrackMenuContextValue | null>(null);
@@ -77,6 +80,7 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [searchKeyword, setSearchKeyword] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [downloadTarget, setDownloadTarget] = useState<Track | null>(null);
 
   const close = useCallback(() => {
     setVisible(false);
@@ -210,9 +214,13 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
+  const openDownloadSheet = useCallback((track: Track) => {
+    setDownloadTarget(track);
+  }, []);
+
   const value = useMemo<TrackMenuContextValue>(
-    () => ({ openTrackMenu }),
-    [openTrackMenu],
+    () => ({ openTrackMenu, openDownloadSheet }),
+    [openTrackMenu, openDownloadSheet],
   );
 
   const targetTrack = target?.track ?? null;
@@ -333,9 +341,21 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                   ? renderRow('重新匹配音源', () => openSourceSubmenu(targetTrack), {
                       icon: 'swap',
                     })
-                  : renderRow('同歌换源', () => setSubmenu('source'), {
-                      icon: 'swap',
-                    })}
+                  : (
+                    <>
+                      {renderRow(
+                        '下载音频',
+                        () => {
+                          close();
+                          openDownloadSheet(targetTrack);
+                        },
+                        { icon: 'download' },
+                      )}
+                      {renderRow('同歌换源', () => setSubmenu('source'), {
+                        icon: 'swap',
+                      })}
+                    </>
+                  )}
                 {targetTrack.source === 'local'
                   ? renderRow(
                       '查看歌手',
@@ -561,6 +581,11 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
           </View>
         ) : null}
       </BottomSheet>
+      <DownloadSheet
+        visible={downloadTarget !== null}
+        track={downloadTarget}
+        onClose={() => setDownloadTarget(null)}
+      />
     </TrackMenuContext.Provider>
   );
 }

@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.68.0（versionCode 68）· 音源 B站 v4.6.2 / 酷我 v1.0.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.69.0（versionCode 69）· 音源 B站 v4.6.2 / 酷我 v1.0.0（默认关闭，需确认免责声明后启用）· 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -116,6 +116,49 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.34 酷狗概念版官方接口评测（v0.69.0 · 结论：不接入）
+
+**调研对象**：酷狗音乐概念版扫码登录 / token 取链 / 签到会员机制（参考社区开源项目 musichub《酷狗概念版 HTTP 接口明细》与 MakcRe/KuGouMusicApi 文档）。
+
+**实际协议链路**（全部为逆向私有协议，非官方开放平台）：
+1. `GET login-user.kugou.com/v2/qrcode` 申请二维码（appid=1001，MD5 固定 salt 签名，生成 guid/mid）；本地把 key 拼成 `h5.kugou.com/apps/loginQRCode/html/index.html?qrcode={key}` 供微信 / 概念版 App 扫码。
+2. `GET login-user.kugou.com/v2/get_userinfo_qrcode` 轮询（appid=3116），`data.status=4` 时取得 `token` 与 `userid`。
+3. `GET gateway.kugou.com/youth/v2/ad/play_status` 账号验证；缺 dfid 时 `POST userservice.kugou.com/risk/v3/r_register_dev` 用 AES + RSA 加密设备信息做设备登记。
+4. `GET gateway.kugou.com/v5/url` 播放取址：**固定 `quality=128`**，跳过试听与加密，仅返回 128k 公开 MP3；目录里虽有 `320hash / sqhash`，该取址接口并不使用。
+
+**评测结论：不接入**，理由如下：
+- **无官方授权**：上述接口不属于酷狗开放平台，需伪装客户端 UA、固定签名盐与设备指纹，违反平台服务条款，签名或风控策略一变即整体失效。
+- **「签到领会员」不构成第三方授权**：签到会员是酷狗概念版 App 内的活动权益，会员身份不能推导为第三方 App 有权调用其接口或下载受版权保护的音频；在外部客户端用 token 取链播放/下载仍存在版权与合规风险。
+- **账号安全与风控**：接入意味着让本 App 长期持有用户的酷狗账号 token，存在凭证泄露、账号异常与封禁风险。
+- **收益有限**：取址固定 128k，与已内置的酷我公开 128k 音源同质，无法提供高品或无损。
+
+**替代方案**：v0.68 已实现「用酷狗音乐播放」按来源直达官方 App，用户可在官方 App 内完成签到、听歌与下载；应用内继续只聚合公开可播放内容。
+
+### 3.33 内置测试音源开关与免责声明（v0.69.0）
+
+- 应用回到「空壳」定位：新用户打开不预装 B站 / 酷我内置音源（`SettingsProvider.testing.builtinSourcesEnabled` 默认 `false`），`PluginProvider` 按该开关同步或移除 `builtin: true` 的插件，用户手动导入的插件不受影响。
+- 「关于 APP」提供「内置测试音源」开关与免责声明；首次打开须确认「我已知悉并同意免责声明」，记录 `disclaimerAcceptedAt` 后才启用内置音源。
+- 无可用音源时的错误提示改为引导至「关于 APP」开启测试音源或自行导入插件。
+
+### 3.32 在线更新：静默检测 + 红点角标（v0.69.0）
+
+- `src/core/update/updateCheck.ts`：语义化版本比较（兼容 `v` 前缀与 `-lite` 后缀）、7 天检测间隔、忽略冷却、GitHub Releases API 解析。
+- `UpdateProvider`：进入 APP 后延迟 3 秒静默检测，**不弹窗**；发现新版本仅在设置页「关于 APP」与关于页「在线更新」显示红点。
+- 用户点「忽略此次更新」后红点立即消失，7 天后再提示；「立即检查更新」可手动强制检查。
+
+### 3.31 音频下载、命名规则进化与下载管理（v0.69.0）
+
+- 入口：曲目操作菜单「下载音频」、播放页顶栏下载按钮；下载前弹窗可自定义歌名/歌手并预览最终文件名。
+- 命名进化 `src/core/download/naming.ts`：剥离 B站平台尾巴、画质/转载标签，保留 `(Live)/(Remix)` 等版本词；UGC 源从「歌手 - 歌名」还原真实歌手，不把 UP 主名写成歌手；清理非法字符与超长标题。
+- 音质与格式 `src/core/download/quality.ts`：音质选项由音源声明决定，B站/酷我等单一公开音质源不显示无意义选择器；格式按真实 URL 扩展名 / `Content-Type` 标准化，原生下载后按实际 MIME 校准扩展名（常见 MP3，实际为 m4a/flac/ogg 则按真实格式落盘）。
+- 原生 `YuuneNativeModule.downloadAudio`：流式下载到 `Music/Yuune` 并登记 MediaStore（Android 10+ 用 `RELATIVE_PATH` + `IS_PENDING`）；`deleteDownloadedFile` 删除文件；`openMusicFolder` 跳转系统文件管理器定位到该目录。
+- 设置 → 「下载管理」：查看已下载曲目与路径、直接播放、删除、打开手机文件夹、二次确认清空。
+
+### 3.30 歌单一键匹配与已匹配 / 未匹配分组（v0.69.0）
+
+- `src/core/import/batchMatch.ts` + `LibraryProvider.batchMatchPlaylist`：串行逐首匹配歌单里全部 pending 曲目，实时回报进度、可随时取消；音源整体故障（`PENDING_SEARCH_FAILED`）立即中止且不误标「无源」，确认无源才写入 `matchFailedAt`。
+- 歌单页展示「已匹配 X / 未匹配 Y」统计、一键匹配进度条与取消、结果汇总（成功数、未匹配歌曲清单）；筛选胶囊「全部 / 已匹配 / 未匹配」，默认分两个分组展示，未匹配分组标注「点击可唤起原平台播放」。
 
 ### 3.28 原平台兜底播放：无源自动跳过 + 点击直达官方 App（v0.68.0）
 

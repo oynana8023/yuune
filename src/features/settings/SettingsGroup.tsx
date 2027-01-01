@@ -20,6 +20,8 @@ interface SettingsGroupProps {
   title: string;
   /** 折叠时显示在标题右侧的当前配置摘要，如「樱粉」「飘雪 · 清透」 */
   summary?: string;
+  /** 标题右侧红点角标（如发现新版本） */
+  badge?: boolean;
   expanded: boolean;
   onToggle: () => void;
   children: React.ReactNode;
@@ -33,6 +35,7 @@ export function SettingsGroup({
   icon,
   title,
   summary,
+  badge = false,
   expanded,
   onToggle,
   children,
@@ -88,6 +91,7 @@ export function SettingsGroup({
           <Icon name={icon} size={15} color={cardTint.ink} />
         </View>
         <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+        {badge ? <View style={styles.badge} /> : null}
         {summary ? (
           <Text
             numberOfLines={1}
@@ -137,6 +141,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: { fontSize: 15, fontWeight: '800', letterSpacing: 0.4 },
+  badge: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#ef4444',
+  },
   summary: {
     flex: 1,
     textAlign: 'right',

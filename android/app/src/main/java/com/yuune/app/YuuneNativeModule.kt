@@ -6,14 +6,18 @@ import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -35,7 +39,12 @@ import com.yuune.app.playback.DesktopLyricService
 import com.yuune.app.playback.PlaybackBus
 import com.yuune.app.playback.PlaybackService
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 class YuuneNativeModule(
     private val reactContext: ReactApplicationContext,
@@ -50,6 +59,7 @@ class YuuneNativeModule(
     }
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val prefs = reactContext.getSharedPreferences("yuune_store", Context.MODE_PRIVATE)
@@ -1241,6 +1251,224 @@ class YuuneNativeModule(
                 promise.resolve(result)
             } catch (e: Exception) {
                 promise.reject("E_OPEN_ORIGIN", e.message ?: "唤起原平台失败", e)
+            }
+        }
+    }
+
+    private fun mimeForDownloadName(name: String): String = when (
+        name.substringAfterLast('.', "").lowercase()
+    ) {
+        "m4a", "aac" -> "audio/mp4"
+        "flac" -> "audio/flac"
+        "ogg", "opus" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        else -> "audio/mpeg"
+    }
+
+    private fun extForDownloadMime(mime: String): String = when {
+        mime.contains("flac") -> "flac"
+        mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac") -> "m4a"
+        mime.contains("ogg") || mime.contains("opus") -> "ogg"
+        mime.contains("wav") -> "wav"
+        else -> "mp3"
+    }
+
+    /**
+     * 下载已匹配音频到手机 Music/Yuune 目录，并写入 MediaStore，
+     * 让系统文件管理器、音乐播放器都能直接看到。
+     */
+    @ReactMethod
+    fun downloadAudio(
+        url: String,
+        headersJson: String,
+        fileName: String,
+        title: String,
+        artist: String,
+        album: String,
+        promise: Promise
+    ) {
+        downloadExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                var safeName = fileName.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_")
+                    .trim('.', ' ')
+                    .ifBlank { "yuune_audio.mp3" }
+                var mime = mimeForDownloadName(safeName)
+                val headers = JSONObject(headersJson.ifBlank { "{}" })
+                connection = URL(url).openConnection() as HttpURLConnection
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 15000
+                connection.readTimeout = 60000
+                connection.setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                )
+                val keys = headers.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val value = headers.optString(key, "")
+                    if (key.isNotBlank() && value.isNotBlank()) {
+                        connection.setRequestProperty(key, value)
+                    }
+                }
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    promise.reject("E_DOWNLOAD_HTTP", "音频服务器返回 $status")
+                    return@execute
+                }
+                // 按服务器真实 Content-Type 校准扩展名，避免把 m4a/flac 误标成 mp3
+                val rawContentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase()
+                if (!rawContentType.isNullOrBlank() &&
+                    rawContentType.startsWith("audio/") &&
+                    rawContentType != "audio/octet-stream"
+                ) {
+                    val actualMime = when {
+                        rawContentType.contains("mpeg") || rawContentType.contains("mp3") -> "audio/mpeg"
+                        rawContentType.contains("flac") -> "audio/flac"
+                        rawContentType.contains("mp4") || rawContentType.contains("m4a") || rawContentType.contains("aac") -> "audio/mp4"
+                        rawContentType.contains("ogg") || rawContentType.contains("opus") -> "audio/ogg"
+                        rawContentType.contains("wav") -> "audio/wav"
+                        else -> ""
+                    }
+                    if (actualMime.isNotBlank() && actualMime != mime) {
+                        mime = actualMime
+                        safeName = safeName.substringBeforeLast('.') + "." + extForDownloadMime(actualMime)
+                    }
+                }
+
+                val resolver = reactContext.contentResolver
+                val useMediaStore = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                var outputUri: Uri? = null
+                var legacyFile: File? = null
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, safeName)
+                    put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                    put(MediaStore.Audio.Media.TITLE, title.ifBlank { safeName })
+                    put(MediaStore.Audio.Media.ARTIST, artist)
+                    put(MediaStore.Audio.Media.ALBUM, album)
+                    if (useMediaStore) {
+                        put(
+                            MediaStore.Audio.Media.RELATIVE_PATH,
+                            "${Environment.DIRECTORY_MUSIC}/Yuune"
+                        )
+                        put(MediaStore.Audio.Media.IS_PENDING, 1)
+                    }
+                }
+                if (useMediaStore) {
+                    outputUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("无法在 Music/Yuune 创建文件")
+                } else {
+                    @Suppress("DEPRECATION")
+                    val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+                    val targetDir = File(musicDir, "Yuune")
+                    if (!targetDir.exists() && !targetDir.mkdirs()) {
+                        throw IllegalStateException("无法创建下载目录")
+                    }
+                    legacyFile = File(targetDir, safeName)
+                }
+
+                var totalBytes = 0L
+                connection.inputStream.use { input ->
+                    val target = if (outputUri != null) {
+                        resolver.openOutputStream(outputUri!!) ?: throw IllegalStateException("无法写入下载文件")
+                    } else {
+                        FileOutputStream(legacyFile!!)
+                    }
+                    target.use { out ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            out.write(buffer, 0, read)
+                            totalBytes += read
+                        }
+                        out.flush()
+                    }
+                }
+                if (totalBytes <= 0L) {
+                    throw IllegalStateException("下载内容为空")
+                }
+                if (useMediaStore && outputUri != null) {
+                    val clearPending = ContentValues().apply {
+                        put(MediaStore.Audio.Media.IS_PENDING, 0)
+                    }
+                    resolver.update(outputUri!!, clearPending, null, null)
+                } else if (legacyFile != null) {
+                    MediaScannerConnection.scanFile(
+                        reactContext,
+                        arrayOf(legacyFile!!.absolutePath),
+                        arrayOf(mime),
+                        null
+                    )
+                }
+                val result = Arguments.createMap().apply {
+                    putString("uri", (outputUri?.toString() ?: legacyFile?.toURI()?.toString()) ?: "")
+                    putString("fileName", safeName)
+                    putString("path", "${Environment.DIRECTORY_MUSIC}/Yuune/$safeName")
+                    putString("mime", mime)
+                    putDouble("size", totalBytes.toDouble())
+                }
+                promise.resolve(result)
+            } catch (e: Exception) {
+                promise.reject("E_DOWNLOAD", e.message ?: "下载失败", e)
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    /** 删除一条已下载音频（支持 MediaStore content:// 与 legacy 文件路径）。 */
+    @ReactMethod
+    fun deleteDownloadedFile(fileRef: String, promise: Promise) {
+        downloadExecutor.execute {
+            try {
+                val deleted = if (fileRef.startsWith("content://")) {
+                    reactContext.contentResolver.delete(Uri.parse(fileRef), null, null) > 0
+                } else {
+                    val file = File(fileRef)
+                    file.exists() && file.delete()
+                }
+                promise.resolve(deleted)
+            } catch (e: Exception) {
+                promise.reject("E_DELETE_DOWNLOAD", e.message ?: "删除失败", e)
+            }
+        }
+    }
+
+    /** 打开系统文件管理器并定位到 Music/Yuune 目录。 */
+    @ReactMethod
+    fun openMusicFolder(promise: Promise) {
+        mainHandler.post {
+            try {
+                val pm = reactContext.packageManager
+                val folderUri = DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "primary:${Environment.DIRECTORY_MUSIC}/Yuune"
+                )
+                val base = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(folderUri, "vnd.android.document/directory")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                val candidates = mutableListOf<Intent>()
+                for (pkg in listOf("com.google.android.documentsui", "com.android.documentsui")) {
+                    val intent = Intent(base).setPackage(pkg)
+                    if (intent.resolveActivity(pm) != null) {
+                        candidates += intent
+                    }
+                }
+                candidates += base
+                var opened = false
+                for (intent in candidates) {
+                    try {
+                        reactContext.startActivity(intent)
+                        opened = true
+                        break
+                    } catch (_: Exception) {
+                        // 继续尝试下一个文件管理器候选
+                    }
+                }
+                promise.resolve(opened)
+            } catch (e: Exception) {
+                promise.reject("E_OPEN_FOLDER", e.message ?: "打开文件夹失败", e)
             }
         }
     }

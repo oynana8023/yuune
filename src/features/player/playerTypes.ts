@@ -57,6 +57,7 @@ export interface PlayerLayoutProps {
   onToggleFavorite: () => void;
   onCycleLayout: () => void;
   onOpenMore: () => void;
+  onDownload?: () => void;
   onSearchLyrics: () => void;
   onJumpTo: (index: number) => void;
   onOpenQueue: () => void;

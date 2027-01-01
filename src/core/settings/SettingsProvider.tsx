@@ -65,6 +65,11 @@ export interface AppSettings {
     /** 自定义图片的本地文件路径（仅 logo === 'custom' 时生效）。 */
     customLogoPath: string | null;
   };
+  /** 内置测试音源：新用户默认关闭，需在关于 APP 确认免责声明后手动开启 */
+  testing: {
+    builtinSourcesEnabled: boolean;
+    disclaimerAcceptedAt: number | null;
+  };
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -91,6 +96,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   branding: {
     logo: 'midnight',
     customLogoPath: null,
+  },
+  testing: {
+    builtinSourcesEnabled: false,
+    disclaimerAcceptedAt: null,
   },
 };
 
@@ -131,8 +140,10 @@ function mergeSettings(raw: unknown): AppSettings {
     playback?: Partial<AppSettings['playback']>;
     playerDisplay?: Partial<AppSettings['playerDisplay']>;
     branding?: Partial<AppSettings['branding']>;
+    testing?: Partial<AppSettings['testing']>;
   };
   const branding = input.branding ?? {};
+  const testing = input.testing ?? {};
   const appearance = input.appearance ?? {};
   const playback = input.playback ?? {};
   const display = input.playerDisplay ?? {};
@@ -223,6 +234,17 @@ function mergeSettings(raw: unknown): AppSettings {
     branding: {
       logo: brandLogo,
       customLogoPath,
+    },
+    testing: {
+      builtinSourcesEnabled:
+        typeof testing.builtinSourcesEnabled === 'boolean'
+          ? testing.builtinSourcesEnabled
+          : DEFAULT_SETTINGS.testing.builtinSourcesEnabled,
+      disclaimerAcceptedAt:
+        typeof testing.disclaimerAcceptedAt === 'number' &&
+        testing.disclaimerAcceptedAt > 0
+          ? testing.disclaimerAcceptedAt
+          : null,
     },
   };
 }

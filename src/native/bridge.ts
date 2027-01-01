@@ -39,6 +39,15 @@ export interface NativeOriginLaunchResult {
   marketUri: string;
 }
 
+export interface NativeDownloadResult {
+  uri: string;
+  fileName: string;
+  /** 展示用相对路径，如 Music/Yuune/歌手 - 歌名.mp3 */
+  path: string;
+  mime: string;
+  size: number;
+}
+
 export interface NativePlaybackEvent {
   status: PlaybackStatus;
   index: number;
@@ -130,6 +139,16 @@ interface YuuneNativeModule {
     webUrl: string,
     marketUri: string,
   ): Promise<NativeOriginLaunchResult>;
+  downloadAudio(
+    url: string,
+    headersJson: string,
+    fileName: string,
+    title: string,
+    artist: string,
+    album: string,
+  ): Promise<NativeDownloadResult>;
+  deleteDownloadedFile(fileRef: string): Promise<boolean>;
+  openMusicFolder(): Promise<boolean>;
 }
 
 /**
@@ -890,5 +909,51 @@ export async function launchOriginPlayer(
       packageName: launch.packageName,
       marketUri: launch.marketUri,
     };
+  }
+}
+
+/** 下载已匹配音频到 Music/Yuune 并登记到系统媒体库。 */
+export async function downloadAudioFile(
+  url: string,
+  headers: Record<string, string> | undefined,
+  fileName: string,
+  title: string,
+  artist: string,
+  album: string,
+): Promise<NativeDownloadResult> {
+  if (!native) {
+    throw new Error('当前环境不支持音频下载');
+  }
+  return native.downloadAudio(
+    url,
+    JSON.stringify(headers ?? {}),
+    fileName,
+    title,
+    artist,
+    album,
+  );
+}
+
+/** 删除已下载音频。 */
+export async function deleteDownloadedFile(fileRef: string): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return await native.deleteDownloadedFile(fileRef);
+  } catch {
+    return false;
+  }
+}
+
+/** 跳转系统文件管理器定位到下载目录。 */
+export async function openMusicFolder(): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return await native.openMusicFolder();
+  } catch {
+    return false;
   }
 }
