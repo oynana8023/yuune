@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet } from 'react-native';
+import { floatingIcon } from '../floatingText';
 import { haptic } from '../haptics';
-import { radius } from '../tokens';
 import { useTheme } from '../theme';
 import { Icon } from './Icon';
 
@@ -14,8 +14,8 @@ interface BackButtonProps {
 }
 
 /**
- * 统一的返回按钮：所有二级页（PageHeader、搜索、合集等）共用同一个尺寸、
- * 圆角、阴影与按压反馈，避免同一功能在不同页面出现三种长相。
+ * 统一的返回按钮：所有二级页（PageHeader、搜索、合集等）共用同一个尺寸与按压反馈。
+ * 透明悬浮，不铺圆形底色容器，仅靠图标柔光投影在背景插画上保持清晰。
  */
 export function BackButton({
   onPress,
@@ -38,28 +38,20 @@ export function BackButton({
         {
           width: size,
           height: size,
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          shadowColor: colors.shadow,
-          shadowOpacity: mode === 'dark' ? 0.35 : 0.08,
-          opacity: pressed ? 0.86 : 1,
+          ...floatingIcon(mode),
+          opacity: pressed ? 0.6 : 1,
           transform: [{ scale: pressed ? 0.94 : 1 }],
         },
       ]}
     >
-      <Icon name="back" size={compact ? 17 : 18} color={colors.text} />
+      <Icon name="back" size={compact ? 19 : 20} color={colors.text} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
   },
 });

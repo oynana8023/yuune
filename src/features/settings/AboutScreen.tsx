@@ -13,6 +13,7 @@ import { useSettings } from '../../core/settings/SettingsProvider';
 import { useUpdate } from '../../core/update/UpdateProvider';
 import { ActionSheet } from '../../design/components/ActionSheet';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
+import { floatingText } from '../../design/floatingText';
 import { BrandLogo } from '../../design/components/BrandLogo';
 import { Icon } from '../../design/components/Icon';
 import { PageHeader } from '../../design/components/PageHeader';
@@ -25,7 +26,8 @@ import { useNavigation } from '../navigation/NavigationProvider';
 const REPO_URL = 'https://github.com/oynana8023/yuune';
 
 export function AboutScreen() {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
+  const textGlow = floatingText(mode);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { settings, updateSettings } = useSettings();
@@ -77,10 +79,10 @@ export function AboutScreen() {
       >
         <View style={styles.brandBlock}>
           <BrandLogo size={72} />
-          <Text style={[styles.brandName, { color: colors.text }]}>
+          <Text style={[styles.brandName, textGlow, { color: colors.text }]}>
             予音 Yuune
           </Text>
-          <Text style={[styles.versionText, { color: colors.textMuted }]}>
+          <Text style={[styles.versionText, textGlow, { color: colors.textMuted }]}>
             v{currentVersion}
           </Text>
         </View>
@@ -88,19 +90,19 @@ export function AboutScreen() {
         <View
           style={[
             styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            { borderTopColor: colors.border },
           ]}
         >
-          <Text style={[styles.cardTitle, { color: colors.text }]}>应用简介</Text>
-          <Text style={[styles.intro, { color: colors.text }]}>
+          <Text style={[styles.cardTitle, textGlow, { color: colors.text }]}>应用简介</Text>
+          <Text style={[styles.intro, textGlow, { color: colors.text }]}>
             予音是一款本地优先的个人音乐播放器。支持导入第三方歌单、按需匹配音源、歌词同步、原平台兜底播放与音频下载，界面随所选主题统一变化。
           </Text>
           <View style={styles.infoList}>
             <View style={styles.infoRow}>
-              <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
+              <Text style={[styles.infoLabel, textGlow, { color: colors.textMuted }]}>
                 当前版本
               </Text>
-              <Text style={[styles.infoValue, { color: colors.text }]}>
+              <Text style={[styles.infoValue, textGlow, { color: colors.text }]}>
                 v{currentVersion}
               </Text>
             </View>
@@ -113,7 +115,7 @@ export function AboutScreen() {
                 },
               ]}
             >
-              <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
+              <Text style={[styles.infoLabel, textGlow, { color: colors.textMuted }]}>
                 项目地址
               </Text>
               <Pressable
@@ -122,7 +124,7 @@ export function AboutScreen() {
                 onPress={() => void Linking.openURL(REPO_URL)}
                 style={styles.repoLink}
               >
-                <Text style={[styles.infoValue, { color: colors.accent }]}>
+                <Text style={[styles.infoValue, textGlow, { color: colors.accent }]}>
                   github.com/oynana8023/yuune
                 </Text>
                 <Icon name="chevronRight" size={14} color={colors.accent} />
@@ -134,18 +136,18 @@ export function AboutScreen() {
         <View
           style={[
             styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            { borderTopColor: colors.border },
           ]}
         >
           <View style={styles.row}>
             <View style={styles.rowMain}>
               <Icon name="refresh" size={18} color={colors.accent} />
-              <Text style={[styles.rowTitle, { color: colors.text }]}>
+              <Text style={[styles.rowTitle, textGlow, { color: colors.text }]}>
                 在线更新
               </Text>
               {availableUpdate ? <View style={styles.badge} /> : null}
             </View>
-            <Text style={[styles.rowHint, { color: colors.textMuted }]}>
+            <Text style={[styles.rowHint, textGlow, { color: colors.textMuted }]}>
               {availableUpdate ? `v${availableUpdate.version}` : '已是最新'}
             </Text>
           </View>
@@ -170,14 +172,14 @@ export function AboutScreen() {
                   { opacity: pressed ? 0.6 : 1 },
                 ]}
               >
-                <Text style={[styles.ignoreText, { color: colors.textMuted }]}>
+                <Text style={[styles.ignoreText, textGlow, { color: colors.textMuted }]}>
                   忽略此次更新
                 </Text>
               </Pressable>
               {availableUpdate.notes ? (
                 <Text
                   numberOfLines={6}
-                  style={[styles.releaseNotes, { color: colors.text }]}
+                  style={[styles.releaseNotes, textGlow, { color: colors.text }]}
                 >
                   {availableUpdate.notes}
                 </Text>
@@ -197,13 +199,13 @@ export function AboutScreen() {
         <View
           style={[
             styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            { borderTopColor: colors.border },
           ]}
         >
           <View style={styles.row}>
             <View style={styles.rowMain}>
               <Icon name="sparkle" size={18} color={colors.accent} />
-              <Text style={[styles.rowTitle, { color: colors.text }]}>
+              <Text style={[styles.rowTitle, textGlow, { color: colors.text }]}>
                 内置测试音源
               </Text>
             </View>
@@ -217,13 +219,13 @@ export function AboutScreen() {
           <View
             style={[
               styles.disclaimerBox,
-              { backgroundColor: colors.surfaceAlt },
+              { borderTopColor: colors.border },
             ]}
           >
-            <Text style={[styles.disclaimerTitle, { color: colors.text }]}>
+            <Text style={[styles.disclaimerTitle, textGlow, { color: colors.text }]}>
               免责声明
             </Text>
-            <Text style={[styles.disclaimerText, { color: colors.text }]}>
+            <Text style={[styles.disclaimerText, textGlow, { color: colors.text }]}>
               内置音源仅用于个人技术测试与功能验证，不提供任何受版权保护内容的破解、绕过或分发；音源可用性由第三方服务决定，与予音开发者无关。请遵守当地法律法规，支持正版音乐。
             </Text>
           </View>
@@ -270,10 +272,11 @@ const styles = StyleSheet.create({
   },
   brandName: { fontSize: 22, fontWeight: '800', letterSpacing: 0.6 },
   versionText: { fontSize: 14 },
+  // 透明悬浮区块：仅用细分隔线与标题分层，不铺底色容器与边框
   card: {
-    borderRadius: radius[24],
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: space[16],
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: space[14],
+    paddingBottom: space[8],
     gap: space[12],
   },
   cardTitle: { fontSize: 16, fontWeight: '800' },

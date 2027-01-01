@@ -102,6 +102,26 @@ describe('透明悬浮与对齐细节统一', () => {
     expect(group).toContain('borderTopWidth: StyleSheet.hairlineWidth');
   });
 
+  it('发现 / 我的 / 关于 APP 与返回按钮同为透明悬浮入口，不铺底色容器', () => {
+    const entryFiles = [
+      'src/features/music/MusicScreen.tsx',
+      'src/features/me/MeScreen.tsx',
+      'src/features/settings/AboutScreen.tsx',
+      'src/design/components/BackButton.tsx',
+    ];
+    for (const file of entryFiles) {
+      const source = read(file);
+      expect(source).not.toContain('cardTint.wash');
+      expect(source).not.toContain('CardDecor');
+      expect(source).not.toContain('backgroundColor: colors.surface');
+      expect(source).not.toContain('backgroundColor: colors.surfaceAlt');
+    }
+    expect(read('src/features/music/MusicScreen.tsx')).toContain('floatingText');
+    expect(read('src/features/me/MeScreen.tsx')).toContain('floatingText');
+    expect(read('src/features/settings/AboutScreen.tsx')).toContain('floatingText');
+    expect(read('src/design/components/BackButton.tsx')).toContain('floatingIcon');
+  });
+
   it('全站字号不小于 12px，照顾弱视与大屏阅读', () => {
     const files = [
       'src/features/navigation/LiquidDock.tsx',

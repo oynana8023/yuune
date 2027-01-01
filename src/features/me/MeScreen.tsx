@@ -4,9 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
 import { withAlpha } from '../../design/color';
+import { floatingText } from '../../design/floatingText';
 import { useCardTint } from '../../design/backdrop/cardTint';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
-import { CardDecor } from '../../design/components/CardDecor';
 import { Icon, type IconName } from '../../design/components/Icon';
 import { PromptModal } from '../../design/components/PromptModal';
 import { contentMaxWidth, radius, space } from '../../design/tokens';
@@ -29,8 +29,7 @@ export function MeScreen() {
   const [crashLog, setCrashLog] = useState('');
 
   const enabledCount = plugins.filter(item => item.enabled).length;
-  const shadowStyle =
-    mode === 'dark' ? { shadowOpacity: 0.42 } : { shadowOpacity: 0.1 };
+  const textGlow = floatingText(mode);
 
   const renderEntry = (
     label: string,
@@ -49,8 +48,7 @@ export function MeScreen() {
         {
           borderTopWidth: first ? 0 : StyleSheet.hairlineWidth,
           borderTopColor: colors.border,
-          backgroundColor: pressed ? withAlpha(cardTint.ink, 0.1) : 'transparent',
-          opacity: pressed ? 0.8 : 1,
+          opacity: pressed ? 0.6 : 1,
         },
       ]}
     >
@@ -62,13 +60,13 @@ export function MeScreen() {
       >
         <Icon name={icon} size={18} color={cardTint.ink} />
       </View>
-      <Text style={[styles.entryLabel, { color: colors.text }]}>{label}</Text>
+      <Text style={[styles.entryLabel, textGlow, { color: colors.text }]}>{label}</Text>
       {hint ? (
-        <Text style={[styles.entryHint, { color: colors.textMuted }]}>
+        <Text style={[styles.entryHint, textGlow, { color: colors.textMuted }]}>
           {hint}
         </Text>
       ) : null}
-      <Icon name="chevronRight" size={13} color={colors.textMuted} />
+      <Icon name="chevronRight" size={16} color={colors.textMuted} />
     </Pressable>
   );
 
@@ -91,19 +89,15 @@ export function MeScreen() {
           style={({ pressed }) => [
             styles.statsCard,
             {
-              backgroundColor: cardTint.wash,
-              borderColor: colors.border,
-              shadowColor: colors.shadow,
-              ...shadowStyle,
-              transform: [{ scale: pressed ? 0.985 : 1 }],
+              borderBottomColor: colors.border,
+              opacity: pressed ? 0.7 : 1,
             },
           ]}
         >
-          <CardDecor borderRadius={radius[28]} blobSize={200} />
           <View style={styles.statsHead}>
             <View style={styles.statsHeadLabel}>
               <Icon name="chart" size={14} color={cardTint.ink} />
-              <Text style={[styles.statsHeadText, { color: cardTint.ink }]}>
+              <Text style={[styles.statsHeadText, textGlow, { color: cardTint.ink }]}>
                 听歌回顾
               </Text>
             </View>
@@ -111,10 +105,10 @@ export function MeScreen() {
           </View>
           <View style={styles.statsRow}>
             <View style={styles.statItem}>
-              <Text style={[styles.statValue, { color: colors.text }]}>
+              <Text style={[styles.statValue, textGlow, { color: colors.text }]}>
                 {recap.totalPlays}
               </Text>
-              <Text style={[styles.statLabel, { color: colors.textMuted }]}>
+              <Text style={[styles.statLabel, textGlow, { color: colors.textMuted }]}>
                 播放次数
               </Text>
             </View>
@@ -122,10 +116,10 @@ export function MeScreen() {
               style={[styles.statDivider, { backgroundColor: colors.border }]}
             />
             <View style={styles.statItem}>
-              <Text style={[styles.statValue, { color: colors.text }]}>
+              <Text style={[styles.statValue, textGlow, { color: colors.text }]}>
                 {recap.totalMinutes}
               </Text>
-              <Text style={[styles.statLabel, { color: colors.textMuted }]}>
+              <Text style={[styles.statLabel, textGlow, { color: colors.textMuted }]}>
                 听歌分钟
               </Text>
             </View>
@@ -133,28 +127,17 @@ export function MeScreen() {
               style={[styles.statDivider, { backgroundColor: colors.border }]}
             />
             <View style={styles.statItem}>
-              <Text style={[styles.statValue, { color: cardTint.ink }]}>
+              <Text style={[styles.statValue, textGlow, { color: cardTint.ink }]}>
                 {favorites.length}
               </Text>
-              <Text style={[styles.statLabel, { color: colors.textMuted }]}>
+              <Text style={[styles.statLabel, textGlow, { color: colors.textMuted }]}>
                 收藏
               </Text>
             </View>
           </View>
         </Pressable>
 
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: cardTint.wash,
-              borderColor: colors.border,
-              shadowColor: colors.shadow,
-              ...shadowStyle,
-            },
-          ]}
-        >
-          <CardDecor borderRadius={radius[24]} blobSize={160} wash={0.7} />
+        <View style={styles.card}>
           {renderEntry(
             '我的收藏',
             `${favorites.length} 首`,
@@ -239,13 +222,11 @@ export function MeScreen() {
             style={[
               styles.emptyCard,
               {
-                backgroundColor: cardTint.wash,
-                borderColor: colors.border,
+                borderTopColor: colors.border,
               },
             ]}
           >
-            <CardDecor borderRadius={radius[22]} blobSize={140} wash={0.6} />
-            <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+            <Text style={[styles.emptyText, textGlow, { color: colors.textMuted }]}>
               还没有歌单
             </Text>
           </View>
@@ -264,15 +245,11 @@ export function MeScreen() {
               style={({ pressed }) => [
                 styles.playlistRow,
                 {
-                  backgroundColor: cardTint.wash,
-                  borderColor: colors.border,
-                  shadowColor: colors.shadow,
-                  ...shadowStyle,
-                  transform: [{ scale: pressed ? 0.985 : 1 }],
+                  borderBottomColor: colors.border,
+                  opacity: pressed ? 0.7 : 1,
                 },
               ]}
             >
-              <CardDecor borderRadius={radius[22]} blobSize={120} wash={0.5} secondary={false} />
               <View
                 style={[
                   styles.playlistCover,
@@ -298,19 +275,12 @@ export function MeScreen() {
                   {playlist.name}
                 </Text>
                 <Text
-                  style={[styles.playlistCount, { color: colors.textMuted }]}
+                  style={[styles.playlistCount, textGlow, { color: colors.textMuted }]}
                 >
                   {playlist.tracks.length} 首歌曲
                 </Text>
               </View>
-              <View
-                style={[
-                  styles.playlistArrow,
-                  { backgroundColor: colors.surfaceAlt },
-                ]}
-              >
-                <Icon name="chevronRight" size={13} color={colors.textMuted} />
-              </View>
+              <Icon name="chevronRight" size={16} color={colors.textMuted} />
             </Pressable>
           ))
         )}
@@ -366,12 +336,8 @@ const styles = StyleSheet.create({
   statsCard: {
     marginTop: space[20],
     paddingVertical: space[16],
-    paddingHorizontal: space[18],
-    borderRadius: radius[28],
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 9 },
-    elevation: 8,
+    paddingHorizontal: space[4],
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   statsHead: {
     flexDirection: 'row',
@@ -394,23 +360,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  statsDecor: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: radius[28],
-    overflow: 'hidden',
-  },
-  statsBlob: {
-    position: 'absolute',
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    top: -110,
-    right: -50,
-  },
   statItem: {
     flex: 1,
     alignItems: 'center',
@@ -430,20 +379,14 @@ const styles = StyleSheet.create({
     height: 30,
   },
   card: {
-    marginTop: space[16],
-    paddingHorizontal: space[12],
-    borderRadius: radius[24],
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
+    marginTop: space[8],
+    paddingHorizontal: space[4],
   },
   entryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: space[12],
-    paddingHorizontal: space[4],
-    borderRadius: radius[16],
+    paddingHorizontal: space[2],
     minHeight: 60,
   },
   entryIcon: {
@@ -493,9 +436,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   emptyCard: {
-    padding: space[18],
-    borderRadius: radius[22],
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: space[18],
+    paddingHorizontal: space[4],
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   emptyText: {
     fontSize: 13,
@@ -504,13 +447,9 @@ const styles = StyleSheet.create({
   playlistRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: space[10],
-    borderRadius: radius[22],
-    borderWidth: StyleSheet.hairlineWidth,
-    marginBottom: space[10],
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 7 },
-    elevation: 5,
+    paddingVertical: space[12],
+    paddingHorizontal: space[4],
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   playlistCover: {
     width: 50,
@@ -543,13 +482,5 @@ const styles = StyleSheet.create({
   playlistCount: {
     marginTop: 3,
     fontSize: 12,
-  },
-  playlistArrow: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: space[8],
   },
 });

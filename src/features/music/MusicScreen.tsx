@@ -12,10 +12,10 @@ import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
 import { withAlpha } from '../../design/color';
+import { floatingText } from '../../design/floatingText';
 import { useCardTint } from '../../design/backdrop/cardTint';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BrandLogo } from '../../design/components/BrandLogo';
-import { CardDecor } from '../../design/components/CardDecor';
 import { Cover } from '../../design/components/Cover';
 import { EqualizerBars } from '../../design/components/EqualizerBars';
 import { Icon } from '../../design/components/Icon';
@@ -57,8 +57,7 @@ export function MusicScreen() {
   const isCurrent = Boolean(
     currentTrack && heroTrack && currentTrack.id === heroTrack.id,
   );
-  const shadowStyle =
-    mode === 'dark' ? { shadowOpacity: 0.42 } : { shadowOpacity: 0.12 };
+  const textGlow = floatingText(mode);
 
   const handleHeroPress = () => {
     if (isCurrent) {
@@ -108,16 +107,13 @@ export function MusicScreen() {
             style={({ pressed }) => [
               styles.searchPill,
               {
-                backgroundColor: cardTint.wash,
-                borderColor: colors.border,
-                shadowColor: colors.shadow,
-                shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
+                opacity: pressed ? 0.6 : 1,
                 transform: [{ scale: pressed ? 0.94 : 1 }],
               },
             ]}
           >
             <Icon name="search" size={16} color={colors.text} />
-            <Text style={[styles.searchPillText, { color: colors.text }]}>
+            <Text style={[styles.searchPillText, textGlow, { color: colors.text }]}>
               搜索
             </Text>
           </Pressable>
@@ -131,22 +127,18 @@ export function MusicScreen() {
             style={({ pressed }) => [
               styles.heroCard,
               {
-                backgroundColor: cardTint.wash,
-                borderColor: colors.border,
-                shadowColor: colors.shadow,
-                ...shadowStyle,
-                transform: [{ scale: pressed ? 0.985 : 1 }],
+                borderBottomColor: colors.border,
+                opacity: pressed ? 0.7 : 1,
               },
             ]}
           >
-            <CardDecor borderRadius={radius[28]} blobSize={230} />
             <View style={styles.heroLabelRow}>
               {isCurrent && playing ? (
                 <EqualizerBars playing size={12} barCount={3} />
               ) : (
                 <Icon name="sparkle" size={13} color={cardTint.ink} />
               )}
-              <Text style={[styles.heroLabel, { color: cardTint.ink }]}>
+              <Text style={[styles.heroLabel, textGlow, { color: cardTint.ink }]}>
                 {isCurrent ? '正在播放' : '继续听'}
               </Text>
             </View>
@@ -156,7 +148,6 @@ export function MusicScreen() {
                   styles.heroCoverWrap,
                   {
                     shadowColor: cardTint.ink,
-                    backgroundColor: cardTint.wash,
                   },
                 ]}
               >
@@ -170,13 +161,13 @@ export function MusicScreen() {
               <View style={styles.heroInfo}>
                 <Text
                   numberOfLines={1}
-                  style={[styles.heroTitle, { color: colors.text }]}
+                  style={[styles.heroTitle, textGlow, { color: colors.text }]}
                 >
                   {heroTrack.title}
                 </Text>
                 <Text
                   numberOfLines={1}
-                  style={[styles.heroArtist, { color: colors.textMuted }]}
+                  style={[styles.heroArtist, textGlow, { color: colors.textMuted }]}
                 >
                   {heroTrack.artist}
                 </Text>
@@ -208,14 +199,10 @@ export function MusicScreen() {
             style={[
               styles.emptyCard,
               {
-                backgroundColor: cardTint.wash,
-                borderColor: colors.border,
-                shadowColor: colors.shadow,
-                ...shadowStyle,
+                borderTopColor: colors.border,
               },
             ]}
           >
-            <CardDecor borderRadius={radius[28]} blobSize={190} secondary={false} />
             <View style={styles.emptyTop}>
               <View
                 style={[
@@ -229,7 +216,7 @@ export function MusicScreen() {
                 <Icon name="music" size={24} color={cardTint.ink} />
               </View>
               <View style={styles.emptyTextCol}>
-                <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                <Text style={[styles.emptyTitle, textGlow, { color: colors.text }]}>
                   把喜欢的音乐放进来
                 </Text>
               </View>
@@ -269,45 +256,37 @@ export function MusicScreen() {
           style={({ pressed }) => [
             styles.entryCard,
             {
-              backgroundColor: cardTint.wash,
-              borderColor: colors.border,
-              shadowColor: colors.shadow,
-              ...shadowStyle,
-              transform: [{ scale: pressed ? 0.985 : 1 }],
+              borderBottomColor: colors.border,
+              opacity: pressed ? 0.7 : 1,
             },
           ]}
         >
-          <CardDecor borderRadius={radius[24]} blobSize={150} wash={0.7} />
           <View
             style={[styles.entryIcon, { backgroundColor: cardTint.inkSoft }]}
           >
             <Icon name="library" size={22} color={cardTint.ink} />
           </View>
           <View style={styles.entryInfo}>
-            <Text style={[styles.entryTitle, { color: colors.text }]}>
+            <Text style={[styles.entryTitle, textGlow, { color: colors.text }]}>
               本地曲库
             </Text>
             {scanning ? (
-              <Text style={[styles.entryDesc, { color: colors.textMuted }]}>
+              <Text style={[styles.entryDesc, textGlow, { color: colors.textMuted }]}>
                 扫描中…
               </Text>
             ) : tracks.length > 0 ? (
-              <Text style={[styles.entryDesc, { color: colors.textMuted }]}>
+              <Text style={[styles.entryDesc, textGlow, { color: colors.textMuted }]}>
                 {tracks.length} 首歌曲
               </Text>
             ) : null}
           </View>
-          <View
-            style={[styles.entryArrow, { backgroundColor: colors.surfaceAlt }]}
-          >
-            <Icon name="chevronRight" size={14} color={colors.textMuted} />
-          </View>
+          <Icon name="chevronRight" size={16} color={colors.textMuted} />
         </Pressable>
 
         {recentTracks.length > 0 ? (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              <Text style={[styles.sectionTitle, textGlow, { color: colors.text }]}>
                 最近播放
               </Text>
               <Pressable
@@ -322,10 +301,10 @@ export function MusicScreen() {
                 }
                 style={styles.sectionMoreRow}
               >
-                <Text style={[styles.sectionMore, { color: colors.textMuted }]}>
+                <Text style={[styles.sectionMore, textGlow, { color: colors.textMuted }]}>
                   全部
                 </Text>
-                <Icon name="chevronRight" size={11} color={colors.textMuted} />
+                <Icon name="chevronRight" size={13} color={colors.textMuted} />
               </Pressable>
             </View>
             <ScrollView
@@ -356,7 +335,6 @@ export function MusicScreen() {
                         styles.recentCoverWrap,
                         {
                           shadowColor: colors.shadow,
-                          backgroundColor: colors.surface,
                         },
                       ]}
                     >
@@ -389,13 +367,13 @@ export function MusicScreen() {
                     </View>
                     <Text
                       numberOfLines={1}
-                      style={[styles.recentTitle, { color: colors.text }]}
+                      style={[styles.recentTitle, textGlow, { color: colors.text }]}
                     >
                       {track.title}
                     </Text>
                     <Text
                       numberOfLines={1}
-                      style={[styles.recentArtist, { color: colors.textMuted }]}
+                      style={[styles.recentArtist, textGlow, { color: colors.textMuted }]}
                     >
                       {track.artist}
                     </Text>
@@ -409,7 +387,7 @@ export function MusicScreen() {
         {playlists.length > 0 ? (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              <Text style={[styles.sectionTitle, textGlow, { color: colors.text }]}>
                 歌单
               </Text>
               <Pressable
@@ -419,10 +397,10 @@ export function MusicScreen() {
                 onPress={() => navigation.setTab('me')}
                 style={styles.sectionMoreRow}
               >
-                <Text style={[styles.sectionMore, { color: colors.textMuted }]}>
+                <Text style={[styles.sectionMore, textGlow, { color: colors.textMuted }]}>
                   管理
                 </Text>
-                <Icon name="chevronRight" size={11} color={colors.textMuted} />
+                <Icon name="chevronRight" size={13} color={colors.textMuted} />
               </Pressable>
             </View>
             <ScrollView
@@ -444,15 +422,11 @@ export function MusicScreen() {
                   style={({ pressed }) => [
                     styles.playlistCard,
                     {
-                      backgroundColor: cardTint.wash,
-                      borderColor: colors.border,
-                      shadowColor: colors.shadow,
-                      ...shadowStyle,
+                      opacity: pressed ? 0.7 : 1,
                       transform: [{ scale: pressed ? 0.96 : 1 }],
                     },
                   ]}
                 >
-                  <CardDecor borderRadius={radius[24]} blobSize={110} wash={0.5} secondary={false} />
                   <View
                     style={[
                       styles.playlistCover,
@@ -486,12 +460,12 @@ export function MusicScreen() {
                   </View>
                   <Text
                     numberOfLines={1}
-                    style={[styles.recentTitle, { color: colors.text }]}
+                    style={[styles.recentTitle, textGlow, { color: colors.text }]}
                   >
                     {playlist.name}
                   </Text>
                   <Text
-                    style={[styles.recentArtist, { color: colors.textMuted }]}
+                    style={[styles.recentArtist, textGlow, { color: colors.textMuted }]}
                   >
                     {playlist.tracks.length} 首
                   </Text>
@@ -543,50 +517,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[6],
-    paddingHorizontal: space[16],
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space[4],
     minHeight: 42,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
   },
   searchPillText: {
     fontSize: 13,
     fontWeight: '600',
   },
   heroCard: {
-    borderRadius: radius[28],
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: space[16],
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 10,
-  },
-  heroDecor: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: radius[28],
-    overflow: 'hidden',
-  },
-  heroBlob: {
-    position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    top: -120,
-    right: -60,
-  },
-  heroBlobSmall: {
-    position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    bottom: -90,
-    left: -50,
+    paddingTop: space[16],
+    paddingBottom: space[16],
+    paddingHorizontal: space[4],
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   heroLabelRow: {
     flexDirection: 'row',
@@ -636,12 +578,10 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   emptyCard: {
-    padding: space[18],
-    borderRadius: radius[28],
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 10,
+    paddingTop: space[18],
+    paddingBottom: space[18],
+    paddingHorizontal: space[4],
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   emptyTop: {
     flexDirection: 'row',
@@ -677,14 +617,10 @@ const styles = StyleSheet.create({
   entryCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: space[14],
+    marginTop: space[8],
     paddingVertical: space[14],
-    paddingHorizontal: space[16],
-    borderRadius: radius[24],
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
+    paddingHorizontal: space[4],
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   entryIcon: {
     width: 46,
@@ -704,14 +640,6 @@ const styles = StyleSheet.create({
   entryDesc: {
     marginTop: space[3],
     fontSize: 12,
-  },
-  entryArrow: {
-    width: 30,
-    height: 30,
-    borderRadius: radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: space[12],
   },
   section: {
     marginTop: space[28],
@@ -773,12 +701,7 @@ const styles = StyleSheet.create({
   },
   playlistCard: {
     width: 140,
-    padding: space[10],
-    borderRadius: radius[24],
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
+    padding: space[4],
   },
   playlistCover: {
     width: '100%',
