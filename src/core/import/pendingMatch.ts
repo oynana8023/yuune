@@ -1,5 +1,6 @@
 import type { PluginSearchGroup } from '../search/searchAll';
 import type { Track } from '../types';
+import { isNoiseCandidate } from '../search/relevanceFilter';
 import {
   DURATION_REJECT_MS,
   candidateExtra,
@@ -146,7 +147,15 @@ export function pendingKeywordVariants(query: PendingQuery): string[] {
 
 /** 从一组候选里按评分挑出可直接播放的曲目；没有合格的就返回 null */
 function pickBest(query: PendingQuery, tracks: Track[]): Track | null {
-  const playable = tracks.filter(track => withinDuration(query, track));
+  // 红线规则：先剔除有声书 / 播客 / 分集连载等噪音，再按时长与评分筛选
+  const playable = tracks.filter(
+    track =>
+      !isNoiseCandidate({
+        title: track.title,
+        artist: track.artist,
+        durationSec: track.duration > 0 ? track.duration : undefined,
+      }) && withinDuration(query, track),
+  );
   if (playable.length === 0) {
     return null;
   }

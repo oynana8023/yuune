@@ -89,11 +89,12 @@ describe('v0.82 手动兜底：自动流程排除手动音源', () => {
     expect(pluginProvider).toContain('{ manualOnly: true }');
   });
 
-  it('手动兜底每次只搜一轮（page 固定 1，无自动重试）', () => {
+  it('手动兜底只走手动音源模式（默认第一页，无自动重试）', () => {
     const start = pluginProvider.indexOf('const findManualFallbackCandidates');
     expect(start).toBeGreaterThan(0);
-    const block = pluginProvider.slice(start, start + 1600);
-    expect(block).toContain('searchPlugins(query, 1, { manualOnly: true })');
+    const block = pluginProvider.slice(start, start + 1800);
+    expect(block).toContain('{ manualOnly: true }');
+    // 翻页页码由调用方显式传入（手动「加载更多结果」），兜底内部无自动循环
     expect(block).not.toContain('for (');
   });
 });

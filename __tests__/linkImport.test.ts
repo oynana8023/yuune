@@ -1086,7 +1086,9 @@ describe('播放时按需匹配', () => {
     expect(menu).toContain('searchKeyword.trim() || undefined');
     expect(menu).toContain('loadCandidates(targetTrack, searchKeyword.trim())');
     const plugins = readFileSync('src/core/plugins/PluginProvider.tsx', 'utf-8');
-    expect(plugins).toContain('findSourceCandidates: (track: Track, keyword?: string)');
+    expect(plugins).toContain('findSourceCandidates: (');
+    expect(plugins).toContain('keyword?: string,');
+    expect(plugins).toContain('page?: number,');
   });
 
   it('关键词变体去重：歌名无版本词时只有两轮搜索', () => {

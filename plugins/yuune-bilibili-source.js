@@ -129,6 +129,10 @@ var RE = {
   entityHardNon: /(配音|口播|台词|朗读|念白|解说|讲解|吐槽|鬼畜|沙雕|混剪|剪辑|二创|名场面|壁纸|动态壁纸|实况|录屏|游戏|必剪|恶搞|整活|短剧|弹幕|教学|教程|琴谱|乐谱|用\s*\d+\s*键弹|盘点|测评|开箱|reaction|反应视频|爆料|新闻|资讯|花絮|幕后|采访|综艺|是什么|为什么|如何|怎么|排行|榜单|TOP\s*\d|声优|模仿|变声|翻配|特效|声卡|调试|VS|哪个版本|你觉得|好听吗|盲盒|攻略|全皮肤|一览)/i,
   // 实体模式软过滤：仅当没有强音乐体裁时才排除（动画正片/连播/修复/分集等）
   entitySoftNon: /(第\s*\d+\s*[集话期]|连播|超长连播|全集|全季|动画短片|国产动画|动漫|动画片|动画|4K\s*60\s*帧|4K60帧|60帧修复|修复|下饭|睡前|吃饭|一集|看个爽)/i,
+  // 红线：有声书 / 广播剧 / 播客等有声内容不是歌曲（喜马拉雅等来源的转载分集是换源搜索最大干扰项）
+  audioBook: /(有声书|广播剧|播客|听书|评书|喜马拉雅|小说|演播|懒人畅听|蜻蜓\s*fm)/i,
+  // 分集编号（「121集」「第47话」「第12章」）是连载内容特征，歌曲标题不会这样写
+  episodeNo: /\d{1,4}\s*集|第\s*\d{1,4}\s*[章话回]/,
 };
 
 // ==================== LRU 缓存 ====================
@@ -363,6 +367,22 @@ function isMusicLike(title, description, duration, tags, mode, query) {
 
   // 教程/制作/软件类 tag：任何模式都过滤
   if (/\b(教程|教学|制作|软件|插件|下载|安装)\b/.test(tagStr)) return false;
+
+  // 红线：有声书 / 广播剧 / 播客等有声内容不是歌曲，任何模式都过滤；
+  // 标题/tag 自带强音乐体裁词时豁免（避免误杀「小说改编主题曲」这类真音乐）
+  var audioBookHit = RE.audioBook.test(t) || RE.audioBook.test(tagStr) || RE.audioBook.test(descStr);
+  if (
+    audioBookHit &&
+    mode !== 'collection' &&
+    !RE.strongMusic.test(t) &&
+    !RE.strongMusic.test(tagStr) &&
+    !RE.strongMusic.test(descStr)
+  ) {
+    return false;
+  }
+  // 分集编号（「121集」「第47话」）是连载内容特征，单曲/实体模式强制过滤；
+  // 合集模式豁免（歌单合集标题常带集数，且有独立音乐信号把关）
+  if (mode !== 'collection' && RE.episodeNo.test(t)) return false;
 
   if (mode === 'entity') {
     // v3.5 实体模式：先硬排除配音/鬼畜/解说/正片二创等，再要求明确音乐体裁信号

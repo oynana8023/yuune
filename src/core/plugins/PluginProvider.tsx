@@ -273,7 +273,11 @@ interface PluginContextValue {
   searchLyrics: (track: Track) => Promise<string>;
   findBestMatch: (track: Track) => Promise<Track | null | undefined>;
   cacheRevision: number;
-  findSourceCandidates: (track: Track, keyword?: string) => Promise<Track[]>;
+  findSourceCandidates: (
+    track: Track,
+    keyword?: string,
+    page?: number,
+  ) => Promise<Track[]>;
   /**
    * 手动兜底搜索：只调用手动音源（如网易云公开音源），
    * 由用户在换源/重新匹配面板显式点击触发，绝不自动调用。
@@ -281,6 +285,7 @@ interface PluginContextValue {
   findManualFallbackCandidates: (
     track: Track,
     keyword?: string,
+    page?: number,
   ) => Promise<Track[]>;
   /** 第一个已启用的手动兜底音源名称（用于面板按钮文案），无则 null */
   manualFallbackName: string | null;
@@ -849,7 +854,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
   );
 
   const findSourceCandidates = useCallback(
-    async (track: Track, keyword?: string): Promise<Track[]> => {
+    async (track: Track, keyword?: string, page = 1): Promise<Track[]> => {
       // 手动重新匹配时允许用户改关键词：导入歌名带版本词 / 音译名时默认词常搜不到
       const query = (
         keyword ?? `${track.title} ${
@@ -859,7 +864,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       if (!query) {
         return [];
       }
-      const groups = await searchPlugins(query);
+      const groups = await searchPlugins(query, Math.max(1, Math.round(page)));
       return pickSourceCandidates(groups, track).filter(
         item => item.id !== track.id,
       );
@@ -872,7 +877,11 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
    * 每次触发至多一轮搜索请求，不做任何自动重试 / 连续调用，降低风控风险。
    */
   const findManualFallbackCandidates = useCallback(
-    async (track: Track, keyword?: string): Promise<Track[]> => {
+    async (
+      track: Track,
+      keyword?: string,
+      page = 1,
+    ): Promise<Track[]> => {
       const query = (
         keyword ?? `${track.title} ${
           track.artist === '未知歌手' ? '' : track.artist
@@ -881,7 +890,11 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       if (!query) {
         return [];
       }
-      const groups = await searchPlugins(query, 1, { manualOnly: true });
+      const groups = await searchPlugins(
+        query,
+        Math.max(1, Math.round(page)),
+        { manualOnly: true },
+      );
       return pickSourceCandidates(groups, track).filter(
         item => item.id !== track.id,
       );

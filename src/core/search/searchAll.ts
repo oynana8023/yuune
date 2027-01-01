@@ -1,5 +1,6 @@
 import type { Track } from '../types';
 import { candidateExtra, scoreCandidate } from '../import/linkImport';
+import { isNoiseCandidate } from './relevanceFilter';
 
 export interface LocalSearchProvider {
   searchLocal(keyword: string): Track[];
@@ -59,12 +60,14 @@ export async function searchEverything(
 }
 
 /** 手动换源 / 重新匹配的候选数量上限 */
-const MAX_SOURCE_CANDIDATES = 12;
+const MAX_SOURCE_CANDIDATES = 30;
 
 /**
  * 从多组插件结果里挑选最接近当前曲目的候选，用于同歌换源与待匹配曲目的「重新匹配音源」。
  * 不再要求标题逐字相等（B 站等 UGC 标题常带歌手名/修饰词），改为按匹配评分排序取前若干条，
  * 由用户在候选列表里自己挑。
+ * 红线规则：先剔除有声书 / 播客 / 分集连载等噪音（全音源统一），再评分排序，
+ * 避免干扰项占满候选列表把真歌挤下去。
  */
 export function pickSourceCandidates(
   groups: PluginSearchGroup[],
@@ -72,7 +75,15 @@ export function pickSourceCandidates(
 ): Track[] {
   const pool = groups
     .flatMap(group => group.tracks)
-    .filter(item => item.id !== track.id);
+    .filter(item => item.id !== track.id)
+    .filter(
+      item =>
+        !isNoiseCandidate({
+          title: item.title,
+          artist: item.artist,
+          durationSec: item.duration > 0 ? item.duration : undefined,
+        }),
+    );
   if (pool.length === 0) {
     return [];
   }

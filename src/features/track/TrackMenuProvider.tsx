@@ -87,6 +87,11 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
   const [sourceLoading, setSourceLoading] = useState(false);
   const [fallbackLoading, setFallbackLoading] = useState(false);
   const [sourceError, setSourceError] = useState<string | null>(null);
+  /** 当前候选列表的搜索模式：普通换源搜索或网易云手动兜底 */
+  const [searchMode, setSearchMode] = useState<'normal' | 'fallback'>('normal');
+  /** 已加载到的搜索页码，供「加载更多结果」继续翻页 */
+  const [sourcePage, setSourcePage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [searchKeyword, setSearchKeyword] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -99,6 +104,9 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
     setSourceError(null);
     setSourceLoading(false);
     setFallbackLoading(false);
+    setHasMore(false);
+    setSourcePage(1);
+    setSearchMode('normal');
     setBusyId(null);
   }, []);
 
@@ -116,27 +124,48 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
     setSourceError(null);
     setSourceLoading(false);
     setFallbackLoading(false);
+    setHasMore(false);
+    setSourcePage(1);
+    setSearchMode('normal');
     setBusyId(null);
     setNewPlaylistName('');
     setVisible(true);
   }, []);
 
+  /** 合并翻页结果：按曲目 id 去重后追加到已有候选末尾 */
+  const mergeCandidates = useCallback((page: number, list: Track[]) => {
+    setCandidates(prev => {
+      const base = page > 1 && prev ? prev : [];
+      const seen = new Set(base.map(item => item.id));
+      return [...base, ...list.filter(item => !seen.has(item.id))];
+    });
+  }, []);
+
   const loadCandidates = useCallback(
-    async (track: Track, keyword?: string) => {
+    async (track: Track, keyword?: string, page = 1, append = false) => {
       setSourceLoading(true);
+      setSearchMode('normal');
       setSourceError(null);
-      setCandidates(null);
+      if (!append) {
+        setCandidates(null);
+        setHasMore(false);
+      }
       try {
-        const list = await findSourceCandidates(track, keyword);
-        setCandidates(list);
+        const list = await findSourceCandidates(track, keyword, page);
+        mergeCandidates(page, list);
+        setSourcePage(page);
+        setHasMore(list.length > 0);
       } catch (error) {
         setSourceError(error instanceof Error ? error.message : '搜索音源失败');
-        setCandidates([]);
+        if (!append) {
+          setCandidates([]);
+        }
+        setHasMore(false);
       } finally {
         setSourceLoading(false);
       }
     },
-    [findSourceCandidates],
+    [findSourceCandidates, mergeCandidates],
   );
 
   /**
@@ -144,23 +173,45 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
    * 不自动重试、不自动连续调用，避免触发风控。
    */
   const loadManualFallback = useCallback(
-    async (track: Track, keyword?: string) => {
+    async (track: Track, keyword?: string, page = 1, append = false) => {
       setFallbackLoading(true);
+      setSearchMode('fallback');
       setSourceError(null);
-      setCandidates(null);
+      if (!append) {
+        setCandidates(null);
+        setHasMore(false);
+      }
       try {
-        const list = await findManualFallbackCandidates(track, keyword);
-        setCandidates(list);
+        const list = await findManualFallbackCandidates(track, keyword, page);
+        mergeCandidates(page, list);
+        setSourcePage(page);
+        setHasMore(list.length > 0);
       } catch (error) {
         setSourceError(
           error instanceof Error ? error.message : '兜底搜索失败，请稍后再试',
         );
-        setCandidates([]);
+        if (!append) {
+          setCandidates([]);
+        }
+        setHasMore(false);
       } finally {
         setFallbackLoading(false);
       }
     },
-    [findManualFallbackCandidates],
+    [findManualFallbackCandidates, mergeCandidates],
+  );
+
+  /** 「加载更多结果」：按当前模式翻下一页，候选累积展示 */
+  const loadMoreCandidates = useCallback(
+    (track: Track, keyword?: string) => {
+      const next = sourcePage + 1;
+      if (searchMode === 'fallback') {
+        void loadManualFallback(track, keyword, next, true);
+      } else {
+        void loadCandidates(track, keyword, next, true);
+      }
+    },
+    [sourcePage, searchMode, loadCandidates, loadManualFallback],
   );
 
   /** 进入换源子菜单时用默认关键词预填输入框，用户可改词重搜 */
@@ -626,6 +677,23 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
               <Text style={[styles.blank, { color: colors.textMuted }]}>
                 没有找到可替换音源
               </Text>
+            ) : null}
+            {!sourceLoading &&
+            !fallbackLoading &&
+            candidates &&
+            candidates.length > 0 &&
+            hasMore ? (
+              <PrimaryButton
+                label="加载更多结果"
+                compact
+                variant="soft"
+                onPress={() => {
+                  loadMoreCandidates(
+                    targetTrack,
+                    searchKeyword.trim() || undefined,
+                  );
+                }}
+              />
             ) : null}
             {!sourceLoading && candidates
               ? candidates.map(candidate => (
