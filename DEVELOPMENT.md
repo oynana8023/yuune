@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.70.0（versionCode 70）· 音源 B站 v4.6.2 / 酷我 v1.0.0（默认关闭，需确认免责声明后启用）· 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.71.0（versionCode 71）· 音源 B站 v4.6.2 / 酷我 v1.0.0（默认关闭，需确认免责声明后启用）· 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -116,6 +116,14 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.36 透明悬浮底栏与设置页对齐统一（v0.71.0）
+
+- **设置入口去底色**：删除 `SettingsScreen` 中「下载管理 / 关于 APP」的 `entryCard` 底色卡片，改为与其他设置分组完全一致的透明行（`entryRow` + 26px 图标小方块 + 右侧摘要 + 右箭头），点击直接跳转，不再用底色容器框住。
+- **箭头右对齐**：`SettingsGroup` 的展开箭头增加 `marginLeft: 'auto'`，「数据」等无摘要文字的分组箭头同样贴右，与「应用 Logo / 外观 / 播放」完全对齐。
+- **底栏与迷你条全透明悬浮**：`LiquidDock` 移除外层 `cardColors.wash` 大底色、SVG 渐变、流沙彩球、底栏粒子与顶部高光，发现 / 我的 / 迷你播放条三个块也去掉独立底色与边框，直接透出背景画面；`MiniPlayer` 同步去掉卡片底色、边框与投影，仅保留 2px 进度细线。
+- **可读性保障**：透明悬浮文字按明暗模式添加与背景相反方向的柔光投影（浅色模式白投影、深色模式黑投影），保证在复杂背景插画上仍清晰可辨。
+- **契约测试**：`__tests__/themeConsistency.test.ts` 新增 2 项断言固定「无底色容器 / 有文字投影 / 箭头靠右」规则。
 
 ### 3.35 全站 UI 主题一致性与文案层级（v0.70.0）
 

@@ -100,7 +100,7 @@ export function SettingsGroup({
             {summary}
           </Text>
         ) : null}
-        <Animated.View style={{ transform: [{ rotate }] }}>
+        <Animated.View style={[styles.chevron, { transform: [{ rotate }] }]}>
           <Icon name="chevronDown" size={18} color={colors.textMuted} />
         </Animated.View>
       </Pressable>
@@ -154,6 +154,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginRight: space[2],
   },
+  // 没有摘要文字时同样把箭头推到最右侧，保证所有分组箭头对齐
+  chevron: { marginLeft: 'auto' },
   card: {
     position: 'relative',
     borderRadius: radius[24],

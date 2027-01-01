@@ -66,3 +66,30 @@ describe('UI 文案与信息层级规范', () => {
     expect(playlist).not.toContain('未匹配曲目已单独分组');
   });
 });
+
+describe('透明悬浮与对齐细节统一', () => {
+  it('底部导航与迷你播放条完全透明悬浮，仅用文字投影保证可读性', () => {
+    const dock = read('src/features/navigation/LiquidDock.tsx');
+    expect(dock).not.toContain('cardColors.wash');
+    expect(dock).not.toContain('<Svg');
+    expect(dock).not.toContain("'#FFFFFF',\n                mode === 'dark' ? 0.68 : 0.72");
+    expect(dock).toContain('textShadowColor');
+    expect(dock).toContain("haptic('tick')");
+
+    const mini = read('src/features/player/MiniPlayer.tsx');
+    expect(mini).not.toContain('backgroundColor: colors.surface');
+    expect(mini).not.toContain('shadowOpacity');
+    expect(mini).toContain('textShadowColor');
+    expect(mini).toContain("loading ? '正在加载'");
+  });
+
+  it('设置页入口行与分组行同为透明结构，箭头统一靠右', () => {
+    const settings = read('src/features/settings/SettingsScreen.tsx');
+    expect(settings).not.toContain('entryCard');
+    expect(settings).toContain('styles.entryRow');
+    expect(settings).toContain('styles.entryIcon');
+    expect(settings).toContain('updateBadge');
+    const group = read('src/features/settings/SettingsGroup.tsx');
+    expect(group).toContain("chevron: { marginLeft: 'auto' }");
+  });
+});

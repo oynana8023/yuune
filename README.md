@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.70.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/下载-v0.71.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/歌词舞台-4%20套-a78bfa?style=for-the-badge" alt="歌词舞台" /></a>
   <a href="#特性"><img src="https://img.shields.io/badge/主题场景-6%20套-ec4899?style=for-the-badge" alt="主题场景" /></a>
@@ -84,15 +84,17 @@
 > 两版功能、架构完全一致，arm64 + x86_64 双架构，支持 Android 12 ~ 16，同一签名，**可直接覆盖安装**（不会丢数据）。
 > 精简版压缩原生库体积更小；完整版原生库不压缩、安装后启动略快。
 
-**最新版本：** [GitHub Releases · v0.70.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.71.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.70.0.apk`：完整版（约 40 MB）
-- `yuune-v0.70.0-lite.apk`：精简版（约 22 MB，推荐手机安装）
+- `yuune-v0.71.0.apk`：完整版（约 40 MB）
+- `yuune-v0.71.0-lite.apk`：精简版（约 22 MB，推荐手机安装）
 
 仓库只保留最新版本，历史版本已清理；旧版因为播放窗口下标/风控问题不再提供下载。
 
 <details>
-<summary><b>v0.52.0 ~ v0.70.0 更新了什么</b></summary>
+<summary><b>v0.52.0 ~ v0.71.0 更新了什么</b></summary>
+
+- **透明悬浮底栏与设置页对齐统一（v0.71.0）**：设置页「下载管理 / 关于 APP」改为与其他分组一致的透明入口行，移除底色卡片；所有分组箭头统一靠右；底部导航与迷你播放条去掉大底色和渐变，透明悬浮透出背景画面，文字加柔光投影保证可读
 
 - **全站 UI 主题统一与文案精简（v0.70.0）**：容器、弹层、按钮与输入框全部从当前背景主题色推导，去除突兀纯白；正文与次要文字对比度全面达标；「关于 APP」重构为应用简介与基本信息，移除开发评测内容；全局清理解释性小字描述
 

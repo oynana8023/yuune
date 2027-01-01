@@ -738,54 +738,58 @@ export function SettingsScreen() {
           )}
         </SettingsGroup>
 
-        <View
-          style={[
-            styles.entryCard,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-            },
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="下载管理"
+          onPress={() => navigation.push({ name: 'downloadManager' })}
+          style={({ pressed }) => [
+            styles.entryRow,
+            { opacity: pressed ? 0.7 : 1 },
           ]}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="下载管理"
-            onPress={() => navigation.push({ name: 'downloadManager' })}
-            style={({ pressed }) => [
-              styles.entryRow,
-              { opacity: pressed ? 0.6 : 1 },
+          <View
+            style={[
+              styles.entryIcon,
+              { backgroundColor: withAlpha(cardTint.ink, 0.16) },
             ]}
           >
-            <Icon name="download" size={16} color={colors.accent} />
-            <Text style={[styles.actionText, { color: colors.text }]}>
-              下载管理
-            </Text>
-            <Text style={[styles.entrySummary, { color: colors.textMuted }]}>
-              {downloads.length > 0 ? `${downloads.length} 首` : '0 首'}
-            </Text>
-            <Icon name="chevronRight" size={14} color={colors.textMuted} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="关于 APP"
-            onPress={() => navigation.push({ name: 'about' })}
-            style={({ pressed }) => [
-              styles.entryRow,
-              dividerStyle,
-              { opacity: pressed ? 0.6 : 1 },
+            <Icon name="download" size={15} color={cardTint.ink} />
+          </View>
+          <Text style={[styles.entryTitle, { color: colors.text }]}>
+            下载管理
+          </Text>
+          <Text style={[styles.entrySummary, { color: colors.textMuted }]}>
+            {downloads.length > 0 ? `${downloads.length} 首` : '0 首'}
+          </Text>
+          <Icon name="chevronRight" size={18} color={colors.textMuted} />
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="关于 APP"
+          onPress={() => navigation.push({ name: 'about' })}
+          style={({ pressed }) => [
+            styles.entryRow,
+            { opacity: pressed ? 0.7 : 1 },
+          ]}
+        >
+          <View
+            style={[
+              styles.entryIcon,
+              { backgroundColor: withAlpha(cardTint.ink, 0.16) },
             ]}
           >
-            <Icon name="info" size={16} color={colors.accent} />
-            <Text style={[styles.actionText, { color: colors.text }]}>
-              关于 APP
-            </Text>
-            {availableUpdate ? <View style={styles.updateBadge} /> : null}
-            <Text style={[styles.entrySummary, { color: colors.textMuted }]}>
-              {appVersion}
-            </Text>
-            <Icon name="chevronRight" size={14} color={colors.textMuted} />
-          </Pressable>
-        </View>
+            <Icon name="info" size={15} color={cardTint.ink} />
+          </View>
+          <Text style={[styles.entryTitle, { color: colors.text }]}>
+            关于 APP
+          </Text>
+          {availableUpdate ? <View style={styles.updateBadge} /> : null}
+          <Text style={[styles.entrySummary, { color: colors.textMuted }]}>
+            {appVersion}
+          </Text>
+          <Icon name="chevronRight" size={18} color={colors.textMuted} />
+        </Pressable>
 
         <View style={styles.footerBrand}>
           <BrandLogo size={22} />
@@ -870,20 +874,29 @@ const styles = StyleSheet.create({
     minHeight: 54,
   },
   actionText: { flex: 1, fontSize: 14, fontWeight: '600' },
-  entryCard: {
-    marginTop: space[12],
-    borderRadius: radius[24],
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space[16],
-    overflow: 'hidden',
-  },
   entryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space[10],
-    minHeight: 54,
+    gap: space[8],
+    marginTop: space[10],
+    paddingVertical: space[10],
+    paddingHorizontal: space[2],
   },
-  entrySummary: { fontSize: 13 },
+  entryIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  entryTitle: { fontSize: 15, fontWeight: '800', letterSpacing: 0.4 },
+  entrySummary: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 13,
+    fontWeight: '500',
+    marginRight: space[2],
+  },
   updateBadge: {
     width: 8,
     height: 8,

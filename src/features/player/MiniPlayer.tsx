@@ -8,6 +8,7 @@ import {
   type DimensionValue,
 } from 'react-native';
 import { usePlayer, usePlayerProgress } from '../../core/player/PlayerProvider';
+import { withAlpha } from '../../design/color';
 import { Cover } from '../../design/components/Cover';
 import { EqualizerBars } from '../../design/components/EqualizerBars';
 import { TransportIcon } from '../../design/components/TransportIcon';
@@ -20,6 +21,14 @@ export function MiniPlayer() {
   const { position, duration } = usePlayerProgress();
   const { colors, mode } = useTheme();
   const navigation = useNavigation();
+  const textShadow = {
+    textShadowColor: withAlpha(
+      mode === 'dark' ? '#000000' : '#FFFFFF',
+      mode === 'dark' ? 0.65 : 0.85,
+    ),
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  };
 
   const progress = useMemo(() => {
     if (!currentTrack || duration <= 0) {
@@ -43,19 +52,10 @@ export function MiniPlayer() {
       onPress={() => navigation.push({ name: 'player' })}
       style={({ pressed }) => [
         styles.shell,
-        {
-          shadowColor: colors.shadow,
-          shadowOpacity: mode === 'dark' ? 0.5 : 0.14,
-          transform: [{ scale: pressed ? 0.985 : 1 }],
-        },
+        { transform: [{ scale: pressed ? 0.985 : 1 }] },
       ]}
     >
-      <View
-        style={[
-          styles.root,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-        ]}
-      >
+      <View>
         <View style={styles.content}>
           <Cover
             uri={currentTrack.artworkUri}
@@ -67,7 +67,7 @@ export function MiniPlayer() {
             <View style={styles.titleRow}>
               <Text
                 numberOfLines={1}
-                style={[styles.title, { color: colors.text }]}
+                style={[styles.title, textShadow, { color: colors.text }]}
               >
                 {currentTrack.title}
               </Text>
@@ -77,7 +77,7 @@ export function MiniPlayer() {
             </View>
             <Text
               numberOfLines={1}
-              style={[styles.artist, { color: colors.textMuted }]}
+              style={[styles.artist, textShadow, { color: colors.textMuted }]}
             >
               {currentTrack.artist}
             </Text>
@@ -91,10 +91,7 @@ export function MiniPlayer() {
             }}
             style={({ pressed }) => [
               styles.playButton,
-              {
-                backgroundColor: colors.accentSoft,
-                transform: [{ scale: pressed ? 0.9 : 1 }],
-              },
+              { transform: [{ scale: pressed ? 0.9 : 1 }] },
             ]}
           >
             {loading ? (
@@ -123,7 +120,10 @@ export function MiniPlayer() {
           </Pressable>
         </View>
         <View
-          style={[styles.progressTrack, { backgroundColor: colors.border }]}
+          style={[
+            styles.progressTrack,
+            { backgroundColor: withAlpha(colors.text, 0.2) },
+          ]}
         >
           <View
             style={[
@@ -144,15 +144,6 @@ const styles = StyleSheet.create({
   shell: {
     marginHorizontal: space[16],
     marginBottom: space[4],
-    borderRadius: radius[24],
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
-  },
-  root: {
-    borderRadius: radius[24],
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
   },
   content: {
     flexDirection: 'row',
