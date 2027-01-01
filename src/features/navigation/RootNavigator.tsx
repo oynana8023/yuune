@@ -176,7 +176,9 @@ export function RootNavigator() {
     return <MusicScreen />;
   };
 
-  const sidebarWidth = width >= 1080 ? 236 : width >= 840 ? 208 : 176;
+  // 横屏导航栏只放品牌与三个入口，收窄到内容所需的最小宽度，
+  // 让中间内容区与背景插画拿到尽量多的横向空间
+  const sidebarWidth = width >= 1080 ? 148 : width >= 840 ? 136 : 124;
 
   const sidebar = (
     <View
@@ -184,18 +186,18 @@ export function RootNavigator() {
         styles.sidebar,
         {
           width: sidebarWidth,
-          backgroundColor: colors.surface,
-          borderRightColor: colors.border,
+          // 透明底 + 无分隔线：背景插画贯穿整屏，导航栏不再是一块纯色补丁
+          backgroundColor: 'transparent',
           paddingTop: insets.top + space[20],
           paddingBottom: insets.bottom + space[20],
-          paddingLeft: insets.left + space[12],
-          paddingRight: space[12],
+          paddingLeft: insets.left + space[8],
+          paddingRight: space[8],
         },
       ]}
     >
       <View style={styles.sidebarBrand}>
         <View style={styles.sidebarLogo}>
-          <BrandLogo size={40} />
+          <BrandLogo size={34} />
         </View>
         <View style={styles.sidebarBrandCol}>
           <Text style={[styles.sidebarName, { color: colors.text }]}>予音</Text>
@@ -227,7 +229,7 @@ export function RootNavigator() {
             >
               <Icon
                 name={item.icon}
-                size={20}
+                size={18}
                 color={active ? colors.accent : colors.textMuted}
               />
               <Text
@@ -326,48 +328,48 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   sidebar: {
-    borderRightWidth: StyleSheet.hairlineWidth,
+    // 透明导航栏：横屏时与背景插画融为一体（v0.81 起不再是纯色竖条）
   },
   sidebarBrand: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: space[8],
-    marginBottom: space[24],
+    paddingHorizontal: space[4],
+    marginBottom: space[20],
   },
   sidebarLogo: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
+    width: 34,
+    height: 34,
+    borderRadius: 9,
     overflow: 'hidden',
-    marginRight: space[10],
+    marginRight: space[8],
   },
   sidebarBrandCol: {
     flex: 1,
   },
   sidebarName: {
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: '800',
-    letterSpacing: 2,
+    letterSpacing: 1.5,
   },
   sidebarLatin: {
-    marginTop: 2,
-    fontSize: 12,
+    marginTop: 1,
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 2,
+    letterSpacing: 1.5,
   },
   sidebarNav: {
-    gap: space[8],
+    gap: space[6],
   },
   sidebarItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space[12],
-    minHeight: 50,
-    paddingHorizontal: space[14],
-    borderRadius: radius[18],
+    gap: space[8],
+    minHeight: 44,
+    paddingHorizontal: space[10],
+    borderRadius: radius[16],
   },
   sidebarLabel: {
-    fontSize: 15,
+    fontSize: 14,
     letterSpacing: 0.4,
   },
   landscapeMini: {
