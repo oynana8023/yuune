@@ -4,7 +4,13 @@ import {
   candidateExtra,
   titleSimilarity,
 } from '../import/linkImport';
-import { isDurationCompatible, isNoiseCandidate } from '../search/relevanceFilter';
+import {
+  LOCAL_MATCH_MIN_SCORE,
+  LOCAL_SCORE_WEIGHTS,
+  TITLE_SIM_FLOOR,
+  durationSimilarity,
+  isMatchEligible,
+} from '../matching';
 
 export const UNKNOWN_TITLE = '未知歌曲';
 export const UNKNOWN_ARTIST = '未知歌手';
@@ -216,31 +222,11 @@ export function normalizeForMatch(value: string): string {
     .trim();
 }
 
-function durationScore(local: Track, candidate: Track): number {
-  if (local.duration <= 0 || candidate.duration <= 0) {
-    return 0.5;
-  }
-  const diff = Math.abs(local.duration - candidate.duration);
-  if (diff <= 1500) {
-    return 1;
-  }
-  if (diff <= 4000) {
-    return 0.85;
-  }
-  if (diff <= 10000) {
-    return 0.55;
-  }
-  if (diff <= 20000) {
-    return 0.25;
-  }
-  return 0;
-}
-
 export function scoreLocalCandidate(local: Track, candidate: Track): number {
   const localTitle = normalizeForMatch(local.title);
   const candidateTitle = normalizeForMatch(candidate.title);
   const titleScore = titleSimilarity(localTitle, candidateTitle);
-  if (titleScore < 0.5) {
+  if (titleScore < TITLE_SIM_FLOOR) {
     return 0;
   }
   let artistScore = 0.65;
@@ -256,9 +242,10 @@ export function scoreLocalCandidate(local: Track, candidate: Track): number {
         );
   }
   return (
-    titleScore * 0.62 +
-    artistScore * 0.26 +
-    durationScore(local, candidate) * 0.12
+    titleScore * LOCAL_SCORE_WEIGHTS.title +
+    artistScore * LOCAL_SCORE_WEIGHTS.artist +
+    durationSimilarity(local.duration, candidate.duration) *
+      LOCAL_SCORE_WEIGHTS.duration
   );
 }
 
@@ -269,14 +256,17 @@ export function pickBestLocalMatch(
   let best: Track | null = null;
   let bestScore = 0;
   for (const candidate of candidates) {
-    // 红线规则：有声书 / 播客 / 分集连载等噪音，以及时长超出红线的候选，不参与本地歌匹配
+    // 统一闸门：噪音红线（有声书/分集）与时长红线（±5 秒）不通过的候选不参与本地歌匹配
     if (
-      isNoiseCandidate({
-        title: candidate.title,
-        artist: candidate.artist,
-        durationSec: candidate.duration > 0 ? candidate.duration : undefined,
-      }) ||
-      !isDurationCompatible(local.duration, candidate.duration)
+      !isMatchEligible(
+        {
+          title: candidate.title,
+          artist: candidate.artist,
+          durationMs: candidate.duration,
+          durationSec: candidate.duration > 0 ? candidate.duration / 1000 : undefined,
+        },
+        local.duration,
+      )
     ) {
       continue;
     }
@@ -286,7 +276,7 @@ export function pickBestLocalMatch(
       bestScore = score;
     }
   }
-  return bestScore >= 0.58 ? best : null;
+  return bestScore >= LOCAL_MATCH_MIN_SCORE ? best : null;
 }
 
 export function buildEnrichmentPatch(

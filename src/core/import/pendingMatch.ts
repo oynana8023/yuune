@@ -1,6 +1,6 @@
 import type { PluginSearchGroup } from '../search/searchAll';
 import type { Track } from '../types';
-import { isDurationCompatible, isNoiseCandidate } from '../search/relevanceFilter';
+import { isMatchEligible } from '../matching';
 import { candidateExtra, matchSharedSong } from './linkImport';
 
 export interface PendingQuery {
@@ -63,11 +63,6 @@ export function applyPendingResolution(pending: Track, resolved: Track): Track {
     originId: pending.originId,
     originalUri: '',
   };
-}
-
-/** 时长红线：统一容差之外一律排除；任一方没有时长则不硬判死 */
-function withinDuration(query: PendingQuery, track: Track): boolean {
-  return isDurationCompatible(query.durationMs, track.duration);
 }
 
 /**
@@ -140,14 +135,17 @@ export function pendingKeywordVariants(query: PendingQuery): string[] {
 
 /** 从一组候选里按评分挑出可直接播放的曲目；没有合格的就返回 null */
 function pickBest(query: PendingQuery, tracks: Track[]): Track | null {
-  // 红线规则：先剔除有声书 / 播客 / 分集连载等噪音，再按时长与评分筛选
-  const playable = tracks.filter(
-    track =>
-      !isNoiseCandidate({
+  // 统一闸门：噪音红线（有声书/分集）与时长红线（±5 秒）一次判定
+  const playable = tracks.filter(track =>
+    isMatchEligible(
+      {
         title: track.title,
         artist: track.artist,
-        durationSec: track.duration > 0 ? track.duration : undefined,
-      }) && withinDuration(query, track),
+        durationMs: track.duration,
+        durationSec: track.duration > 0 ? track.duration / 1000 : undefined,
+      },
+      query.durationMs,
+    ),
   );
   if (playable.length === 0) {
     return null;

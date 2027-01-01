@@ -21,7 +21,7 @@ import {
   filterNoiseCandidates,
   isNoiseCandidate,
   NOISE_SOURCE_KEYWORDS,
-} from '../src/core/search/relevanceFilter';
+} from '../src/core/matching';
 
 describe('v0.84 噪音过滤：确定性规则（纯函数）', () => {
   it('喜马拉雅有声书分集被判定为噪音（用户实测案例）', () => {
@@ -89,21 +89,22 @@ describe('v0.84 噪音过滤：四条匹配路径全量应用（红线）', () =
   const enrichment = read('src/core/library/enrichment.ts');
   const pendingMatch = read('src/core/import/pendingMatch.ts');
   const pluginSource = read('plugins/yuune-bilibili-source.js');
+  const rulesSource = read('src/core/matching/rules.ts');
 
   it('换源候选 / 手动兜底（pickSourceCandidates）先滤噪音再评分', () => {
-    expect(searchAll).toContain("from './relevanceFilter'");
-    expect(searchAll).toContain('isNoiseCandidate');
-    expect(searchAll).toContain('MAX_SOURCE_CANDIDATES = 30');
+    expect(searchAll).toContain("from '../matching'");
+    expect(searchAll).toContain('filterMatchEligible');
+    expect(rulesSource).toContain('MAX_SOURCE_CANDIDATES = 30');
   });
 
   it('本地歌自动匹配（pickBestLocalMatch）跳过噪音', () => {
-    expect(enrichment).toContain("from '../search/relevanceFilter'");
-    expect(enrichment).toContain('isNoiseCandidate');
+    expect(enrichment).toContain("from '../matching'");
+    expect(enrichment).toContain('isMatchEligible');
   });
 
   it('待匹配曲目自动匹配（pickBest）先滤噪音再按时长筛选', () => {
-    expect(pendingMatch).toContain("from '../search/relevanceFilter'");
-    expect(pendingMatch).toContain('!isNoiseCandidate');
+    expect(pendingMatch).toContain("from '../matching'");
+    expect(pendingMatch).toContain('isMatchEligible');
   });
 
   it('B站音源源头同步：有声书来源词 + 无「第」字的集数编号 + 强体裁豁免', () => {

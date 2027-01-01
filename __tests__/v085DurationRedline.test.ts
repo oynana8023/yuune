@@ -1,9 +1,9 @@
 /**
- * v0.85.0 契约测试：时长红线（内置匹配规则，全音源四条路径统一）
+ * v0.85 / v0.86 契约测试：时长红线（±5 秒，规则已归拢至 src/core/matching）
  *
- * 用户诉求：导入歌曲的时长是硬匹配项，差距过大（如 3 分钟歌对 1/2/4/6 分钟）
- * 概率上不是同一首歌，必须全部排除；翻唱版本时长基本不变故应保留，
- * 明显短的片段算干扰项排除。规则与音源无关，B站 / 酷我 / 网易云统一执行。
+ * 用户诉求：导入歌曲的时长是硬匹配项，正常翻唱与原唱时长基本一致（差几秒），
+ * 差到十几秒已属明显不同版本，必须排除；片段与错配一律不考虑。
+ * 规则与音源无关，B站 / 酷我 / 网易云统一执行。
  */
 import { describe, expect, it } from '@jest/globals';
 
@@ -13,7 +13,7 @@ const read = (path: string): string => readFileSync(path, 'utf8');
 import {
   durationToleranceMs,
   isDurationCompatible,
-} from '../src/core/search/relevanceFilter';
+} from '../src/core/matching';
 import { pickSourceCandidates } from '../src/core/search/searchAll';
 import { pickBestLocalMatch } from '../src/core/library/enrichment';
 import { matchSharedSong } from '../src/core/import/linkImport';
@@ -36,19 +36,18 @@ function track(
   };
 }
 
-const relevanceFilter = read('src/core/search/relevanceFilter.ts');
+const rulesSource = read('src/core/matching/rules.ts');
+const gateSource = read('src/core/matching/gate.ts');
 const searchAll = read('src/core/search/searchAll.ts');
 const pendingMatch = read('src/core/import/pendingMatch.ts');
 const enrichment = read('src/core/library/enrichment.ts');
 const linkImport = read('src/core/import/linkImport.ts');
 
-describe('v0.85 时长红线：统一容差公式', () => {
-  it('容差 = min(max(15s, 6%×参考), 20%×参考, 45s)', () => {
-    expect(durationToleranceMs(180_000)).toBe(15_000); // 3 分钟：±15s
-    expect(durationToleranceMs(60_000)).toBe(12_000); // 1 分钟：20% 收紧
-    expect(durationToleranceMs(300_000)).toBe(18_000); // 5 分钟：6%
-    expect(durationToleranceMs(600_000)).toBe(36_000); // 10 分钟：6%
-    expect(durationToleranceMs(900_000)).toBe(45_000); // 15 分钟：45s 封顶
+describe('时长红线：统一为 ±5 秒', () => {
+  it('任意正时长参考值容差都是 5 秒', () => {
+    expect(durationToleranceMs(60_000)).toBe(5_000);
+    expect(durationToleranceMs(180_000)).toBe(5_000);
+    expect(durationToleranceMs(600_000)).toBe(5_000);
     expect(durationToleranceMs(0)).toBe(0);
   });
 
@@ -59,15 +58,16 @@ describe('v0.85 时长红线：统一容差公式', () => {
     }
   });
 
-  it('误差内翻唱保留，片段与截段排除', () => {
+  it('翻唱差几秒保留，十几秒已属大误差直接排除', () => {
     const ref = 180_000;
     expect(isDurationCompatible(ref, 176_000)).toBe(true);
     expect(isDurationCompatible(ref, 184_000)).toBe(true);
-    expect(isDurationCompatible(ref, 165_000)).toBe(true); // 恰好边界 15s 内
-    expect(isDurationCompatible(ref, 164_000)).toBe(false); // 边界外 16s
+    expect(isDurationCompatible(ref, 185_000)).toBe(true); // 恰好 ±5s 边界
+    expect(isDurationCompatible(ref, 186_000)).toBe(false); // 差 6s
+    expect(isDurationCompatible(ref, 165_000)).toBe(false); // 差 15s
+    expect(isDurationCompatible(ref, 140_000)).toBe(false);
     expect(isDurationCompatible(ref, 90_000)).toBe(false); // 明显片段
-    expect(isDurationCompatible(ref, 140_000)).toBe(false); // 短 40s
-    expect(isDurationCompatible(60_000, 45_000)).toBe(false); // 短歌 25% 片段
+    expect(isDurationCompatible(60_000, 45_000)).toBe(false);
   });
 
   it('任一方时长缺失不硬判死（降级由评分处理）', () => {
@@ -79,7 +79,7 @@ describe('v0.85 时长红线：统一容差公式', () => {
   });
 });
 
-describe('v0.85 四路径统一应用（与音源无关）', () => {
+describe('四路径统一应用（与音源无关）', () => {
   it('换源候选 / 手动兜底：B站、酷我、网易云超差候选被统一剔除', () => {
     const target = track('local:1', '读心', '某歌手', 180_000);
     const groups = [
@@ -160,19 +160,18 @@ describe('v0.85 四路径统一应用（与音源无关）', () => {
     expect(cover.best?.title).toBe('读心 (cover)');
   });
 
-  it('待匹配曲目自动匹配 withinDuration 使用统一红线', () => {
-    expect(pendingMatch).toContain(
-      'isDurationCompatible(query.durationMs, track.duration)',
-    );
-    expect(pendingMatch).not.toContain('DURATION_REJECT_MS');
-  });
-
-  it('四路径源码均接入统一红线函数', () => {
-    expect(relevanceFilter).toContain('export function durationToleranceMs');
-    expect(relevanceFilter).toContain('export function isDurationCompatible');
-    expect(searchAll).toContain('isDurationCompatible(track.duration, item.duration)');
-    expect(searchAll).toContain('return track.duration > 0 ? [] : pool.slice(0, 8);');
-    expect(enrichment).toContain('!isDurationCompatible(local.duration, candidate.duration)');
+  it('四路径源码均接入规则中心统一闸门', () => {
+    expect(rulesSource).toContain('export const DURATION_TOLERANCE_MS = 5000;');
+    expect(gateSource).toContain('export function durationToleranceMs');
+    expect(gateSource).toContain('export function isDurationCompatible');
+    expect(gateSource).toContain('export function isMatchEligible');
+    expect(searchAll).toContain("from '../matching'");
+    expect(searchAll).toContain('filterMatchEligible');
+    expect(searchAll).toContain('FALLBACK_SOURCE_CANDIDATES');
+    expect(enrichment).toContain("from '../matching'");
+    expect(enrichment).toContain('isMatchEligible');
+    expect(pendingMatch).toContain("from '../matching'");
+    expect(pendingMatch).toContain('isMatchEligible');
     expect(linkImport).toContain('isDurationCompatible(shared.durationMs, candidate.durationMs)');
   });
 

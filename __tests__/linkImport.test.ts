@@ -218,11 +218,12 @@ describe('音源匹配评分', () => {
     expect(result.ranked[0].titleSim).toBeGreaterThan(0.82);
   });
 
-  it('时长误差 5 秒内记满分，5~15 秒扣分，超过 15 秒记 0', () => {
+  it('时长误差 2 秒内记满分，2~5 秒递减，超过 5 秒记 0', () => {
     expect(durationSimilarity(200000, 201000)).toBe(1);
-    expect(durationSimilarity(200000, 205000)).toBe(1);
-    expect(durationSimilarity(200000, 210000)).toBeCloseTo(0.5, 5);
-    expect(durationSimilarity(200000, 215000)).toBe(0);
+    expect(durationSimilarity(200000, 202000)).toBe(1);
+    expect(durationSimilarity(200000, 205000)).toBeCloseTo(0.4, 5);
+    expect(durationSimilarity(200000, 206000)).toBe(0);
+    expect(durationSimilarity(200000, 210000)).toBe(0);
     expect(durationSimilarity(200000, 260000)).toBe(0);
   });
 
