@@ -1,4 +1,5 @@
 import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
+import type { OriginLaunch } from '../core/import/originPlayback';
 import type { PlaybackStatus, RepeatMode, Track } from '../core/types';
 
 export interface NativeAudioFile {
@@ -28,6 +29,14 @@ export interface NativeQueueItem {
   album?: string;
   artwork?: string;
   headers?: Record<string, string> | null;
+}
+
+export interface NativeOriginLaunchResult {
+  /** app：定向唤起官方 App；browser：网页 / 系统选择器；none：没有可响应的 Activity */
+  mode: 'app' | 'browser' | 'none';
+  installed: boolean;
+  packageName: string;
+  marketUri: string;
 }
 
 export interface NativePlaybackEvent {
@@ -115,6 +124,12 @@ interface YuuneNativeModule {
   getAppVersion(): Promise<{ versionName: string; versionCode: number }>;
   recordJsError(message: string, stack: string): Promise<boolean>;
   getDevicePerformanceTier(): Promise<DevicePerformanceTier>;
+  openOriginPlayer(
+    packageName: string,
+    deepLink: string,
+    webUrl: string,
+    marketUri: string,
+  ): Promise<NativeOriginLaunchResult>;
 }
 
 /**
@@ -846,5 +861,34 @@ export async function getDevicePerformanceTier(): Promise<DevicePerformanceTier>
     return 'medium';
   } catch {
     return 'medium';
+  }
+}
+
+/** 分级唤起导入来源的官方音乐 App 播放原曲。 */
+export async function launchOriginPlayer(
+  launch: OriginLaunch,
+): Promise<NativeOriginLaunchResult> {
+  if (!native) {
+    return {
+      mode: 'none',
+      installed: false,
+      packageName: launch.packageName,
+      marketUri: launch.marketUri,
+    };
+  }
+  try {
+    return await native.openOriginPlayer(
+      launch.packageName,
+      launch.deepLink ?? '',
+      launch.webUrl,
+      launch.marketUri,
+    );
+  } catch {
+    return {
+      mode: 'none',
+      installed: false,
+      packageName: launch.packageName,
+      marketUri: launch.marketUri,
+    };
   }
 }

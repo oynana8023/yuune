@@ -510,8 +510,8 @@ describe('QQ 音乐与酷我音乐分享链接', () => {
       expect(result.creator).toBe('阿予');
       expect(result.cover).toBe('http://img/qq.jpg');
       expect(result.songs).toEqual([
-        { title: '再一次想你', artist: '李克勤', durationMs: 227000, cover: undefined },
-        { title: '晴天', artist: '周杰伦 / 合唱', durationMs: 269000, cover: undefined },
+        { title: '再一次想你', artist: '李克勤', durationMs: 227000, cover: undefined, platform: 'qq', originId: undefined, originalUri: undefined },
+        { title: '晴天', artist: '周杰伦 / 合唱', durationMs: 269000, cover: undefined, platform: 'qq', originId: undefined, originalUri: undefined },
       ]);
     }
   });
@@ -902,10 +902,12 @@ describe('播放时按需匹配', () => {
       'utf-8',
     );
     const start = helper.indexOf('export function applyPendingResolution');
-    const body = helper.slice(start, start + 500);
+    const body = helper.slice(start, start + 900);
     expect(body).toContain('id: pending.id');
     expect(body).toContain('resolved: true');
     expect(body).toContain("originalUri: ''");
+    expect(body).toContain('originPlatform: pending.originPlatform');
+    expect(body).toContain('originId: pending.originId');
   });
 
   it('待匹配回填保留导入歌名/歌手，不被音源 UGC 标题覆盖', () => {
@@ -1051,13 +1053,21 @@ describe('播放时按需匹配', () => {
     expect(library).toContain('matchFailedAt: Date.now()');
   });
 
-  it('导入时保存酷狗原歌曲页链接，应用内无源时可跳回原平台', () => {
+  it('导入时保存原平台来源，应用内无源时可一键唤起原平台播放', () => {
     const { readFileSync } = require('fs');
+    const importer = readFileSync('src/core/import/linkImport.ts', 'utf-8');
+    expect(importer).toContain('https://www.kugou.com/song/#hash=');
+    expect(importer).toContain('https://music.163.com/#/song?id=');
+    expect(importer).toContain('https://y.qq.com/n/ryqq/songDetail/');
+    expect(importer).toContain('https://www.kuwo.cn/play_detail/');
     const screen = readFileSync('src/features/import/LinkImportScreen.tsx', 'utf-8');
-    expect(screen).toContain('https://www.kugou.com/song/#hash=');
+    expect(screen).toContain('originPlatform: song.platform');
+    expect(screen).toContain('originId: song.originId');
+    expect(screen).toContain('originalUri: song.originalUri');
     const menu = readFileSync('src/features/track/TrackMenuProvider.tsx', 'utf-8');
     expect(menu).toContain('用浏览器打开原页面');
     expect(menu).toContain('Linking.openURL');
+    expect(menu).toContain('playTrackInOriginApp(targetTrack)');
   });
 
   it('手动重新匹配可改搜索关键词，默认预填歌名+歌手', () => {

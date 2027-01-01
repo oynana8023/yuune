@@ -1182,4 +1182,66 @@ class YuuneNativeModule(
         CrashReporter.recordJsError(message, stack)
         promise.resolve(true)
     }
+
+    /**
+     * 原平台兜底播放：分级唤起导入来源的官方音乐 App。
+     *
+     * 依次尝试：直达播放 scheme（定向包名）→ 原曲网页（定向包名，走 App Links）→
+     * 通用 ACTION_VIEW 网页（交给系统选择器 / 浏览器）。
+     * 返回 mode=app/browser/none 与 installed，供 JS 给出准确提示。
+     */
+    @ReactMethod
+    fun openOriginPlayer(
+        packageName: String,
+        deepLink: String,
+        webUrl: String,
+        marketUri: String,
+        promise: Promise
+    ) {
+        mainHandler.post {
+            try {
+                val pm = reactContext.packageManager
+                val installed = try {
+                    pm.getPackageInfo(packageName, 0) != null
+                } catch (e: PackageManager.NameNotFoundException) {
+                    false
+                }
+                val candidates = mutableListOf<Intent>()
+                if (installed) {
+                    if (deepLink.isNotBlank()) {
+                        candidates += Intent(Intent.ACTION_VIEW, Uri.parse(deepLink))
+                            .setPackage(packageName)
+                    }
+                    candidates += Intent(Intent.ACTION_VIEW, Uri.parse(webUrl))
+                        .setPackage(packageName)
+                }
+                candidates += Intent(Intent.ACTION_VIEW, Uri.parse(webUrl))
+
+                var launched: String? = null
+                for (intent in candidates) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (intent.resolveActivity(pm) == null) {
+                        continue
+                    }
+                    try {
+                        reactContext.startActivity(intent)
+                        launched = if (intent.`package` == packageName) "app" else "browser"
+                        break
+                    } catch (_: Exception) {
+                        // 当前候选无法启动，继续尝试下一级降级
+                    }
+                }
+
+                val result = Arguments.createMap().apply {
+                    putString("mode", launched ?: "none")
+                    putBoolean("installed", installed)
+                    putString("packageName", packageName)
+                    putString("marketUri", marketUri)
+                }
+                promise.resolve(result)
+            } catch (e: Exception) {
+                promise.reject("E_OPEN_ORIGIN", e.message ?: "唤起原平台失败", e)
+            }
+        }
+    }
 }

@@ -40,6 +40,7 @@ import {
 } from './localPlayback';
 import { useLibrary } from '../library/LibraryProvider';
 import { pendingErrorCode } from '../import/pendingMatch';
+import { playTrackInOriginApp } from '../import/originLauncher';
 import { usePlugins } from '../plugins/PluginProvider';
 import { useSettings } from '../settings/SettingsProvider';
 import {
@@ -63,8 +64,8 @@ const PREPARE_WINDOW = 3;
 const PREFETCH_INITIAL_DELAY_MS = 750;
 /** 每预解析并追加一首后的间隔，保证用户随时点歌/搜索都能快速插队。 */
 const PREFETCH_PACE_MS = 500;
-/** 待匹配曲目连续找不到音源时，最多自动跳过这么多首后停下提示。 */
-const MAX_PENDING_AUTO_SKIP = 5;
+/** 单轮播放里最多自动跳过多少首无源曲目（同时不超过歌单长度，避免整张歌单卡死） */
+const MAX_PENDING_AUTO_SKIP = 60;
 /** 音源风控 / 限流类错误：命中后停止继续预解析与换源，避免继续撞墙放大风控。 */
 const PLAY_RISK_ERROR_RE =
   /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit|暂时繁忙|受限/i;
@@ -544,21 +545,54 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       tracks: Track[],
       startIndex = 0,
       startPositionMs = 0,
-      options?: { keepFailed?: boolean },
+      options?: { keepFailed?: boolean; autoSkip?: boolean },
     ) => {
       if (tracks.length === 0) {
         return;
       }
+      // 令牌自增：只有最后一次 playTracks 调用有权落地播放状态
+      const requestId = playRequestRef.current + 1;
+      playRequestRef.current = requestId;
       // 用户重新点歌 / 自动续播时清空「已失败本地曲目」记录；
       // 自动跳过的内部调用会带上 keepFailed，保留记录以避免循环跳过。
       if (!options?.keepFailed) {
         failedLocalRef.current = new Set();
       }
-      // 令牌自增：只有最后一次 playTracks 调用有权落地播放状态
-      const requestId = playRequestRef.current + 1;
-      playRequestRef.current = requestId;
-      const safeStart = Math.min(Math.max(startIndex, 0), tracks.length - 1);
+      const autoSkip = Boolean(options?.autoSkip);
+      let safeStart = Math.min(Math.max(startIndex, 0), tracks.length - 1);
+      // 自动跳过：已经确认无源的曲目直接略过，不重复搜索；全跳完就停下提示
+      if (autoSkip) {
+        while (
+          safeStart < tracks.length &&
+          tracks[safeStart].source === 'pending' &&
+          tracks[safeStart].matchFailedAt
+        ) {
+          safeStart += 1;
+        }
+        if (safeStart >= tracks.length) {
+          applyStatus('paused');
+          showNotice('后面几首均未找到可播放音源，点单曲可用原平台播放');
+          return;
+        }
+      }
       const startTrackForLog = tracks[safeStart];
+      // 用户主动点击「已确认无源」的曲目：不再重复搜索，直接唤起导入来源的官方 App 播放。
+      // 自动跳过流程不会走这里（autoSkip=true），避免播整张歌单时跳去外部 App。
+      if (
+        !autoSkip &&
+        startTrackForLog.source === 'pending' &&
+        startTrackForLog.matchFailedAt
+      ) {
+        const origin = await playTrackInOriginApp(startTrackForLog);
+        if (origin) {
+          applyQueue(tracks, safeStart);
+          applyPosition(0);
+          setDuration(startTrackForLog.duration || 0);
+          applyStatus('paused');
+          showNotice(origin.notice);
+          return;
+        }
+      }
       // 立即把界面切到用户点的这首歌（解析需要 1~2 秒，旧实现会在这段时间继续显示上一首，
       // 快速进播放页时看到的就是「最开始点的歌」）；旧音频同时暂停，避免声画不同步。
       nativeLoadedRef.current = false;
@@ -650,25 +684,35 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         ) {
           // 给这首打上「未找到音源」标记，列表里能区分没找过的和确认无源的
           markPendingFailed(startTrackForLog.id);
+          const markedTracks = tracks.map((item, i) =>
+            i === safeStart ? { ...item, matchFailedAt: Date.now() } : item,
+          );
           const nextIndex = safeStart + 1;
           const attempt = pendingSkipRef.current + 1;
-          if (nextIndex < tracks.length && attempt <= MAX_PENDING_AUTO_SKIP) {
+          const maxSkip = Math.min(tracks.length, MAX_PENDING_AUTO_SKIP);
+          if (nextIndex < tracks.length && attempt <= maxSkip) {
             pendingSkipRef.current = attempt;
             logWarn(
               'Play/recover',
               `待匹配曲目未找到音源，自动跳下一首 index=${safeStart} -> ${nextIndex} | ${describeTrack(startTrackForLog)}`,
             );
             if (attempt === 1) {
-              showNotice('未找到可播放音源，已自动跳过');
+              showNotice('未找到可播放音源，已自动跳过，点单曲可用原平台播放');
             }
-            void playTracks(tracks, nextIndex);
+            // keepFailed + autoSkip：后续已标记失败的曲目直接略过，不重复搜索、不跳去外部 App
+            void playTracks(markedTracks, nextIndex, 0, {
+              keepFailed: true,
+              autoSkip: true,
+            });
             return;
           }
           pendingSkipRef.current = 0;
-          if (attempt > MAX_PENDING_AUTO_SKIP) {
+          if (attempt > maxSkip) {
             showNotice(
-              `连续 ${MAX_PENDING_AUTO_SKIP} 首未找到可播放音源，已停止自动跳过`,
+              `连续 ${maxSkip} 首未找到可播放音源，已停止自动跳过；点单曲可用原平台播放`,
             );
+          } else {
+            showNotice('这首歌未找到可播放音源，点单曲可用原平台播放');
           }
         }
         nativeLoadedRef.current = false;

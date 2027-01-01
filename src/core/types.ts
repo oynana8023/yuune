@@ -1,3 +1,6 @@
+/** 导入来源的音乐平台，用于应用内无源时兜底唤起原平台 App */
+export type OriginPlatform = 'kugou' | 'qq' | 'netease' | 'kuwo';
+
 /** pending：第三方链接导入的待匹配曲目，仅保存歌名/歌手，播放时才匹配音源 */
 export type TrackSource = 'local' | 'plugin' | 'pending';
 
@@ -24,6 +27,10 @@ export interface Track {
   resolvedAt?: number;
   /** 解析前的原始 uri，用于过期后重新解析 */
   originalUri?: string;
+  /** 导入来源平台（酷狗 / QQ / 网易云 / 酷我），无源时用于兜底唤起原平台 App */
+  originPlatform?: OriginPlatform;
+  /** 原平台内的歌曲标识（hash / songmid / songId / rid） */
+  originId?: string;
   /** 待匹配曲目最近一次自动匹配失败的时间（用于区分「未找过」与「找过但无源」） */
   matchFailedAt?: number;
   dateAdded?: number;

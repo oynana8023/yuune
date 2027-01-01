@@ -17,6 +17,8 @@ import {
 } from 'react-native';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { applyPendingResolution } from '../../core/import/pendingMatch';
+import { originPlayLabel } from '../../core/import/originPlayback';
+import { playTrackInOriginApp } from '../../core/import/originLauncher';
 import { formatTime } from '../../core/lyrics';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
@@ -313,6 +315,20 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                   },
                   { icon: 'plus' },
                 )}
+                {originPlayLabel(targetTrack)
+                  ? renderRow(
+                      originPlayLabel(targetTrack) ?? '',
+                      () => {
+                        close();
+                        void playTrackInOriginApp(targetTrack).then(result => {
+                          if (result) {
+                            showNotice(result.notice);
+                          }
+                        });
+                      },
+                      { icon: 'play' },
+                    )
+                  : null}
                 {targetTrack.source === 'pending'
                   ? renderRow('重新匹配音源', () => openSourceSubmenu(targetTrack), {
                       icon: 'swap',

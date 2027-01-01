@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.67.0（versionCode 67）· 音源 B站 v4.6.2 / 酷我 v1.0.0 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.68.0（versionCode 68）· 音源 B站 v4.6.2 / 酷我 v1.0.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -116,6 +116,19 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.28 原平台兜底播放：无源自动跳过 + 点击直达官方 App（v0.68.0）
+
+- **来源登记**：`SharedSong` 与 `Track` 新增 `originPlatform` / `originId`；`linkImport.ts` 四个平台标准化函数逐首填入 hash / songmid / songId / rid 与原曲网页，`LinkImportScreen` 写入待匹配曲目；`applyPendingResolution` 回填时保留来源（只清空插件重解析用的 `originalUri`），匹配成功后仍可回原平台播放。
+- **分级唤起链**（`src/core/import/originPlayback.ts` + `originLauncher.ts` + 原生 `openOriginPlayer`）：
+  1. QQ 音乐 `qqmusic://qq.com/media/playSonglist?p=...`、网易云 `orpheus://song/<id>/?autoplay=1` 直达播放 scheme，定向 `setPackage`；
+  2. 酷狗 `com.kugou.android` + `https://www.kugou.com/song/#hash=...`、酷我 `cn.kuwo.player` + `https://www.kuwo.cn/play_detail/<rid>` 等原曲网页定向到官方 App（App Links）；
+  3. 通用 `ACTION_VIEW` 打开原曲网页，由系统选择器交给 App 或浏览器；
+  4. 未安装官方 App 时打开网页版并提示安装。唤起前先 `playerPause()`，避免两个 App 叠音。
+- **包可见性**：`AndroidManifest.xml` 增加 `<queries>` 声明四个官方包名与 https VIEW intent，满足 Android 11+ 检测与 `resolveActivity` 要求。
+- **自动跳过与点击行为**：`PlayerProvider.playTracks` 新增 `autoSkip` 选项；自动跳过时已标记 `matchFailedAt` 的曲目直接略过不重复搜索，上限从连续 5 首提升到单轮最多 60 首（且不超过歌单长度）；用户主动点击「未找到音源」的曲目时不再重复搜索，直接走 `playTrackInOriginApp`。`TrackRow` 副标题提示「点击用 XX 播放原曲」，曲目菜单新增「用 XX 音乐播放」。
+- **边界**：只做系统级跳转，不破解第三方会员/版权限制；能否完整播放由对应官方 App 与账号决定。
+- **测试**：新增 `__tests__/originPlayback.test.ts`（四平台 scheme/包名/网页、历史 originalUri 反推、回填保留来源、原生 queries 与跳过逻辑），290 项全绿。
 
 ### 3.27 内置第二音源「酷我音乐」与失效音源提示（v0.67.0）
 

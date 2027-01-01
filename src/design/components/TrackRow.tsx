@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { buildOriginLaunch } from '../../core/import/originPlayback';
 import { formatDurationLabel } from '../../core/lyrics';
 import type { Track } from '../../core/types';
 import { radius, space } from '../tokens';
@@ -35,8 +36,12 @@ export function TrackRow({
   onMore,
 }: TrackRowProps) {
   const { colors } = useTheme();
+  const origin = buildOriginLaunch(track);
   const sub =
-    subtitle ?? `${track.artist}${track.album ? ` · ${track.album}` : ''}`;
+    subtitle ??
+    (track.source === 'pending' && track.matchFailedAt && origin
+      ? `点击用${origin.label}播放原曲`
+      : `${track.artist}${track.album ? ` · ${track.album}` : ''}`);
   const right = trailing ?? formatDurationLabel(track.duration);
   const hasIndex = typeof index === 'number';
   // 导入歌单里还没匹配过音源的曲目：播放时才自动匹配，这里先标出来避免误以为没导入成功

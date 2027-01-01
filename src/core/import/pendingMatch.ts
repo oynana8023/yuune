@@ -55,6 +55,10 @@ export function applyPendingResolution(pending: Track, resolved: Track): Track {
     album: pending.album || resolved.album,
     resolved: true,
     resolvedAt: resolved.resolvedAt ?? Date.now(),
+    // 保留导入来源：即使已匹配到应用内音源，用户仍可一键回原平台播放；
+    // originalUri 是插件「解析前地址」，回填后清空以免污染后续重解析。
+    originPlatform: pending.originPlatform,
+    originId: pending.originId,
     originalUri: '',
   };
 }

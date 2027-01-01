@@ -13,7 +13,7 @@
  * mid 只用于接口身份标识，随机生成一次并持久化即可。
  */
 import { md5 } from './md5';
-import type { Track } from '../types';
+import type { OriginPlatform, Track } from '../types';
 
 /** 酷狗 H5 接口固定盐值（来自分享页 @kg_request chunk） */
 const KUGOU_SALT = 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt';
@@ -29,6 +29,12 @@ export interface SharedSong {
   /** 酷狗 hash，可用于后续扩展 */
   hash?: string;
   cover?: string;
+  /** 导入来源平台，应用内无源时用于兜底唤起原平台 App */
+  platform?: OriginPlatform;
+  /** 原平台内的歌曲标识（hash / mid / songId / rid） */
+  originId?: string;
+  /** 原平台歌曲页地址 */
+  originalUri?: string;
 }
 
 export interface SharedPlaylist {
@@ -423,12 +429,18 @@ function toSharedSong(item: KugouSongItem): SharedSong | null {
       : typeof item.duration === 'number' && item.duration > 0
         ? item.duration
         : 0;
+  const hash = item.hash ?? undefined;
   return {
     title,
     artist,
     durationMs,
-    hash: item.hash ?? undefined,
+    hash,
     cover: normalizeKugouCover(item.cover),
+    platform: 'kugou',
+    originId: hash,
+    originalUri: hash
+      ? `https://www.kugou.com/song/#hash=${encodeURIComponent(hash)}`
+      : undefined,
   };
 }
 
@@ -536,11 +548,17 @@ function normalizeNeteaseSong(raw: Record<string, unknown>): SharedSong | null {
     .join(' / ');
   const duration = Number(raw.duration ?? raw.dt ?? 0);
   const album = raw.album as Record<string, unknown> | undefined;
+  const id = String(raw.id ?? '').trim();
   return {
     title,
     artist: artist || '未知歌手',
     durationMs: Number.isFinite(duration) && duration > 0 ? duration : 0,
     cover: typeof album?.picUrl === 'string' ? album.picUrl : undefined,
+    platform: 'netease',
+    originId: id || undefined,
+    originalUri: id
+      ? `https://music.163.com/#/song?id=${encodeURIComponent(id)}`
+      : undefined,
   };
 }
 
@@ -675,11 +693,17 @@ function normalizeQQSong(raw: Record<string, unknown>): SharedSong | null {
     return null;
   }
   const album = raw.album as Record<string, unknown> | undefined;
+  const mid = String(raw.mid ?? raw.songmid ?? '').trim();
   return {
     title,
     artist: joinArtists(raw.singer) || '未知歌手',
     durationMs: toDurationMs(raw.interval),
     cover: typeof album?.pic === 'string' ? album.pic : undefined,
+    platform: 'qq',
+    originId: mid || undefined,
+    originalUri: mid
+      ? `https://y.qq.com/n/ryqq/songDetail/${encodeURIComponent(mid)}`
+      : undefined,
   };
 }
 
@@ -771,11 +795,19 @@ function normalizeKuwoSong(raw: Record<string, unknown>): SharedSong | null {
   if (!title) {
     return null;
   }
+  const rid = String(raw.rid ?? raw.mid ?? '')
+    .trim()
+    .replace(/^MUSIC_/i, '');
   return {
     title,
     artist: String(raw.artist ?? '').trim() || '未知歌手',
     durationMs: toDurationMs(raw.duration),
     cover: typeof raw.pic === 'string' ? raw.pic : undefined,
+    platform: 'kuwo',
+    originId: rid || undefined,
+    originalUri: rid
+      ? `https://www.kuwo.cn/play_detail/${encodeURIComponent(rid)}`
+      : undefined,
   };
 }
 
