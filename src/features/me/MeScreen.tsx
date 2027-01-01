@@ -20,7 +20,7 @@ export function MeScreen() {
   const cardTint = useCardTint();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { favorites, playlists, recentTracks, recap, createPlaylist } =
+  const { favorites, playlists, recentTracks, recap, createPlaylist, matchJob } =
     useLibrary();
   const { plugins } = usePlugins();
   const [createVisible, setCreateVisible] = useState(false);
@@ -275,7 +275,9 @@ export function MeScreen() {
                 <Text
                   style={[styles.playlistCount, textGlow, { color: colors.textMuted }]}
                 >
-                  {playlist.tracks.length} 首歌曲
+                  {matchJob?.playlistId === playlist.id
+                    ? `后台匹配中 ${matchJob.progress.done}/${matchJob.progress.total}`
+                    : `${playlist.tracks.length} 首歌曲`}
                 </Text>
               </View>
               <Icon name="chevronRight" size={16} color={colors.textMuted} />

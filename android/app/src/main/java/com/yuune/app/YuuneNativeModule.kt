@@ -1563,14 +1563,20 @@ class YuuneNativeModule(
         return dir
     }
 
-    private fun updateApkFile(version: String): File =
-        File(updatesDir(), "yuune-${sanitizeVersion(version)}.apk")
+    private fun normalizeVariant(variant: String): String =
+        if (variant == "lite") "lite" else "full"
 
-    private fun updatePartFile(version: String): File =
-        File(updatesDir(), "yuune-${sanitizeVersion(version)}.apk.part")
+    private fun variantSuffix(variant: String): String =
+        if (normalizeVariant(variant) == "lite") "-lite" else ""
 
-    private fun updateMetaFile(version: String): File =
-        File(updatesDir(), "yuune-${sanitizeVersion(version)}.json")
+    private fun updateApkFile(version: String, variant: String): File =
+        File(updatesDir(), "yuune-${sanitizeVersion(version)}${variantSuffix(variant)}.apk")
+
+    private fun updatePartFile(version: String, variant: String): File =
+        File(updatesDir(), "yuune-${sanitizeVersion(version)}${variantSuffix(variant)}.apk.part")
+
+    private fun updateMetaFile(version: String, variant: String): File =
+        File(updatesDir(), "yuune-${sanitizeVersion(version)}${variantSuffix(variant)}.json")
 
     /** APK 本质是 ZIP 容器：文件头必须是 PK 标记，避免把错误页 / 截断文件当成安装包 */
     private fun looksLikeZipArchive(file: File): Boolean {
@@ -1624,12 +1630,14 @@ class YuuneNativeModule(
 
     private fun updateProgressEvent(
         version: String,
+        variant: String,
         received: Long,
         total: Long,
         phase: String,
         message: String = "",
     ) = Arguments.createMap().apply {
         putString("version", version)
+        putString("variant", variant)
         putDouble("received", received.toDouble())
         putDouble("total", total.toDouble())
         putString("phase", phase)
@@ -1640,15 +1648,17 @@ class YuuneNativeModule(
 
     /** 查询某个版本的更新包状态：半成品大小与是否完整。 */
     @ReactMethod
-    fun getUpdateApkStatus(version: String, promise: Promise) {
+    fun getUpdateApkStatus(version: String, variant: String, promise: Promise) {
         downloadExecutor.execute {
             try {
                 val safe = sanitizeVersion(version)
-                val apk = updateApkFile(safe)
-                val part = updatePartFile(safe)
+                val safeVariant = normalizeVariant(variant)
+                val apk = updateApkFile(safe, safeVariant)
+                val part = updatePartFile(safe, safeVariant)
                 val complete = apk.exists() && apk.length() > 0L
                 val result = Arguments.createMap().apply {
                     putString("version", safe)
+                    putString("variant", safeVariant)
                     putDouble("partialSize", (if (complete) 0L else part.length()).toDouble())
                     putDouble("completeSize", (if (complete) apk.length() else 0L).toDouble())
                     putBoolean("complete", complete)
@@ -1668,13 +1678,14 @@ class YuuneNativeModule(
      * - 下载完成后改名 .apk 并写 meta 标记，进度通过 YuuneUpdateProgress 事件上报。
      */
     @ReactMethod
-    fun downloadUpdateApk(url: String, version: String, promise: Promise) {
+    fun downloadUpdateApk(url: String, version: String, variant: String, promise: Promise) {
         downloadExecutor.execute {
             var connection: HttpURLConnection? = null
             val safe = sanitizeVersion(version)
+            val safeVariant = normalizeVariant(variant)
             try {
-                val part = updatePartFile(safe)
-                val meta = updateMetaFile(safe)
+                val part = updatePartFile(safe, safeVariant)
+                val meta = updateMetaFile(safe, safeVariant)
                 // 换了下载地址（新 Release 替换资产）时丢弃旧半成品
                 if (meta.exists()) {
                     try {
@@ -1742,7 +1753,7 @@ class YuuneNativeModule(
                                 if (now - lastEmit > 400L) {
                                     lastEmit = now
                                     emitUpdateProgress(
-                                        updateProgressEvent(safe, received, total, "downloading")
+                                        updateProgressEvent(safe, safeVariant, received, total, "downloading")
                                     )
                                 }
                             }
@@ -1763,7 +1774,7 @@ class YuuneNativeModule(
                     }
                     break
                 }
-                val apk = updateApkFile(safe)
+                val apk = updateApkFile(safe, safeVariant)
                 if (!part.renameTo(apk)) {
                     part.copyTo(apk, overwrite = true)
                     part.delete()
@@ -1771,10 +1782,11 @@ class YuuneNativeModule(
                 meta.writeText(JSONObject().apply {
                     put("url", url)
                     put("version", safe)
+                    put("variant", safeVariant)
                     put("size", apk.length())
                     put("complete", true)
                 }.toString())
-                emitUpdateProgress(updateProgressEvent(safe, apk.length(), apk.length(), "done"))
+                emitUpdateProgress(updateProgressEvent(safe, safeVariant, apk.length(), apk.length(), "done"))
                 val result = Arguments.createMap().apply {
                     putString("path", apk.absolutePath)
                     putDouble("size", apk.length().toDouble())
@@ -1784,7 +1796,7 @@ class YuuneNativeModule(
             } catch (e: Exception) {
                 // 失败保留半成品，等下次进入应用或手动重试时续传
                 emitUpdateProgress(
-                    updateProgressEvent(safe, 0L, -1L, "error", e.message ?: "下载失败")
+                    updateProgressEvent(safe, safeVariant, 0L, -1L, "error", e.message ?: "下载失败")
                 )
                 promise.reject("E_UPDATE_DOWNLOAD", e.message ?: "下载更新包失败", e)
             } finally {
@@ -1795,11 +1807,11 @@ class YuuneNativeModule(
 
     /** 拉起系统安装器安装更新包；无安装权限时先跳转授权页。 */
     @ReactMethod
-    fun installUpdateApk(version: String, promise: Promise) {
+    fun installUpdateApk(version: String, variant: String, promise: Promise) {
         mainHandler.post {
             try {
-                val apk = updateApkFile(version)
-                if (!apk.exists() || apk.length() <= 0L) {
+                val apk = updateApkFile(version, normalizeVariant(variant))
+                if (!apk.exists() || apk.length() <= 0L || !looksLikeZipArchive(apk)) {
                     promise.reject("E_UPDATE_NO_APK", "更新包不存在或尚未下载完成")
                     return@post
                 }
@@ -1847,13 +1859,14 @@ class YuuneNativeModule(
 
     /** 删除某个版本的更新包（半成品、成品与 meta 一起清理）。 */
     @ReactMethod
-    fun deleteUpdateApk(version: String, promise: Promise) {
+    fun deleteUpdateApk(version: String, variant: String, promise: Promise) {
         downloadExecutor.execute {
             try {
                 val safe = sanitizeVersion(version)
-                val deleted = updatePartFile(safe).delete() or
-                    updateMetaFile(safe).delete() or
-                    updateApkFile(safe).delete()
+                val safeVariant = normalizeVariant(variant)
+                val deleted = updatePartFile(safe, safeVariant).delete() or
+                    updateMetaFile(safe, safeVariant).delete() or
+                    updateApkFile(safe, safeVariant).delete()
                 promise.resolve(deleted)
             } catch (e: Exception) {
                 promise.reject("E_UPDATE_DELETE", e.message ?: "删除更新包失败", e)
@@ -1892,6 +1905,43 @@ class YuuneNativeModule(
             } catch (e: Exception) {
                 promise.reject("E_UPDATE_CLEANUP", e.message ?: "清理更新包失败", e)
             }
+        }
+    }
+
+    // ==================== 后台匹配保活（前台服务 + WakeLock） ====================
+
+    /**
+     * 启动歌单批量匹配的后台保活：前台服务通知 + 局部 WakeLock，
+     * 保证锁屏 / 切到其他 App 后 JS 仍能持续请求音源并按原速度匹配。
+     */
+    @ReactMethod
+    fun startMatchKeepAlive(title: String, text: String, promise: Promise) {
+        try {
+            MatchKeepAliveService.start(reactContext, title, text)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            AppLog.w("MatchKeepAlive", "start failed: ${e.message}")
+            promise.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun updateMatchKeepAlive(text: String, promise: Promise) {
+        try {
+            MatchKeepAliveService.update(text)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun stopMatchKeepAlive(promise: Promise) {
+        try {
+            MatchKeepAliveService.stop(reactContext)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.resolve(false)
         }
     }
 }

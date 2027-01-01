@@ -15,6 +15,7 @@ import {
   getUpdateApkStatus,
   installUpdateApk,
   type UpdateProgressEvent,
+  type UpdateVariant,
 } from '../../native/bridge';
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import { APP_VERSION } from '../version';
@@ -29,6 +30,8 @@ import {
   type UpdateState,
 } from './updateCheck';
 
+export type { UpdateVariant } from '../../native/bridge';
+
 const DOWNLOAD_PAGE_URL =
   'https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U';
 
@@ -37,6 +40,7 @@ export type UpdateApkPhase = 'downloading' | 'ready';
 
 export interface UpdateApkProgress {
   version: string;
+  variant: UpdateVariant;
   received: number;
   total: number;
   phase: UpdateApkPhase;
@@ -53,8 +57,11 @@ interface UpdateContextValue {
   ignoreUpdate: () => void;
   /** 应用内更新包状态：null 表示当前没有进行中/就绪的包 */
   apk: UpdateApkProgress | null;
-  /** 立即开始（或续传）下载更新包 */
-  startDownload: (release: ReleaseInfo) => Promise<void>;
+  /** 按用户选择的版本（完整版 / 精简版）开始或续传下载更新包 */
+  startDownload: (
+    release: ReleaseInfo,
+    variant?: UpdateVariant,
+  ) => Promise<void>;
   /** 拉起系统安装器；返回是否需要先去授权 */
   installApk: () => Promise<'installing' | 'permission' | 'failed'>;
 }
@@ -67,6 +74,30 @@ function normalizeState(raw: unknown): UpdateState {
   }
   const value = raw as Partial<UpdateState>;
   const cached = value.cachedRelease;
+  if (
+    !cached ||
+    typeof cached !== 'object' ||
+    typeof cached.version !== 'string' ||
+    typeof cached.url !== 'string'
+  ) {
+    return {
+      lastCheckAt:
+        typeof value.lastCheckAt === 'number' && value.lastCheckAt > 0
+          ? value.lastCheckAt
+          : 0,
+      ignoredVersion:
+        typeof value.ignoredVersion === 'string' ? value.ignoredVersion : null,
+      ignoredAt:
+        typeof value.ignoredAt === 'number' && value.ignoredAt > 0
+          ? value.ignoredAt
+          : null,
+      cachedRelease: null,
+    };
+  }
+  const asSize = (input: unknown): number | null =>
+    typeof input === 'number' && Number.isFinite(input) && input > 0
+      ? input
+      : null;
   return {
     lastCheckAt:
       typeof value.lastCheckAt === 'number' && value.lastCheckAt > 0
@@ -78,21 +109,21 @@ function normalizeState(raw: unknown): UpdateState {
       typeof value.ignoredAt === 'number' && value.ignoredAt > 0
         ? value.ignoredAt
         : null,
-    cachedRelease:
-      cached &&
-      typeof cached === 'object' &&
-      typeof cached.version === 'string' &&
-      typeof cached.url === 'string'
-        ? {
-            version: cached.version,
-            url: cached.url,
-            notes: String(cached.notes ?? ''),
-            apkUrl:
-              typeof cached.apkUrl === 'string' && cached.apkUrl
-                ? cached.apkUrl
-                : null,
-          }
-        : null,
+    cachedRelease: {
+      version: cached.version,
+      url: cached.url,
+      notes: String(cached.notes ?? ''),
+      apkUrl:
+        typeof cached.apkUrl === 'string' && cached.apkUrl
+          ? cached.apkUrl
+          : null,
+      liteApkUrl:
+        typeof cached.liteApkUrl === 'string' && cached.liteApkUrl
+          ? cached.liteApkUrl
+          : null,
+      apkSize: asSize(cached.apkSize),
+      liteApkSize: asSize(cached.liteApkSize),
+    },
   };
 }
 
@@ -185,71 +216,97 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     [commit],
   );
 
-  /** 应用内后台下载（含续传），供手动触发与启动恢复共用 */
-  const startDownload = useCallback(async (release: ReleaseInfo) => {
-    if (!release.apkUrl) {
-      return;
-    }
-    if (startedRef.current.has(release.version)) {
-      return;
-    }
-    startedRef.current.add(release.version);
-    setApk({
-      version: release.version,
-      received: 0,
-      total: 0,
-      phase: 'downloading',
-    });
-    const result = await downloadUpdateApk(release.apkUrl, release.version);
-    if (result) {
-      retryCountRef.current.delete(release.version);
+  /**
+   * 应用内后台下载（含续传）。只有用户明确选定版本后才会开始新下载；
+   * 启动时的恢复逻辑也只续传已经存在的半成品，不会擅自下载完整包。
+   */
+  const startDownload = useCallback(
+    async (release: ReleaseInfo, variant: UpdateVariant = 'full') => {
+      const url = variant === 'lite' ? release.liteApkUrl : release.apkUrl;
+      if (!url) {
+        return;
+      }
+      const key = `${release.version}:${variant}`;
+      if (startedRef.current.has(key)) {
+        return;
+      }
+      startedRef.current.add(key);
       setApk({
         version: release.version,
-        received: result.size,
-        total: result.size,
-        phase: 'ready',
+        variant,
+        received: 0,
+        total: 0,
+        phase: 'downloading',
       });
-    } else {
-      startedRef.current.delete(release.version);
-      // 下载在发出进度事件前就失败时不能把界面留在「下载中」不动，清掉让用户可以重试
-      setApk(current =>
-        current && current.version === release.version ? null : current,
-      );
-    }
-  }, []);
+      const result = await downloadUpdateApk(url, release.version, variant);
+      if (result) {
+        retryCountRef.current.delete(key);
+        setApk({
+          version: release.version,
+          variant,
+          received: result.size,
+          total: result.size,
+          phase: 'ready',
+        });
+      } else {
+        startedRef.current.delete(key);
+        // 下载在发出进度事件前就失败时不能把界面留在「下载中」不动，清掉让用户可以重试
+        setApk(current =>
+          current &&
+          current.version === release.version &&
+          current.variant === variant
+            ? null
+            : current,
+        );
+      }
+    },
+    [],
+  );
 
   // 下载进度事件：网络波动中断时保留半成品，错误自动重试后放弃
   useEffect(() => {
     const sub = subscribeUpdateProgress((event: UpdateProgressEvent) => {
+      const variant: UpdateVariant =
+        event.variant === 'lite' ? 'lite' : 'full';
+      const key = `${event.version}:${variant}`;
       if (event.phase === 'error') {
-        startedRef.current.delete(event.version);
-        const count = retryCountRef.current.get(event.version) ?? 0;
+        startedRef.current.delete(key);
+        const count = retryCountRef.current.get(key) ?? 0;
         if (count < RETRY_DELAYS_MS.length) {
-          retryCountRef.current.set(event.version, count + 1);
+          retryCountRef.current.set(key, count + 1);
           if (retryTimerRef.current) {
             clearTimeout(retryTimerRef.current);
           }
           retryTimerRef.current = setTimeout(() => {
             const release = stateRef.current.cachedRelease;
+            const url =
+              variant === 'lite' ? release?.liteApkUrl : release?.apkUrl;
             if (
               release &&
               release.version === event.version &&
-              release.apkUrl &&
+              url &&
               shouldShowUpdateBadge(
                 release,
                 versionRef.current,
                 stateRef.current,
               )
             ) {
-              void startDownload(release);
+              void startDownload(release, variant);
             }
           }, RETRY_DELAYS_MS[count]);
         }
-        setApk(null);
+        setApk(current =>
+          current &&
+          current.version === event.version &&
+          current.variant === variant
+            ? null
+            : current,
+        );
         return;
       }
       setApk({
         version: event.version,
+        variant,
         received: event.received,
         total: event.total,
         phase: event.phase === 'done' ? 'ready' : 'downloading',
@@ -263,7 +320,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     };
   }, [startDownload]);
 
-  // 启动链路：清理已安装/过期安装包 → 半成品续传 → 有新版本且未下载时后台静默下载
+  // 启动链路：清理已安装/过期安装包 → 只恢复已有半成品或已下载完成的包，不自动下载新包
   resumeRef.current = () => {
     const current = versionRef.current;
     const release = stateRef.current.cachedRelease;
@@ -275,26 +332,41 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     void (async () => {
-      const status = await getUpdateApkStatus(release.version);
-      if (status?.complete) {
-        setApk({
-          version: release.version,
-          received: status.completeSize,
-          total: status.completeSize,
-          phase: 'ready',
-        });
-        return;
+      const order: UpdateVariant[] = current.includes('lite')
+        ? ['lite', 'full']
+        : ['full', 'lite'];
+      for (const variant of order) {
+        const status = await getUpdateApkStatus(release.version, variant);
+        if (status?.complete) {
+          setApk({
+            version: release.version,
+            variant,
+            received: status.completeSize,
+            total: status.completeSize,
+            phase: 'ready',
+          });
+          return;
+        }
       }
-      if (status && status.partialSize > 0) {
-        // 上一次下载的半成品还在：接着下，不重来
-        setApk({
-          version: release.version,
-          received: status.partialSize,
-          total: 0,
-          phase: 'downloading',
-        });
+      for (const variant of order) {
+        const url = variant === 'lite' ? release.liteApkUrl : release.apkUrl;
+        if (!url) {
+          continue;
+        }
+        const status = await getUpdateApkStatus(release.version, variant);
+        if (status && status.partialSize > 0) {
+          // 上一次下载的半成品还在：接着下，不重来
+          setApk({
+            version: release.version,
+            variant,
+            received: status.partialSize,
+            total: 0,
+            phase: 'downloading',
+          });
+          await startDownload(release, variant);
+          return;
+        }
       }
-      await startDownload(release);
     })();
   };
 
@@ -317,14 +389,10 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
 
   const installApk = useCallback(async () => {
     // 下载尚未完成时不给安装入口任何机会（半成品文件装不上还会报错）
-    if (apk && apk.phase !== 'ready') {
+    if (!apk || apk.phase !== 'ready') {
       return 'failed';
     }
-    const target = apk?.version ?? stateRef.current.cachedRelease?.version;
-    if (!target) {
-      return 'failed';
-    }
-    return installUpdateApk(target);
+    return installUpdateApk(apk.version, apk.variant);
   }, [apk]);
 
   const availableUpdate = useMemo(

@@ -16,6 +16,9 @@ const release = {
   url: 'https://example.com/release',
   notes: '',
   apkUrl: null,
+  liteApkUrl: null,
+  apkSize: null,
+  liteApkSize: null,
 };
 
 describe('在线更新静默检测与红点', () => {
@@ -65,6 +68,9 @@ describe('在线更新静默检测与红点', () => {
       url: 'https://github.com/oynana8023/yuune/releases/tag/v0.69.0',
       notes: '更新说明',
       apkUrl: null,
+      liteApkUrl: null,
+      apkSize: null,
+      liteApkSize: null,
     });
     expect(parseLatestRelease({}, 'https://fallback.example')).toBeNull();
   });

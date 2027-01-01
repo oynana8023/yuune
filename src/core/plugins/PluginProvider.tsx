@@ -250,6 +250,8 @@ interface PluginContextValue {
   /** 合集二级页：拉取合集内的全部曲目（目前由 YSP 音源提供） */
   fetchCollection: (track: Track) => Promise<Track[]>;
   resolveTrack: (track: Track) => Promise<Track>;
+  /** 仅完成「匹配到曲目信息」而不解析播放直链，供后台批量匹配快速回填 */
+  matchPendingTrackOnly: (track: Track) => Promise<Track>;
   fetchLyrics: (track: Track) => Promise<string>;
   searchLyrics: (track: Track) => Promise<string>;
   findBestMatch: (track: Track) => Promise<Track | null | undefined>;
@@ -545,8 +547,9 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const resolveTrack = useCallback(async (track: Track): Promise<Track> => {
-    if (track.source === 'pending') {
+  /** 为待匹配曲目找到音源里的曲目信息（不做 playurl 直链解析）。 */
+  const findPendingMatch = useCallback(
+    async (track: Track): Promise<Track> => {
       // 没有启用任何可搜索的音源时直接说清楚，不要伪装成「这首歌找不到」
       if (
         !pluginsRef.current.some(
@@ -586,6 +589,34 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         }
         throw pendingResolveError('PENDING_NOT_FOUND', '未找到可播放音源');
       }
+      return matched;
+    },
+    [searchPlugins],
+  );
+
+  /**
+   * 批量匹配只回填搜索命中的曲目信息，不在匹配阶段批量解析播放直链：
+   * 几百首歌逐条再请求一次 playurl 既慢又容易触发风控，直链留到真正播放时按需解析。
+   */
+  const matchPendingTrackOnly = useCallback(
+    async (track: Track): Promise<Track> => {
+      if (track.source !== 'pending') {
+        return track;
+      }
+      const matched = await findPendingMatch(track);
+      const merged = applyPendingResolution(track, matched);
+      logInfo(
+        'Plugin/match',
+        `后台匹配成功（延迟解析直链） | ${describeTrack(track)} -> ${describeTrack(merged)}`,
+      );
+      return merged;
+    },
+    [findPendingMatch],
+  );
+
+  const resolveTrack = useCallback(async (track: Track): Promise<Track> => {
+    if (track.source === 'pending') {
+      const matched = await findPendingMatch(track);
       // 搜索结果里的曲目还没有可播放地址（B站要再走一次 playurl 解析），
       // 继续走插件解析拿到直链；只匹配到曲目信息不解析的话会永远报「未找到可播放音源」
       const resolved = await resolvePluginTrack(matched);
@@ -597,7 +628,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       return applyPendingResolution(track, resolved);
     }
     return resolvePluginTrack(track);
-  }, [resolvePluginTrack, searchPlugins]);
+  }, [findPendingMatch, resolvePluginTrack]);
 
   const findBestMatch = useCallback(
     async (track: Track): Promise<Track | null | undefined> => {
@@ -795,6 +826,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       searchPlugins,
       fetchCollection,
       resolveTrack,
+      matchPendingTrackOnly,
       fetchLyrics,
       searchLyrics,
       findBestMatch,
@@ -813,6 +845,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
       searchPlugins,
       fetchCollection,
       resolveTrack,
+      matchPendingTrackOnly,
       fetchLyrics,
       searchLyrics,
       findBestMatch,

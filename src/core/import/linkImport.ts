@@ -1065,6 +1065,114 @@ export interface MatchScore<T extends MatchCandidateInfo = MatchCandidateInfo> {
   titleSim: number;
   artistSim: number;
   durationSim: number;
+  /** 候选带有的「版本 / 翻唱 / 伴奏」等标记造成的扣分 */
+  versionPenalty: number;
+  /** 候选是翻唱 / 伴奏 / 纯音乐 / 变速等衍生版本，而查询本身并没有要求该版本 */
+  derivative: boolean;
+}
+
+interface VersionTagRule {
+  tag: string;
+  pattern: RegExp;
+  strong: boolean;
+}
+
+/**
+ * 版本 / 衍生形态标记。只扫描标题，不扫描简介：
+ * 简介里出现「翻唱」「原唱」等字样太常见（原唱信息、搬运说明），容易误伤；
+ * 标题里的「翻唱 / 伴奏 / 钢琴版 / DJ版」则几乎可以确定视频版本。
+ */
+const VERSION_TAG_RULES: VersionTagRule[] = [
+  { tag: 'cover', pattern: /翻唱|翻自|cover|改编版?|填词版?|歪唱/i, strong: true },
+  {
+    tag: 'accompaniment',
+    pattern: /伴奏|消音|纯伴奏|卡拉\s*ok|ktv|去人声|无人声/i,
+    strong: true,
+  },
+  {
+    tag: 'instrumental',
+    pattern:
+      /纯音乐|钢琴|吉他|指弹|弹唱|尤克里里|古筝|二胡|小提琴|八音盒|口琴|萨克斯|笛子|架子鼓|remix\.?instrumental/i,
+    strong: true,
+  },
+  {
+    tag: 'voice',
+    pattern: /女声|男声|童声|童音|合唱|对唱|烟嗓|戏腔|萝莉音|御姐音|少年音/i,
+    strong: true,
+  },
+  { tag: 'remix', pattern: /\bdj\b|dj版|电音|remix|混音|串烧|舞曲/i, strong: true },
+  {
+    tag: 'speed',
+    pattern: /加速|降调|升调|变速|slow(?:ed)?|sped\s*up|reverb|8d|(?:\d\.\d)x|倍速/i,
+    strong: true,
+  },
+  {
+    tag: 'snippet',
+    pattern: /片段|试听|铃声|高潮版|副歌|教学|教程|曲谱|简谱/i,
+    strong: true,
+  },
+  { tag: 'live', pattern: /\blive\b|现场|演唱会|音乐节|livehouse/i, strong: false },
+  { tag: 'remaster', pattern: /remaster|重制|母带/i, strong: false },
+];
+
+export function extractVersionTags(title: string): string[] {
+  const text = String(title || '');
+  if (!text) {
+    return [];
+  }
+  const tags: string[] = [];
+  for (const rule of VERSION_TAG_RULES) {
+    if (rule.pattern.test(text)) {
+      tags.push(rule.tag);
+    }
+  }
+  return tags;
+}
+
+export interface VersionTagAnalysis {
+  /** 候选比查询多出来的强标记（翻唱 / 伴奏 / 钢琴 / 女声等） */
+  strongExtra: string[];
+  /** 候选比查询多出来的弱标记（Live / 重制） */
+  weakExtra: string[];
+  penalty: number;
+  derivative: boolean;
+}
+
+/**
+ * 比较查询标题与候选标题的版本标记：
+ * 「时长一样 + 简介里有原唱名字」的翻唱视频过去会被判成原唱，这里把候选标题里
+ * 多出来的翻唱 / 伴奏 / 纯音乐 / 变速等标记作为强制扣分项；查询本身就要翻唱
+ * 或伴奏（查询标题里也带同样标记）时不扣分，保留用户主动找版本的能力。
+ */
+export function analyzeVersionTags(
+  sharedTitle: string,
+  candidateTitle: string,
+): VersionTagAnalysis {
+  const sharedTags = new Set(extractVersionTags(sharedTitle));
+  const strongExtra = extractVersionTags(candidateTitle).filter(tag => {
+    if (sharedTags.has(tag)) {
+      return false;
+    }
+    const rule = VERSION_TAG_RULES.find(item => item.tag === tag);
+    return Boolean(rule?.strong);
+  });
+  const weakExtra = extractVersionTags(candidateTitle).filter(tag => {
+    if (sharedTags.has(tag)) {
+      return false;
+    }
+    const rule = VERSION_TAG_RULES.find(item => item.tag === tag);
+    return Boolean(rule && !rule.strong);
+  });
+  const penalty = Math.min(
+    0.55,
+    strongExtra.length * 0.32 + weakExtra.length * 0.12,
+  );
+  return {
+    strongExtra,
+    weakExtra,
+    penalty,
+    derivative: strongExtra.length > 0,
+  };
 }
 
 /**
@@ -1134,8 +1242,18 @@ export function scoreCandidate<T extends MatchCandidateInfo>(
     candidate.extra ?? '',
   );
   const durationSim = durationSimilarity(shared.durationMs ?? 0, candidate.durationMs ?? 0);
-  const score = titleSim * 0.45 + artistSim * 0.25 + durationSim * 0.3;
-  return { candidate, score, titleSim, artistSim, durationSim };
+  const tagInfo = analyzeVersionTags(shared.title, candidate.title);
+  const rawScore = titleSim * 0.45 + artistSim * 0.25 + durationSim * 0.3;
+  const score = Math.max(0, rawScore - tagInfo.penalty);
+  return {
+    candidate,
+    score,
+    titleSim,
+    artistSim,
+    durationSim,
+    versionPenalty: tagInfo.penalty,
+    derivative: tagInfo.derivative,
+  };
 }
 
 export interface MatchResult<T extends MatchCandidateInfo> {

@@ -1,6 +1,5 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { buildOriginLaunch } from '../../core/import/originPlayback';
 import { formatDurationLabel } from '../../core/lyrics';
 import type { Track } from '../../core/types';
 import { radius, space } from '../tokens';
@@ -36,27 +35,26 @@ export function TrackRow({
   onMore,
 }: TrackRowProps) {
   const { colors } = useTheme();
-  const origin = buildOriginLaunch(track);
+  const pending = track.source === 'pending';
   const sub =
-    subtitle ??
-    (track.source === 'pending' && track.matchFailedAt && origin
-      ? `点击用${origin.label}播放原曲`
-      : `${track.artist}${track.album ? ` · ${track.album}` : ''}`);
+    subtitle ?? `${track.artist}${track.album ? ` · ${track.album}` : ''}`;
   const right = trailing ?? formatDurationLabel(track.duration);
   const hasIndex = typeof index === 'number';
-  // 导入歌单里还没匹配过音源的曲目：播放时才自动匹配，这里先标出来避免误以为没导入成功
+  // 未匹配曲目不可播放：整行灰显，不再提示「点击用 XX 播放原曲」，
+  // 只保留「未匹配 / 无音源」标记，用户可通过右侧「⋯」重新匹配或移除
   const tag =
     badge ??
-    (track.source === 'pending'
+    (pending
       ? track.matchFailedAt
-        ? '未找到音源'
-        : '待匹配'
+        ? '无音源'
+        : '未匹配'
       : undefined);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${track.title} ${track.artist}`}
+      accessibilityLabel={`${track.title} ${track.artist}${pending ? ' 未匹配' : ''}`}
+      accessibilityState={{ disabled: pending }}
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
@@ -69,7 +67,7 @@ export function TrackRow({
             }
           : null,
         {
-          opacity: pressed ? 0.72 : 1,
+          opacity: pending ? (pressed ? 0.45 : 0.52) : pressed ? 0.72 : 1,
           transform: [{ scale: pressed ? 0.99 : 1 }],
         },
       ]}
@@ -102,7 +100,11 @@ export function TrackRow({
             style={[
               styles.title,
               {
-                color: active ? colors.accent : colors.text,
+                color: active
+                  ? colors.accent
+                  : pending
+                    ? colors.textMuted
+                    : colors.text,
                 fontWeight: active ? '700' : '600',
               },
             ]}
@@ -110,8 +112,22 @@ export function TrackRow({
             {track.title}
           </Text>
           {tag ? (
-            <View style={[styles.badge, { backgroundColor: colors.accentSoft }]}>
-              <Text style={[styles.badgeText, { color: colors.accent }]}>
+            <View
+              style={[
+                styles.badge,
+                {
+                  backgroundColor: pending
+                    ? colors.surfaceAlt
+                    : colors.accentSoft,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.badgeText,
+                  { color: pending ? colors.textMuted : colors.accent },
+                ]}
+              >
                 {tag}
               </Text>
             </View>

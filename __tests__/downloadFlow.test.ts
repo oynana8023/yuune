@@ -48,7 +48,7 @@ describe('下载链路与一键匹配界面契约', () => {
     expect(playlist).toContain('一键匹配');
     expect(playlist).toContain('buildPlaylistSections(list, filter)');
     expect(playlist).toContain("renderFilter('unmatched'");
-    expect(playlist).toContain('batchMatchPlaylist(');
+    expect(playlist).toContain('startBatchMatch(');
     const sections = read('src/features/playlist/sections.ts');
     expect(sections).toContain('已匹配 ·');
     expect(sections).toContain('未匹配 ·');

@@ -160,9 +160,17 @@ function pickBest(query: PendingQuery, tracks: Track[]): Track | null {
     },
     candidates,
   );
-  // 标题都不沾边或分数过低则宁可提示未找到也不播错歌
+  // 标题都不沾边或分数过低则宁可提示未找到也不播错歌；
+  // 候选是翻唱 / 伴奏 / 纯音乐 / 变速等衍生版本（而查询本身不是）时也直接拒绝，
+  // 避免「时长刚好一样、简介里提到原唱名」的翻唱被误判成原唱。
   const top = match.ranked[0];
-  if (!match.best || !top || match.score < 0.45 || top.titleSim < 0.5) {
+  if (
+    !match.best ||
+    !top ||
+    match.score < 0.45 ||
+    top.titleSim < 0.5 ||
+    top.derivative
+  ) {
     return null;
   }
   return match.best.track;

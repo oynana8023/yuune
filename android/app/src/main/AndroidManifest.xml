@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 应用内更新：下载完成后静默拉起系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -148,6 +149,12 @@
       <service
         android:name=".playback.DesktopLyricService"
         android:exported="false" />
+
+      <!-- 歌单批量匹配保活：熄屏 / 切后台后继续按原速度匹配 -->
+      <service
+        android:name=".MatchKeepAliveService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" />
 
       <receiver
         android:name="androidx.media3.session.MediaButtonReceiver"

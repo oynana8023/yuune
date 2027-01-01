@@ -149,15 +149,28 @@ interface YuuneNativeModule {
   ): Promise<NativeDownloadResult>;
   deleteDownloadedFile(fileRef: string): Promise<boolean>;
   openMusicFolder(): Promise<boolean>;
-  getUpdateApkStatus(version: string): Promise<NativeUpdateApkStatus>;
+  getUpdateApkStatus(
+    version: string,
+    variant: UpdateVariant,
+  ): Promise<NativeUpdateApkStatus>;
   downloadUpdateApk(
     url: string,
     version: string,
+    variant: UpdateVariant,
   ): Promise<NativeUpdateDownloadResult>;
-  installUpdateApk(version: string): Promise<NativeUpdateInstallResult>;
-  deleteUpdateApk(version: string): Promise<boolean>;
+  installUpdateApk(
+    version: string,
+    variant: UpdateVariant,
+  ): Promise<NativeUpdateInstallResult>;
+  deleteUpdateApk(version: string, variant: UpdateVariant): Promise<boolean>;
   cleanupUpdateApks(currentVersion: string): Promise<number>;
+  startMatchKeepAlive(title: string, text: string): Promise<boolean>;
+  updateMatchKeepAlive(text: string): Promise<boolean>;
+  stopMatchKeepAlive(): Promise<boolean>;
 }
+
+/** 应用内更新包类型：完整版 / 精简版 */
+export type UpdateVariant = 'full' | 'lite';
 
 /**
  * 设备性能档位。
@@ -174,6 +187,7 @@ export const UPDATE_PROGRESS_EVENT = 'YuuneUpdateProgress';
 
 export interface NativeUpdateApkStatus {
   version: string;
+  variant: UpdateVariant;
   partialSize: number;
   completeSize: number;
   complete: boolean;
@@ -192,6 +206,7 @@ export interface NativeUpdateInstallResult {
 
 export interface UpdateProgressEvent {
   version: string;
+  variant: UpdateVariant;
   received: number;
   total: number;
   phase: 'downloading' | 'done' | 'error';
@@ -996,12 +1011,13 @@ export async function openMusicFolder(): Promise<boolean> {
 /** 查询某版本更新包的本地状态（半成品大小 / 是否完整）。 */
 export async function getUpdateApkStatus(
   version: string,
+  variant: UpdateVariant = 'full',
 ): Promise<NativeUpdateApkStatus | null> {
   if (!native) {
     return null;
   }
   try {
-    return await native.getUpdateApkStatus(version);
+    return await native.getUpdateApkStatus(version, variant);
   } catch {
     return null;
   }
@@ -1011,12 +1027,13 @@ export async function getUpdateApkStatus(
 export async function downloadUpdateApk(
   url: string,
   version: string,
+  variant: UpdateVariant = 'full',
 ): Promise<NativeUpdateDownloadResult | null> {
   if (!native) {
     return null;
   }
   try {
-    return await native.downloadUpdateApk(url, version);
+    return await native.downloadUpdateApk(url, version, variant);
   } catch {
     return null;
   }
@@ -1025,12 +1042,13 @@ export async function downloadUpdateApk(
 /** 拉起系统安装器；无权限时跳转授权页并返回 'permission'。 */
 export async function installUpdateApk(
   version: string,
+  variant: UpdateVariant = 'full',
 ): Promise<'installing' | 'permission' | 'failed'> {
   if (!native) {
     return 'failed';
   }
   try {
-    const result = await native.installUpdateApk(version);
+    const result = await native.installUpdateApk(version, variant);
     return result.status;
   } catch {
     return 'failed';
@@ -1038,12 +1056,15 @@ export async function installUpdateApk(
 }
 
 /** 删除某版本的更新包文件。 */
-export async function deleteUpdateApk(version: string): Promise<boolean> {
+export async function deleteUpdateApk(
+  version: string,
+  variant: UpdateVariant = 'full',
+): Promise<boolean> {
   if (!native) {
     return false;
   }
   try {
-    return await native.deleteUpdateApk(version);
+    return await native.deleteUpdateApk(version, variant);
   } catch {
     return false;
   }
@@ -1060,6 +1081,45 @@ export async function cleanupUpdateApks(
     return await native.cleanupUpdateApks(currentVersion);
   } catch {
     return 0;
+  }
+}
+
+/** 后台匹配保活：启动前台服务 + 局部 WakeLock，保证熄屏 / 切后台仍继续匹配。 */
+export async function startMatchKeepAlive(
+  title: string,
+  text: string,
+): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return await native.startMatchKeepAlive(title, text);
+  } catch {
+    return false;
+  }
+}
+
+/** 更新保活通知上的匹配进度文案。 */
+export async function updateMatchKeepAlive(text: string): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return await native.updateMatchKeepAlive(text);
+  } catch {
+    return false;
+  }
+}
+
+/** 停止匹配保活前台服务并释放 WakeLock。 */
+export async function stopMatchKeepAlive(): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return await native.stopMatchKeepAlive();
+  } catch {
+    return false;
   }
 }
 

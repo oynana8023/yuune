@@ -10,8 +10,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettings } from '../../core/settings/SettingsProvider';
 import { openExternalUrl } from '../../core/utils/openExternal';
-import { useUpdate } from '../../core/update/UpdateProvider';
+import {
+  useUpdate,
+  type UpdateVariant,
+} from '../../core/update/UpdateProvider';
 import { ActionSheet } from '../../design/components/ActionSheet';
+import { BottomSheet } from '../../design/components/BottomSheet';
 import { floatingText } from '../../design/floatingText';
 import { BrandLogo } from '../../design/components/BrandLogo';
 import { Icon } from '../../design/components/Icon';
@@ -42,6 +46,8 @@ export function AboutScreen() {
   } = useUpdate();
   const { showNotice } = usePlayer();
   const [disclaimerVisible, setDisclaimerVisible] = useState(false);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [selectedVariant, setSelectedVariant] = useState<UpdateVariant>('full');
 
   const enabled = settings.testing.builtinSourcesEnabled;
 
@@ -60,16 +66,51 @@ export function AboutScreen() {
   const handleCheck = async () => {
     const release = await checkNow(true);
     if (release) {
+      // 只提示新版本，不自动下载：由用户先选完整版 / 精简版，再点下载
       showNotice(`发现新版本 v${release.version}`);
-      if (release.apkUrl) {
-        void startDownload(release);
-      } else {
-        void openExternalUrl(release.url);
-      }
     } else {
       showNotice('当前已是最新版本');
     }
   };
+
+  const openVariantPicker = () => {
+    if (!availableUpdate) {
+      return;
+    }
+    const hasLite = Boolean(availableUpdate.liteApkUrl);
+    const hasFull = Boolean(availableUpdate.apkUrl);
+    const preferLite = currentVersion.includes('lite');
+    setSelectedVariant(
+      preferLite
+        ? hasLite
+          ? 'lite'
+          : 'full'
+        : hasFull
+          ? 'full'
+          : 'lite',
+    );
+    setPickerVisible(true);
+  };
+
+  const downloadSelectedVariant = () => {
+    if (!availableUpdate) {
+      return;
+    }
+    const variant = selectedVariant;
+    const url =
+      variant === 'lite' ? availableUpdate.liteApkUrl : availableUpdate.apkUrl;
+    if (!url) {
+      return;
+    }
+    setPickerVisible(false);
+    void startDownload(availableUpdate, variant);
+    showNotice(
+      `已开始后台下载${variant === 'lite' ? '精简版' : '完整版'}更新包`,
+    );
+  };
+
+  const variantLabel = (variant: UpdateVariant) =>
+    variant === 'lite' ? '精简版' : '完整版';
 
   const handleInstall = async () => {
     const result = await installApk();
@@ -202,6 +243,7 @@ export function AboutScreen() {
                       { color: colors.textMuted },
                     ]}
                   >
+                    {`${variantLabel(apk.variant)} · `}
                     {apk.total > 0
                       ? `后台下载中 ${Math.round(
                           (apk.received / apk.total) * 100,
@@ -211,25 +253,21 @@ export function AboutScreen() {
                 </View>
               ) : apk && apk.version === availableUpdate.version && apk.phase === 'ready' ? (
                 <PrimaryButton
-                  label={`安装新版本 v${availableUpdate.version}`}
+                  label={`安装新版本 v${availableUpdate.version}（${variantLabel(apk.variant)}）`}
                   compact
                   onPress={() => void handleInstall()}
                 />
+              ) : availableUpdate.apkUrl || availableUpdate.liteApkUrl ? (
+                <PrimaryButton
+                  label={`选择版本更新 v${availableUpdate.version}`}
+                  compact
+                  onPress={openVariantPicker}
+                />
               ) : (
                 <PrimaryButton
-                  label={
-                    availableUpdate.apkUrl
-                      ? `下载并更新 v${availableUpdate.version}`
-                      : `前往更新 v${availableUpdate.version}`
-                  }
+                  label={`前往更新 v${availableUpdate.version}`}
                   compact
-                  onPress={() => {
-                    if (availableUpdate.apkUrl) {
-                      void startDownload(availableUpdate);
-                    } else {
-                      void openExternalUrl(availableUpdate.url);
-                    }
-                  }}
+                  onPress={() => void openExternalUrl(availableUpdate.url)}
                 />
               )}
               <Pressable
@@ -303,6 +341,111 @@ export function AboutScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <BottomSheet
+        visible={pickerVisible}
+        title={
+          availableUpdate
+            ? `选择更新版本 v${availableUpdate.version}`
+            : '选择更新版本'
+        }
+        onClose={() => setPickerVisible(false)}
+      >
+        {availableUpdate ? (
+          <View style={styles.pickerBox}>
+            {(
+              [
+                {
+                  key: 'full' as UpdateVariant,
+                  label: '完整版',
+                  desc: '内置测试音源与完整功能',
+                  size: availableUpdate.apkSize,
+                  available: Boolean(availableUpdate.apkUrl),
+                },
+                {
+                  key: 'lite' as UpdateVariant,
+                  label: '精简版',
+                  desc: '体积更小，适合主要用本地与插件音源',
+                  size: availableUpdate.liteApkSize,
+                  available: Boolean(availableUpdate.liteApkUrl),
+                },
+              ] as const
+            ).map(option => {
+              const selected = selectedVariant === option.key;
+              return (
+                <Pressable
+                  key={option.key}
+                  accessibilityRole="radio"
+                  accessibilityState={{
+                    selected,
+                    disabled: !option.available,
+                  }}
+                  accessibilityLabel={option.label}
+                  disabled={!option.available}
+                  onPress={() => setSelectedVariant(option.key)}
+                  style={({ pressed }) => [
+                    styles.pickerRow,
+                    {
+                      borderColor: selected
+                        ? colors.accent
+                        : colors.border,
+                      backgroundColor: selected
+                        ? colors.accentSoft
+                        : 'transparent',
+                      opacity: !option.available
+                        ? 0.4
+                        : pressed
+                          ? 0.7
+                          : 1,
+                    },
+                  ]}
+                >
+                  <View style={styles.pickerMain}>
+                    <View style={styles.pickerTitleRow}>
+                      <Text
+                        style={[
+                          styles.pickerTitle,
+                          { color: colors.text },
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.pickerSize,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        {option.available
+                          ? option.size
+                            ? `${formatMB(option.size)} MB`
+                            : '可下载'
+                          : '本次未提供'}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.pickerDesc,
+                        { color: colors.textMuted },
+                      ]}
+                    >
+                      {option.desc}
+                    </Text>
+                  </View>
+                  {selected ? (
+                    <Icon name="check" size={18} color={colors.accent} />
+                  ) : null}
+                </Pressable>
+              );
+            })}
+            <PrimaryButton
+              label={`下载${variantLabel(selectedVariant)}`}
+              compact
+              onPress={downloadSelectedVariant}
+            />
+          </View>
+        ) : null}
+      </BottomSheet>
 
       <ActionSheet
         visible={disclaimerVisible}
@@ -398,6 +541,26 @@ const styles = StyleSheet.create({
   ignoreButton: { alignItems: 'center', paddingVertical: space[6] },
   ignoreText: { fontSize: 14, fontWeight: '600' },
   releaseNotes: { fontSize: 13, lineHeight: 20 },
+  pickerBox: { gap: space[10], paddingBottom: space[10] },
+  pickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[10],
+    paddingHorizontal: space[14],
+    paddingVertical: space[14],
+    borderRadius: radius[16],
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  pickerMain: { flex: 1, gap: space[4] },
+  pickerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space[8],
+  },
+  pickerTitle: { fontSize: 16, fontWeight: '800' },
+  pickerSize: { fontSize: 13, fontWeight: '600' },
+  pickerDesc: { fontSize: 13, lineHeight: 19 },
   disclaimerBox: {
     borderRadius: radius[14],
     padding: space[12],

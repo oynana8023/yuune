@@ -39,8 +39,6 @@ import {
   pickNextLocalCandidate,
 } from './localPlayback';
 import { useLibrary } from '../library/LibraryProvider';
-import { pendingErrorCode } from '../import/pendingMatch';
-import { playTrackInOriginApp } from '../import/originLauncher';
 import { usePlugins } from '../plugins/PluginProvider';
 import { useSettings } from '../settings/SettingsProvider';
 import {
@@ -52,7 +50,11 @@ import {
 import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import { sanitizePlayerSession } from '../validation';
 import type { PlaybackStatus, RepeatMode, Track } from '../types';
-import { needsTrackResolution, nextRepeatMode } from './queue';
+import {
+  filterPlayableTracks,
+  needsTrackResolution,
+  nextRepeatMode,
+} from './queue';
 
 const MAX_PERSISTED_QUEUE = 200;
 /**
@@ -65,8 +67,6 @@ const PREPARE_WINDOW = 3;
 const PREFETCH_INITIAL_DELAY_MS = 750;
 /** 每预解析并追加一首后的间隔，保证用户随时点歌/搜索都能快速插队。 */
 const PREFETCH_PACE_MS = 500;
-/** 单轮播放里最多自动跳过多少首无源曲目（同时不超过歌单长度，避免整张歌单卡死） */
-const MAX_PENDING_AUTO_SKIP = 60;
 /** 音源风控 / 限流类错误：命中后停止继续预解析与换源，避免继续撞墙放大风控。 */
 const PLAY_RISK_ERROR_RE =
   /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit|暂时繁忙|受限/i;
@@ -134,12 +134,7 @@ const PlayerProgressContext = createContext<PlayerProgressValue | null>(null);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { settings, loaded: settingsLoaded } = useSettings();
-  const {
-    recordPlay,
-    recordListenTime,
-    resolvePendingTrack,
-    markPendingFailed,
-  } = useLibrary();
+  const { recordPlay, recordListenTime } = useLibrary();
   const { resolveTrack, findSourceCandidates } = usePlugins();
 
   const [sessionReady, setSessionReady] = useState(false);
@@ -192,8 +187,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
    * 自动跳过时排除它们，避免在几个坏文件之间无限循环；用户重新点歌时清空。
    */
   const failedLocalRef = useRef<Set<string>>(new Set());
-  /** 连续因「未找到可播放音源」自动跳过的待匹配曲目计数，成功播放后清零 */
-  const pendingSkipRef = useRef(0);
 
   const applyStatus = useCallback((next: PlaybackStatus) => {
     statusRef.current = next;
@@ -274,9 +267,25 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // 存储里的队列必须逐项校验：旧版本结构 / 被截断的条目会缺 duration 等字段，
       // 直接读取就会在恢复会话时抛 TypeError，整个 App 卡在启动画面
       const session = sanitizePlayerSession(raw);
-      const storedQueue = session.queue.slice(0, MAX_PERSISTED_QUEUE);
+      // 未匹配曲目不再进入播放队列：恢复旧会话时一并剔除，避免队列里残留灰歌
+      const rawQueue = session.queue;
+      const rawIdx = Math.min(
+        Math.max(session.index, 0),
+        Math.max(rawQueue.length - 1, 0),
+      );
+      const currentId = rawQueue[rawIdx]?.id;
+      const storedQueue = filterPlayableTracks(rawQueue).slice(
+        0,
+        MAX_PERSISTED_QUEUE,
+      );
       if (storedQueue.length > 0) {
-        const idx = Math.min(Math.max(session.index, 0), storedQueue.length - 1);
+        const matchedIdx = currentId
+          ? storedQueue.findIndex(track => track.id === currentId)
+          : -1;
+        const idx =
+          matchedIdx >= 0
+            ? matchedIdx
+            : Math.min(rawIdx, storedQueue.length - 1);
         applyQueue(storedQueue, idx);
         applyPosition(session.position);
         setDuration(storedQueue[idx].duration);
@@ -346,9 +355,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           );
           throw error;
         }
-        if (startTrack.source === 'pending') {
-          resolvePendingTrack(startTrack.id, startResolved);
-        }
       } else {
         startResolved = startTrack;
       }
@@ -356,7 +362,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       prepared[safeStart] = startResolved;
       return { tracks: prepared, startIndex: safeStart };
     },
-    [resolveTrack, resolvePendingTrack],
+    [resolveTrack],
   );
 
   /**
@@ -436,9 +442,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             break;
           }
           if (playable !== track) {
-            if (track.source === 'pending') {
-              resolvePendingTrack(track.id, playable);
-            }
             const latest =
               queueRef.current[nextIndex]?.id === track.id
                 ? queueRef.current.map((item, i) =>
@@ -461,7 +464,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [applyQueue, resolveTrack, resolvePendingTrack],
+    [applyQueue, resolveTrack],
   );
 
   /** 把原生队列下标映射回 App 全量队列下标（优先按 mediaId 校准，避免任何边界错位）。 */
@@ -527,10 +530,32 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       tracks: Track[],
       startIndex = 0,
       startPositionMs = 0,
-      options?: { keepFailed?: boolean; autoSkip?: boolean },
+      options?: { keepFailed?: boolean },
     ) => {
       if (tracks.length === 0) {
         return;
+      }
+      // 未匹配曲目（source === 'pending'）不再在播放时按需搜索，也不跳转第三方 App：
+      // 直接从播放队列里剔除并自动跳过，只保留已匹配可播放的曲目。
+      const requestedIndex = Math.min(Math.max(startIndex, 0), tracks.length - 1);
+      const requestedTrack = tracks[requestedIndex];
+      const playableTracks = filterPlayableTracks(tracks);
+      if (playableTracks.length === 0) {
+        showNotice('列表里还没有已匹配的可播放歌曲');
+        return;
+      }
+      let safeStart = requestedTrack
+        ? playableTracks.findIndex(track => track.id === requestedTrack.id)
+        : -1;
+      if (safeStart < 0) {
+        // 点到未匹配曲目：顺延到它后面第一首已匹配曲目，后面没有则从头开始
+        const nextPlayable = tracks
+          .slice(requestedIndex + 1)
+          .find(track => track.source !== 'pending');
+        const found = nextPlayable
+          ? playableTracks.findIndex(track => track.id === nextPlayable.id)
+          : -1;
+        safeStart = found >= 0 ? found : 0;
       }
       // 令牌自增：只有最后一次 playTracks 调用有权落地播放状态
       const requestId = playRequestRef.current + 1;
@@ -540,41 +565,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (!options?.keepFailed) {
         failedLocalRef.current = new Set();
       }
-      const autoSkip = Boolean(options?.autoSkip);
-      let safeStart = Math.min(Math.max(startIndex, 0), tracks.length - 1);
-      // 自动跳过：已经确认无源的曲目直接略过，不重复搜索；全跳完就停下提示
-      if (autoSkip) {
-        while (
-          safeStart < tracks.length &&
-          tracks[safeStart].source === 'pending' &&
-          tracks[safeStart].matchFailedAt
-        ) {
-          safeStart += 1;
-        }
-        if (safeStart >= tracks.length) {
-          applyStatus('paused');
-          showNotice('后面几首均未找到可播放音源，点单曲可用原平台播放');
-          return;
-        }
-      }
-      const startTrackForLog = tracks[safeStart];
-      // 用户主动点击「已确认无源」的曲目：不再重复搜索，直接唤起导入来源的官方 App 播放。
-      // 自动跳过流程不会走这里（autoSkip=true），避免播整张歌单时跳去外部 App。
-      if (
-        !autoSkip &&
-        startTrackForLog.source === 'pending' &&
-        startTrackForLog.matchFailedAt
-      ) {
-        const origin = await playTrackInOriginApp(startTrackForLog);
-        if (origin) {
-          applyQueue(tracks, safeStart);
-          applyPosition(0);
-          setDuration(startTrackForLog.duration || 0);
-          applyStatus('paused');
-          showNotice(origin.notice);
-          return;
-        }
-      }
+      const startTrackForLog = playableTracks[safeStart];
       // 立即把界面切到用户点的这首歌（解析需要 1~2 秒，旧实现会在这段时间继续显示上一首，
       // 快速进播放页时看到的就是「最开始点的歌」）；旧音频同时暂停，避免声画不同步。
       nativeLoadedRef.current = false;
@@ -582,7 +573,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       nativeCountRef.current = 0;
       extendTokenRef.current += 1;
       extendingRef.current = false;
-      applyQueue(tracks, safeStart);
+      applyQueue(playableTracks, safeStart);
       applyPosition(0);
       setDuration(startTrackForLog.duration || 0);
       applyStatus('loading');
@@ -597,10 +588,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       logInfo(
         'Play/request',
-        `#${requestId} 播放请求 index=${safeStart}/${tracks.length} | ${describeTrack(startTrackForLog)}`,
+        `#${requestId} 播放请求 index=${safeStart}/${playableTracks.length} | ${describeTrack(startTrackForLog)}`,
       );
       try {
-        const prepared = await prepareQueue(tracks, safeStart);
+        const prepared = await prepareQueue(playableTracks, safeStart);
         // 解析是异步的，期间用户可能又点了别的歌；过期请求直接丢弃
         if (playRequestRef.current !== requestId) {
           return;
@@ -624,7 +615,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // 原生队列只提交「起始曲目」这一项已解析项，后续由 extendNativeQueue 顺序追加，
         // 保证原生下标与 App 全量队列下标始终一一对应（原生 index 0 == App startIndex）。
         await playerPlayQueue([startTrack], 0, true, startPosition);
-        pendingSkipRef.current = 0;
         logInfo(
           'Play/request',
           `#${requestId} 已提交原生播放窗口 base=${prepared.startIndex} position=${startPosition} | ${describeTrack(startTrack)}`,
@@ -658,45 +648,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           `#${requestId} 播放请求失败 | ${describeTrack(startTrackForLog)}`,
           error,
         );
-        // 待匹配曲目在所有音源里都找不到时自动跳到下一首，避免整张歌单卡在一首没源的歌上；
-        // 连续多首都失败就停下并说明，避免一口气发出大量搜索请求。
-        if (
-          startTrackForLog?.source === 'pending' &&
-          pendingErrorCode(error) === 'PENDING_NOT_FOUND'
-        ) {
-          // 给这首打上「未找到音源」标记，列表里能区分没找过的和确认无源的
-          markPendingFailed(startTrackForLog.id);
-          const markedTracks = tracks.map((item, i) =>
-            i === safeStart ? { ...item, matchFailedAt: Date.now() } : item,
-          );
-          const nextIndex = safeStart + 1;
-          const attempt = pendingSkipRef.current + 1;
-          const maxSkip = Math.min(tracks.length, MAX_PENDING_AUTO_SKIP);
-          if (nextIndex < tracks.length && attempt <= maxSkip) {
-            pendingSkipRef.current = attempt;
-            logWarn(
-              'Play/recover',
-              `待匹配曲目未找到音源，自动跳下一首 index=${safeStart} -> ${nextIndex} | ${describeTrack(startTrackForLog)}`,
-            );
-            if (attempt === 1) {
-              showNotice('未找到可播放音源，已自动跳过，点单曲可用原平台播放');
-            }
-            // keepFailed + autoSkip：后续已标记失败的曲目直接略过，不重复搜索、不跳去外部 App
-            void playTracks(markedTracks, nextIndex, 0, {
-              keepFailed: true,
-              autoSkip: true,
-            });
-            return;
-          }
-          pendingSkipRef.current = 0;
-          if (attempt > maxSkip) {
-            showNotice(
-              `连续 ${maxSkip} 首未找到可播放音源，已停止自动跳过；点单曲可用原平台播放`,
-            );
-          } else {
-            showNotice('这首歌未找到可播放音源，点单曲可用原平台播放');
-          }
-        }
         nativeLoadedRef.current = false;
         nativeBaseRef.current = -1;
         nativeCountRef.current = 0;
@@ -709,7 +660,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       applyQueue,
       applyStatus,
       extendNativeQueue,
-      markPendingFailed,
       prepareQueue,
       showNotice,
     ],
@@ -863,15 +813,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const playNext = useCallback(
     async (track: Track) => {
+      if (track.source === 'pending') {
+        showNotice('未匹配歌曲暂不可播放，可先重新匹配音源或移除');
+        return;
+      }
       let playable = track;
       if (needsTrackResolution(track)) {
         try {
           playable = await resolveTrack(track);
           if (!playable.uri) {
             throw new Error('未解析到可播放地址');
-          }
-          if (track.source === 'pending') {
-            resolvePendingTrack(track.id, playable);
           }
         } catch (error) {
           showNotice(
@@ -907,7 +858,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       showNotice('已加入下一首');
     },
-    [applyQueue, playTracks, resolvePendingTrack, resolveTrack, showNotice],
+    [applyQueue, playTracks, resolveTrack, showNotice],
   );
 
   const removeFromQueue = useCallback(

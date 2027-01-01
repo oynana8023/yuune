@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,13 +11,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   groupTracksByMatch,
   summarizeMatch,
-  type BatchMatchProgress,
-  type BatchMatchResult,
 } from '../../core/import/batchMatch';
 import { buildPlaylistSections, type MatchFilter } from './sections';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { withAlpha } from '../../design/color';
+import { floatingIcon, floatingText } from '../../design/floatingText';
 import { ActionSheet } from '../../design/components/ActionSheet';
 import { BottomSheet } from '../../design/components/BottomSheet';
 import { Cover } from '../../design/components/Cover';
@@ -38,32 +37,30 @@ interface PlaylistScreenProps {
 
 export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
   const { colors, mode } = useTheme();
+  const textGlow = floatingText(mode);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { playlists, renamePlaylist, deletePlaylist, batchMatchPlaylist } =
-    useLibrary();
-  const { playTrack, currentTrack, status } = usePlayer();
+  const {
+    playlists,
+    renamePlaylist,
+    deletePlaylist,
+    removeUnmatchedTracks,
+    matchJob,
+    matchResult,
+    startBatchMatch,
+    cancelBatchMatch,
+    clearMatchResult,
+  } = useLibrary();
+  const { playTrack, currentTrack, status, showNotice } = usePlayer();
   const { openTrackMenu } = useTrackMenu();
   const [menuVisible, setMenuVisible] = useState(false);
   const [renameVisible, setRenameVisible] = useState(false);
-  // 删除歌单不可恢复，先走一次确认弹层再执行
+  // 删除 / 清除不可恢复，先走一次确认弹层再执行
   const [deleteVisible, setDeleteVisible] = useState(false);
+  const [clearVisible, setClearVisible] = useState(false);
   const [filter, setFilter] = useState<MatchFilter>('all');
-  const [matchProgress, setMatchProgress] = useState<BatchMatchProgress | null>(
-    null,
-  );
-  const [matchResult, setMatchResult] = useState<BatchMatchResult | null>(null);
-  const [resultVisible, setResultVisible] = useState(false);
-  const abortRef = useRef(false);
-  // 离开歌单页时停止仍在后台跑的批量匹配，避免继续请求音源
-  useEffect(() => {
-    return () => {
-      abortRef.current = true;
-    };
-  }, []);
+
   const playing = status === 'playing' || status === 'buffering';
-  const shadowStyle =
-    mode === 'dark' ? { shadowOpacity: 0.42 } : { shadowOpacity: 0.1 };
 
   const playlist = playlists.find(item => item.id === playlistId);
 
@@ -89,36 +86,41 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
   }
 
   const list = playlist.tracks;
-  const coverTrack = list[0];
+  const coverTrack = list.find(track => track.artworkUri) ?? list[0];
   const summary = summarizeMatch(list);
   const { unmatched } = groupTracksByMatch(list);
-  const matching = matchProgress !== null;
+  const activeJob = matchJob?.playlistId === playlist.id ? matchJob : null;
+  const matching = Boolean(activeJob);
+  const progress = activeJob?.progress ?? null;
+  const activeResult =
+    matchResult?.playlistId === playlist.id ? matchResult : null;
+  const resultVisible = Boolean(activeResult);
+  const firstPlayable = list.find(track => track.source !== 'pending');
 
   const sections = buildPlaylistSections(list, filter);
 
-  const startBatchMatch = async () => {
+  const startMatching = () => {
     if (matching || summary.unmatched === 0) {
       return;
     }
-    abortRef.current = false;
-    setMatchResult(null);
-    setMatchProgress({
-      done: 0,
-      total: summary.unmatched,
-      matched: 0,
-      failed: 0,
-      currentTitle: '',
-    });
-    const result = await batchMatchPlaylist(
-      playlist.id,
-      progress => {
-        setMatchProgress(progress);
-      },
-      () => abortRef.current,
-    );
-    setMatchProgress(null);
-    setMatchResult(result);
-    setResultVisible(true);
+    void startBatchMatch(playlist.id);
+  };
+
+  const handlePlayAll = () => {
+    if (!firstPlayable) {
+      showNotice('歌单里还没有已匹配的歌曲');
+      return;
+    }
+    void playTrack(firstPlayable, list);
+  };
+
+  const handleTrackPress = (track: (typeof list)[number]) => {
+    // 未匹配曲目不播放、不自动跳第三方 App：灰显提示，由用户主动重新匹配或移除
+    if (track.source === 'pending') {
+      showNotice('未匹配歌曲暂不可播放，点右侧「⋯」可重新匹配或移除');
+      return;
+    }
+    void playTrack(track, list);
   };
 
   const cardTintInk = colors.accent;
@@ -137,14 +139,15 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
           {
             backgroundColor: active
               ? withAlpha(cardTintInk, mode === 'dark' ? 0.28 : 0.16)
-              : colors.surfaceAlt,
-            borderColor: active ? cardTintInk : 'transparent',
+              : 'transparent',
+            borderColor: active ? cardTintInk : colors.border,
           },
         ]}
       >
         <Text
           style={[
             styles.filterText,
+            textGlow,
             { color: active ? cardTintInk : colors.textMuted },
           ]}
         >
@@ -173,16 +176,14 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
             onPress={() => setMenuVisible(true)}
             style={({ pressed }) => [
               styles.moreButton,
+              floatingIcon(mode),
               {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                shadowColor: colors.shadow,
-                ...shadowStyle,
+                opacity: pressed ? 0.55 : 1,
                 transform: [{ scale: pressed ? 0.9 : 1 }],
               },
             ]}
           >
-            <Icon name="more" size={18} color={colors.text} />
+            <Icon name="more" size={21} color={colors.text} />
           </Pressable>
         }
       />
@@ -202,7 +203,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
           keyExtractor={item => item.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
-          extraData={`${currentTrack?.id ?? ''}|${filter}|${list.length}|${summary.matched}|${summary.unmatched}|${matching}`}
+          extraData={`${currentTrack?.id ?? ''}|${filter}|${list.length}|${summary.matched}|${summary.unmatched}|${matching}|${progress?.done ?? 0}`}
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <EmptyState icon="disc" title="这个分组暂时没有歌曲" />
@@ -210,25 +211,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
           }
           ListHeaderComponent={
             <View style={styles.headerStack}>
-              <View
-                style={[
-                  styles.heroCard,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                    shadowColor: colors.shadow,
-                    ...shadowStyle,
-                  },
-                ]}
-              >
-                <View pointerEvents="none" style={styles.heroDecor}>
-                  <View
-                    style={[
-                      styles.heroBlob,
-                      { backgroundColor: colors.accentSoft },
-                    ]}
-                  />
-                </View>
+              <View style={styles.heroRow}>
                 <View
                   style={[
                     styles.heroCoverWrap,
@@ -242,29 +225,33 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
                   <Cover
                     uri={coverTrack?.artworkUri}
                     title={playlist.name}
-                    size={104}
-                    borderRadius={radius[28]}
+                    size={86}
+                    borderRadius={radius[24]}
                   />
                 </View>
                 <View style={styles.heroInfo}>
                   <PrimaryButton
                     label="播放全部"
                     compact
-                    onPress={() => {
-                      void playTrack(list[0], list);
-                    }}
+                    onPress={handlePlayAll}
                   />
                   <Text
-                    style={[styles.heroStat, { color: colors.textMuted }]}
+                    style={[
+                      styles.heroStat,
+                      textGlow,
+                      { color: colors.textMuted },
+                    ]}
                     numberOfLines={2}
                   >
                     已匹配 {summary.matched} 首 · 未匹配 {summary.unmatched} 首
-                    {summary.failed > 0 ? `（${summary.failed} 首确认无源）` : ''}
+                    {summary.failed > 0
+                      ? `（${summary.failed} 首确认无源）`
+                      : ''}
                   </Text>
                 </View>
               </View>
 
-              {summary.unmatched > 0 || matching ? (
+              {matching && progress ? (
                 <View
                   style={[
                     styles.matchCard,
@@ -274,83 +261,57 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
                     },
                   ]}
                 >
-                  {matching && matchProgress ? (
-                    <>
-                      <View style={styles.matchRow}>
-                        <ActivityIndicator size="small" color={colors.accent} />
-                        <Text
-                          style={[styles.matchTitle, { color: colors.text }]}
-                        >
-                          正在匹配 {matchProgress.done} / {matchProgress.total}
-                        </Text>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="取消一键匹配"
-                          onPress={() => {
-                            abortRef.current = true;
-                          }}
-                          style={styles.cancelLink}
-                        >
-                          <Text
-                            style={[
-                              styles.cancelText,
-                              { color: colors.accent },
-                            ]}
-                          >
-                            取消
-                          </Text>
-                        </Pressable>
-                      </View>
-                      <View
-                        style={[
-                          styles.progressTrack,
-                          { backgroundColor: colors.surfaceAlt },
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.progressFill,
-                            {
-                              backgroundColor: colors.accent,
-                              width: `${
-                                matchProgress.total > 0
-                                  ? Math.round(
-                                      (matchProgress.done /
-                                        matchProgress.total) *
-                                        100,
-                                    )
-                                  : 0
-                              }%`,
-                            },
-                          ]}
-                        />
-                      </View>
+                  <View style={styles.matchRow}>
+                    <ActivityIndicator size="small" color={colors.accent} />
+                    <Text
+                      style={[styles.matchTitle, { color: colors.text }]}
+                    >
+                      正在匹配 {progress.done} / {progress.total}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="取消一键匹配"
+                      onPress={cancelBatchMatch}
+                      style={styles.cancelLink}
+                    >
                       <Text
-                        style={[styles.matchHint, { color: colors.textMuted }]}
-                        numberOfLines={1}
+                        style={[styles.cancelText, { color: colors.accent }]}
                       >
-                        成功 {matchProgress.matched} · 无源 {matchProgress.failed}
-                        {matchProgress.currentTitle
-                          ? ` · ${matchProgress.currentTitle}`
-                          : ''}
+                        取消
                       </Text>
-                    </>
-                  ) : (
-                    <View style={styles.matchRow}>
-                      <Icon name="sparkle" size={18} color={colors.accent} />
-                      <Text
-                        style={[styles.matchTitle, { color: colors.text }]}
-                        numberOfLines={1}
-                      >
-                        还有 {summary.unmatched} 首未完成匹配
-                      </Text>
-                      <PrimaryButton
-                        label="一键匹配"
-                        compact
-                        onPress={() => void startBatchMatch()}
-                      />
-                    </View>
-                  )}
+                    </Pressable>
+                  </View>
+                  <View
+                    style={[
+                      styles.progressTrack,
+                      { backgroundColor: colors.surfaceAlt },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.progressFill,
+                        {
+                          backgroundColor: colors.accent,
+                          width: `${
+                            progress.total > 0
+                              ? Math.round(
+                                  (progress.done / progress.total) * 100,
+                                )
+                              : 0
+                          }%`,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text
+                    style={[styles.matchHint, { color: colors.textMuted }]}
+                    numberOfLines={2}
+                  >
+                    成功 {progress.matched} · 无源 {progress.failed} · 可退出本页或熄屏，后台会继续匹配
+                    {progress.currentTitle
+                      ? ` · ${progress.currentTitle}`
+                      : ''}
+                  </Text>
                 </View>
               ) : null}
 
@@ -376,9 +337,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
                 index={Math.max(index, 0)}
                 active={currentTrack?.id === track.id}
                 playing={playing}
-                onPress={() => {
-                  void playTrack(track, list);
-                }}
+                onPress={() => handleTrackPress(track)}
                 onMore={() => openTrackMenu(track, { playlistId: playlist.id })}
               />
             );
@@ -395,10 +354,24 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
             ? [
                 {
                   label: `一键匹配未匹配曲目（${summary.unmatched}）`,
-                  onPress: () => {
-                    setMenuVisible(false);
-                    void startBatchMatch();
-                  },
+                  onPress: startMatching,
+                },
+              ]
+            : []),
+          ...(matching
+            ? [
+                {
+                  label: '停止后台匹配',
+                  onPress: cancelBatchMatch,
+                },
+              ]
+            : []),
+          ...(summary.unmatched > 0 && !matching
+            ? [
+                {
+                  label: `清除未匹配歌曲（${summary.unmatched}）`,
+                  danger: true,
+                  onPress: () => setClearVisible(true),
                 },
               ]
             : []),
@@ -425,6 +398,24 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
       />
 
       <ActionSheet
+        visible={clearVisible}
+        title={`清除 ${summary.unmatched} 首未匹配歌曲`}
+        onClose={() => setClearVisible(false)}
+        actions={[
+          {
+            label: '确认清除（不可恢复）',
+            danger: true,
+            onPress: () => {
+              const removed = removeUnmatchedTracks(playlist.id);
+              setFilter('all');
+              showNotice(`已清除 ${removed} 首未匹配歌曲`);
+            },
+          },
+          { label: '取消', onPress: () => {} },
+        ]}
+      />
+
+      <ActionSheet
         visible={deleteVisible}
         title={`删除「${playlist.name}」`}
         onClose={() => setDeleteVisible(false)}
@@ -444,18 +435,18 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
       <BottomSheet
         visible={resultVisible}
         title="一键匹配结果"
-        onClose={() => setResultVisible(false)}
+        onClose={clearMatchResult}
       >
         <View style={styles.resultBox}>
           <Text style={[styles.resultHeadline, { color: colors.text }]}>
-            成功 {matchResult?.matchedIds.length ?? 0} 首 · 未匹配{' '}
-            {matchResult?.failedIds.length ?? 0} 首
+            成功 {activeResult?.result.matchedIds.length ?? 0} 首 · 未匹配{' '}
+            {activeResult?.result.failedIds.length ?? 0} 首
           </Text>
-          {matchResult?.searchFailed ? (
+          {activeResult?.result.searchFailed ? (
             <Text style={[styles.resultNote, { color: colors.danger }]}>
               音源请求失败，已停止本轮匹配；请检查网络后重试
             </Text>
-          ) : matchResult?.aborted ? (
+          ) : activeResult?.result.aborted ? (
             <Text style={[styles.resultNote, { color: colors.textMuted }]}>
               已取消
             </Text>
@@ -486,7 +477,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
             disabled={unmatched.length === 0}
             onPress={() => {
               setFilter('unmatched');
-              setResultVisible(false);
+              clearMatchResult();
             }}
           />
         </View>
@@ -506,49 +497,22 @@ const styles = StyleSheet.create({
   moreButton: {
     width: 38,
     height: 38,
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
   },
   content: {
     paddingHorizontal: space[20],
     paddingBottom: space[32],
   },
   headerStack: { gap: space[10] },
-  heroCard: {
+  heroRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: space[8],
-    padding: space[16],
-    borderRadius: radius[28],
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 9 },
-    elevation: 8,
-  },
-  heroDecor: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: radius[28],
-    overflow: 'hidden',
-  },
-  heroBlob: {
-    position: 'absolute',
-    width: 190,
-    height: 190,
-    borderRadius: 95,
-    top: -110,
-    right: -60,
+    paddingVertical: space[4],
   },
   heroCoverWrap: {
-    borderRadius: radius[28],
+    borderRadius: radius[24],
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
     elevation: 8,
@@ -574,7 +538,7 @@ const styles = StyleSheet.create({
     gap: space[8],
   },
   matchTitle: { flex: 1, fontSize: 14, fontWeight: '700' },
-  matchHint: { fontSize: 13 },
+  matchHint: { fontSize: 13, lineHeight: 18 },
   cancelLink: { paddingHorizontal: space[6], paddingVertical: space[4] },
   cancelText: { fontSize: 13, fontWeight: '600' },
   progressTrack: {

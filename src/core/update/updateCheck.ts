@@ -3,31 +3,39 @@ export const UPDATE_CHECK_INTERVAL_DAYS = 7;
 export const UPDATE_API_URL =
   'https://api.github.com/repos/oynana8023/yuune/releases/latest';
 
+export interface ReleaseAsset {
+  url: string;
+  /** 资产字节数；GitHub API 未提供时为 null */
+  size: number | null;
+}
+
 export interface ReleaseInfo {
   version: string;
   url: string;
   notes: string;
   /** 应用内更新用的完整版 APK 直链；Release 未附 APK 时为 null */
   apkUrl: string | null;
+  /** 精简版 APK 直链；Release 未附精简版时为 null */
+  liteApkUrl: string | null;
+  /** 完整版 / 精简版 APK 大小（字节），用于版本选择弹层展示 */
+  apkSize: number | null;
+  liteApkSize: number | null;
 }
 
-/**
- * 从 Release 资产里挑出应用内更新可用的完整版 APK 直链。
- * 优先精确匹配 yuune-v{version}-local.apk，其次任意不带 lite 的 APK 资产。
- */
-export function pickApkAssetUrl(
-  assets: unknown,
-  version: string,
-): string | null {
+export interface ApkAssetVariants {
+  full: ReleaseAsset | null;
+  lite: ReleaseAsset | null;
+}
+
+interface RawAsset extends ReleaseAsset {
+  name: string;
+}
+
+function collectApkAssets(assets: unknown): RawAsset[] {
   if (!Array.isArray(assets)) {
-    return null;
+    return [];
   }
-  const normalized = version.trim().replace(/^v/i, '');
-  interface Asset {
-    name: string;
-    url: string;
-  }
-  const list: Asset[] = [];
+  const list: RawAsset[] = [];
   for (const item of assets) {
     if (!item || typeof item !== 'object') {
       continue;
@@ -35,24 +43,64 @@ export function pickApkAssetUrl(
     const raw = item as Record<string, unknown>;
     const name = String(raw.name ?? '').trim();
     const url = String(raw.browser_download_url ?? raw.url ?? '').trim();
-    if (name.toLowerCase().endsWith('.apk') && url) {
-      list.push({ name, url });
+    if (!name.toLowerCase().endsWith('.apk') || !url) {
+      continue;
     }
+    const rawSize = Number(raw.size);
+    list.push({
+      name,
+      url,
+      size: Number.isFinite(rawSize) && rawSize > 0 ? rawSize : null,
+    });
   }
+  return list;
+}
+
+/**
+ * 从 Release 资产里同时挑出完整版与精简版 APK。
+ * 完整版优先精确匹配 yuune-v{version}-local.apk，其次任意不带 lite 的 APK；
+ * 精简版优先精确匹配 yuune-v{version}-local-lite.apk，其次任意带 lite 的 APK。
+ */
+export function pickApkAssetVariants(
+  assets: unknown,
+  version: string,
+): ApkAssetVariants {
+  const list = collectApkAssets(assets);
   if (list.length === 0) {
-    return null;
+    return { full: null, lite: null };
   }
-  const exact = list.find(
-    asset =>
-      asset.name.toLowerCase() ===
-        `yuune-v${normalized}-local.apk`.toLowerCase() ||
-      asset.name.toLowerCase() === `yuune-${normalized}-local.apk`.toLowerCase(),
-  );
-  if (exact) {
-    return exact.url;
-  }
-  const full = list.find(asset => !asset.name.toLowerCase().includes('lite'));
-  return full ? full.url : null;
+  const normalized = version.trim().replace(/^v/i, '').toLowerCase();
+  const findExact = (suffix: string) =>
+    list.find(asset => {
+      const name = asset.name.toLowerCase();
+      return (
+        name === `yuune-v${normalized}-local${suffix}.apk` ||
+        name === `yuune-${normalized}-local${suffix}.apk`
+      );
+    });
+  const full =
+    findExact('') ??
+    list.find(asset => !asset.name.toLowerCase().includes('lite')) ??
+    null;
+  const lite =
+    findExact('-lite') ??
+    list.find(asset => asset.name.toLowerCase().includes('lite')) ??
+    null;
+  return {
+    full: full ? { url: full.url, size: full.size } : null,
+    lite: lite ? { url: lite.url, size: lite.size } : null,
+  };
+}
+
+/**
+ * 兼容旧调用：只取完整版 APK 直链。
+ * 优先精确匹配 yuune-v{version}-local.apk，其次任意不带 lite 的 APK 资产。
+ */
+export function pickApkAssetUrl(
+  assets: unknown,
+  version: string,
+): string | null {
+  return pickApkAssetVariants(assets, version).full?.url ?? null;
 }
 
 export interface UpdateState {
@@ -204,8 +252,16 @@ export function parseLatestRelease(
   const url =
     String(raw.html_url ?? raw.url ?? '').trim() || fallbackUrl;
   const notes = String(raw.body ?? raw.notes ?? '').trim();
-  const apkUrl =
-    pickApkAssetUrl(raw.assets, version) ||
-    (url.toLowerCase().endsWith('.apk') ? url : null);
-  return { version, url, notes, apkUrl };
+  const variants = pickApkAssetVariants(raw.assets, version);
+  const directApk = url.toLowerCase().endsWith('.apk') ? url : null;
+  const apkUrl = variants.full?.url ?? directApk;
+  return {
+    version,
+    url,
+    notes,
+    apkUrl,
+    liteApkUrl: variants.lite?.url ?? null,
+    apkSize: variants.full?.size ?? null,
+    liteApkSize: variants.lite?.size ?? null,
+  };
 }

@@ -398,7 +398,8 @@ describe('导入页体验：剪贴板填入与匹配进度', () => {
     expect(plugins).toContain('matchPendingTrack');
     expect(plugins).toContain('播放时按需匹配成功');
     const player = readFileSync('src/core/player/PlayerProvider.tsx', 'utf-8');
-    expect(player).toContain('resolvePendingTrack');
+    expect(player).toContain('filterPlayableTracks');
+    expect(player).not.toContain('playTrackInOriginApp');
     const library = readFileSync('src/core/library/LibraryProvider.tsx', 'utf-8');
     expect(library).toContain('createPlaylistWithTracks');
     expect(library).toContain('resolvePendingTrack');
@@ -947,15 +948,18 @@ describe('播放时按需匹配', () => {
     expect(pendingErrorCode(null)).toBeUndefined();
   });
 
-  it('待匹配曲目找不到音源时自动跳下一首，连续失败达上限后停止', () => {
+  it('未匹配曲目从播放队列过滤并自动跳过，不在播放时搜索或跳第三方', () => {
     const { readFileSync } = require('fs');
+    const queue = readFileSync('src/core/player/queue.ts', 'utf-8');
+    expect(queue).toContain('export function filterPlayableTracks');
+    expect(queue).toContain("track.source !== 'pending'");
     const player = readFileSync(
       'src/core/player/PlayerProvider.tsx',
       'utf-8',
     );
-    expect(player).toContain('MAX_PENDING_AUTO_SKIP');
-    expect(player).toContain('未找到可播放音源，已自动跳过');
-    expect(player).toContain("startTrackForLog?.source === 'pending'");
+    expect(player).toContain('filterPlayableTracks(tracks)');
+    expect(player).not.toContain('playTrackInOriginApp(startTrackForLog)');
+    expect(player).not.toContain("startTrackForLog?.source === 'pending'");
   });
 
   it('搜索异常时安全返回 null', async () => {
@@ -969,11 +973,13 @@ describe('播放时按需匹配', () => {
     ).toBeNull();
   });
 
-  it('待匹配曲目有「待匹配」徽标，解析期间播放键显示加载态', () => {
+  it('未匹配曲目整行灰显并带「未匹配 / 无音源」徽标，解析期间播放键显示加载态', () => {
     const { readFileSync } = require('fs');
     const row = readFileSync('src/design/components/TrackRow.tsx', 'utf-8');
     expect(row).toContain("track.source === 'pending'");
-    expect(row).toContain("'未找到音源'");
+    expect(row).toContain("'无音源'");
+    expect(row).toContain("'未匹配'");
+    expect(row).toContain('accessibilityState={{ disabled: pending }}');
     expect(row).toContain("track.matchFailedAt");
     const stage = readFileSync(
       'src/features/player/PlayerStageThemes.tsx',
@@ -986,13 +992,17 @@ describe('播放时按需匹配', () => {
     expect(mini).toContain("loading ? '正在加载'");
   });
 
-  it('播放失败流程按错误码判断，不再比对中文文案', () => {
+  it('匹配失败流程按错误码判断，不再比对中文文案', () => {
     const { readFileSync } = require('fs');
+    const library = readFileSync(
+      'src/core/library/LibraryProvider.tsx',
+      'utf-8',
+    );
+    expect(library).toContain("pendingErrorCode(error) === 'PENDING_SEARCH_FAILED'");
     const player = readFileSync(
       'src/core/player/PlayerProvider.tsx',
       'utf-8',
     );
-    expect(player).toContain("pendingErrorCode(error) === 'PENDING_NOT_FOUND'");
     expect(player).not.toContain("message === '未找到可播放音源'");
     const plugins = readFileSync(
       'src/core/plugins/PluginProvider.tsx',
@@ -1044,13 +1054,12 @@ describe('播放时按需匹配', () => {
     expect(chosen?.duration).toBe(242000);
   });
 
-  it('匹配失败后列表显示「未找到音源」，成功回填后恢复音源曲目', () => {
+  it('批量匹配失败后标记无源，列表灰显；成功回填后恢复音源曲目', () => {
     const { readFileSync } = require('fs');
-    const player = readFileSync('src/core/player/PlayerProvider.tsx', 'utf-8');
-    expect(player).toContain('markPendingFailed(startTrackForLog.id)');
     const library = readFileSync('src/core/library/LibraryProvider.tsx', 'utf-8');
-    expect(library).toContain('markPendingFailed');
+    expect(library).toContain('markPendingFailed(track.id)');
     expect(library).toContain('matchFailedAt: Date.now()');
+    expect(library).toContain('resolvePendingTrack(track.id, resolved)');
   });
 
   it('导入时保存原平台来源，应用内无源时可一键唤起原平台播放', () => {

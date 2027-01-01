@@ -138,8 +138,11 @@ describe('原平台兜底播放', () => {
     expect(manifest).toContain('com.netease.cloudmusic');
     expect(manifest).toContain('cn.kuwo.player');
 
+    // 播放失败不再自动跳转第三方浏览器：未匹配曲目只灰显并跳过，原平台入口仅保留在用户主动打开的菜单里
     const player = readFileSync('src/core/player/PlayerProvider.tsx', 'utf-8');
-    expect(player).toContain('playTrackInOriginApp(startTrackForLog)');
-    expect(player).toContain('autoSkip: true');
+    expect(player).not.toContain('playTrackInOriginApp');
+    expect(player).not.toContain('autoSkip');
+    const menu = readFileSync('src/features/track/TrackMenuProvider.tsx', 'utf-8');
+    expect(menu).toContain('playTrackInOriginApp(targetTrack)');
   });
 });

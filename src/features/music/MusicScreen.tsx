@@ -37,6 +37,7 @@ export function MusicScreen() {
     recentTracks,
     playlists,
     refreshLibrary,
+    matchJob,
   } = useLibrary();
   const { currentTrack, status, playTrack, togglePlay } = usePlayer();
 
@@ -465,7 +466,9 @@ export function MusicScreen() {
                   <Text
                     style={[styles.recentArtist, textGlow, { color: colors.textMuted }]}
                   >
-                    {playlist.tracks.length} 首
+                    {matchJob?.playlistId === playlist.id
+                      ? `匹配中 ${matchJob.progress.done}/${matchJob.progress.total}`
+                      : `${playlist.tracks.length} 首`}
                   </Text>
                 </Pressable>
               ))}

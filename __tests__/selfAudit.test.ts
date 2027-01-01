@@ -141,6 +141,9 @@ describe('更新检测结果合并：网络失败不清空已缓存的新版本'
     url: 'https://example.com/release',
     notes: '',
     apkUrl: 'https://example.com/app.apk',
+    liteApkUrl: 'https://example.com/app-lite.apk',
+    apkSize: 40000000,
+    liteApkSize: 22000000,
   };
   const cached = {
     ...DEFAULT_UPDATE_STATE,
@@ -237,13 +240,15 @@ describe('音源沙箱重建后的自动重载重试', () => {
 });
 
 describe('本轮审计修复的代码契约', () => {
-  it('一键匹配取消按钮真正传入 shouldAbort，且离开页面自动停止', () => {
+  it('一键匹配升级为全局后台任务：取消生效，离开页面不再中断', () => {
     const library = read('src/core/library/LibraryProvider.tsx');
-    expect(library).toContain('shouldAbort?: () => boolean');
-    expect(library).toContain('{ onProgress, shouldAbort }');
+    expect(library).toContain('shouldAbort: () =>');
+    expect(library).toContain('matchAbortRef.current || matchRunIdRef.current !== runId');
+    expect(library).toContain('startMatchKeepAlive');
+    expect(library).toContain('stopMatchKeepAlive');
     const playlist = read('src/features/playlist/PlaylistScreen.tsx');
-    expect(playlist).toContain('() => abortRef.current');
-    expect(playlist).toContain('abortRef.current = true');
+    expect(playlist).toContain('cancelBatchMatch');
+    expect(playlist).not.toContain('return () => {\n      abortRef.current = true;');
   });
 
   it('会话恢复与歌单/收藏/记录恢复统一走运行时校验', () => {

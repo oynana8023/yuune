@@ -29,6 +29,9 @@ import {
   requestAudioPermission,
   requestNotificationPermission,
   scanAudio,
+  startMatchKeepAlive,
+  updateMatchKeepAlive,
+  stopMatchKeepAlive,
   type NativeAudioFile,
 } from '../../native/bridge';
 import { clearStoredData, loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
@@ -43,6 +46,20 @@ import type { PlayEvent, Playlist, Track } from '../types';
 interface LibraryData {
   favorites: Track[];
   playlists: Playlist[];
+}
+
+/** 正在后台执行的歌单一键匹配任务（离开页面 / 熄屏后仍继续） */
+export interface LiveMatchJob {
+  playlistId: string;
+  playlistName: string;
+  progress: BatchMatchProgress;
+}
+
+export interface MatchResultSummary {
+  playlistId: string;
+  playlistName: string;
+  result: BatchMatchResult;
+  finishedAt: number;
 }
 
 interface StatsData {
@@ -97,12 +114,18 @@ interface LibraryContextValue {
   resolvePendingTrack: (pendingId: string, resolved: Track) => void;
   /** 待匹配曲目自动匹配失败后打上标记，列表里显示「未找到音源」而不是「待匹配」 */
   markPendingFailed: (pendingId: string) => void;
-  /** 一键批量匹配歌单里全部未匹配曲目，逐首回填或标记无源；shouldAbort 返回 true 时在当前曲目后停止 */
-  batchMatchPlaylist: (
-    playlistId: string,
-    onProgress?: (progress: BatchMatchProgress) => void,
-    shouldAbort?: () => boolean,
-  ) => Promise<BatchMatchResult>;
+  /** 后台匹配任务：离开歌单页 / 切到别的 App / 熄屏都不会中断 */
+  matchJob: LiveMatchJob | null;
+  /** 最近一次匹配结果，供歌单页展示汇总弹层 */
+  matchResult: MatchResultSummary | null;
+  /** 启动歌单一键匹配（全局任务，只允许同时跑一个） */
+  startBatchMatch: (playlistId: string) => Promise<void>;
+  /** 取消正在进行的后台匹配（当前曲目处理完后停止） */
+  cancelBatchMatch: () => void;
+  /** 关闭匹配结果汇总 */
+  clearMatchResult: () => void;
+  /** 一键清除歌单里所有未匹配曲目，返回清除数量 */
+  removeUnmatchedTracks: (playlistId: string) => number;
   recordPlay: (track: Track) => number;
   recordListenTime: (playedAt: number, deltaMs: number) => void;
   resetUserData: () => Promise<void>;
@@ -116,7 +139,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     plugins,
     findBestMatch,
     fetchLyrics,
-    resolveTrack,
+    matchPendingTrackOnly,
   } = usePlugins();
   const [ready, setReady] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -131,11 +154,27 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const [enriching, setEnriching] = useState(false);
   const [enrichedCount, setEnrichedCount] = useState(0);
   const [scanVersion, setScanVersion] = useState(0);
+  const [matchJob, setMatchJob] = useState<LiveMatchJob | null>(null);
+  const [matchResult, setMatchResult] = useState<MatchResultSummary | null>(
+    null,
+  );
   const enrichmentRef = useRef<Record<string, LocalEnrichment>>({});
   const tracksRef = useRef<Track[]>([]);
   const enrichTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const enrichRunRef = useRef(0);
   const permissionRef = useRef<boolean | null>(null);
+  const playlistsRef = useRef<Playlist[]>([]);
+  const matchPendingRef = useRef(matchPendingTrackOnly);
+  const matchJobRef = useRef<LiveMatchJob | null>(null);
+  const matchAbortRef = useRef(false);
+  const matchRunIdRef = useRef(0);
+  const libraryPersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const favoritesRef = useRef<Track[]>([]);
+  playlistsRef.current = playlists;
+  matchPendingRef.current = matchPendingTrackOnly;
+  favoritesRef.current = favorites;
 
   useEffect(() => {
     let alive = true;
@@ -175,12 +214,36 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // 歌单 / 收藏可能有几百首，批量匹配时每首更新都同步写一遍大 JSON 会明显拖慢匹配：
+  // 这里做 400ms 防抖，并在卸载前落盘一次，避免最后一次修改丢失
   useEffect(() => {
     if (!ready) {
       return;
     }
-    saveJSON(STORAGE_KEYS.library, { favorites, playlists });
+    if (libraryPersistTimerRef.current) {
+      return;
+    }
+    libraryPersistTimerRef.current = setTimeout(() => {
+      libraryPersistTimerRef.current = null;
+      saveJSON(STORAGE_KEYS.library, {
+        favorites: favoritesRef.current,
+        playlists: playlistsRef.current,
+      });
+    }, 400);
   }, [ready, favorites, playlists]);
+
+  useEffect(() => {
+    return () => {
+      if (libraryPersistTimerRef.current) {
+        clearTimeout(libraryPersistTimerRef.current);
+        libraryPersistTimerRef.current = null;
+        saveJSON(STORAGE_KEYS.library, {
+          favorites: favoritesRef.current,
+          playlists: playlistsRef.current,
+        });
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!ready) {
@@ -511,27 +574,50 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
-  const batchMatchPlaylist = useCallback(
-    async (
-      playlistId: string,
-      onProgress?: (progress: BatchMatchProgress) => void,
-      shouldAbort?: () => boolean,
-    ): Promise<BatchMatchResult> => {
-      const playlist = playlists.find(item => item.id === playlistId);
+  const startBatchMatch = useCallback(
+    async (playlistId: string) => {
+      if (matchJobRef.current) {
+        return;
+      }
+      const playlist = playlistsRef.current.find(item => item.id === playlistId);
       if (!playlist) {
-        return {
-          matchedIds: [],
-          failedIds: [],
-          aborted: false,
-          searchFailed: false,
-        };
+        return;
       }
       const pending = playlist.tracks.filter(track => track.source === 'pending');
-      return runBatchMatch(
+      if (pending.length === 0) {
+        return;
+      }
+      const runId = matchRunIdRef.current + 1;
+      matchRunIdRef.current = runId;
+      matchAbortRef.current = false;
+      const initial: BatchMatchProgress = {
+        done: 0,
+        total: pending.length,
+        matched: 0,
+        failed: 0,
+        currentTitle: '',
+      };
+      const job: LiveMatchJob = {
+        playlistId,
+        playlistName: playlist.name,
+        progress: initial,
+      };
+      matchJobRef.current = job;
+      setMatchJob(job);
+      setMatchResult(null);
+      // 后台长任务用前台服务保活：没有通知权限也能继续跑，授权了则能看到进度
+      void requestNotificationPermission();
+      if (typeof startMatchKeepAlive === 'function') {
+        void startMatchKeepAlive(
+          '予音 · 正在匹配歌曲',
+          `正在后台匹配「${playlist.name}」0/${pending.length}`,
+        );
+      }
+      const result = await runBatchMatch(
         pending,
         async track => {
           try {
-            const resolved = await resolveTrack(track);
+            const resolved = await matchPendingRef.current(track);
             resolvePendingTrack(track.id, resolved);
             return resolved;
           } catch (error) {
@@ -543,11 +629,78 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
             return null;
           }
         },
-        { onProgress, shouldAbort },
+        {
+          onProgress: next => {
+            if (matchRunIdRef.current !== runId) {
+              return;
+            }
+            const updated: LiveMatchJob = { ...job, progress: next };
+            matchJobRef.current = updated;
+            setMatchJob(updated);
+            if (typeof updateMatchKeepAlive === 'function') {
+              void updateMatchKeepAlive(
+                `「${playlist.name}」${next.done}/${next.total} · 成功 ${next.matched} · 无源 ${next.failed}`,
+              );
+            }
+          },
+          shouldAbort: () =>
+            matchAbortRef.current || matchRunIdRef.current !== runId,
+        },
       );
+      if (matchRunIdRef.current !== runId) {
+        return;
+      }
+      matchJobRef.current = null;
+      setMatchJob(null);
+      if (playlistsRef.current.some(item => item.id === playlistId)) {
+        setMatchResult({
+          playlistId,
+          playlistName: playlist.name,
+          result,
+          finishedAt: Date.now(),
+        });
+      }
+      if (typeof stopMatchKeepAlive === 'function') {
+        void stopMatchKeepAlive();
+      }
     },
-    [playlists, resolveTrack, resolvePendingTrack, markPendingFailed],
+    [markPendingFailed, resolvePendingTrack],
   );
+
+  const cancelBatchMatch = useCallback(() => {
+    matchAbortRef.current = true;
+  }, []);
+
+  const clearMatchResult = useCallback(() => {
+    setMatchResult(null);
+  }, []);
+
+  const removeUnmatchedTracks = useCallback((playlistId: string): number => {
+    const playlist = playlistsRef.current.find(item => item.id === playlistId);
+    if (!playlist) {
+      return 0;
+    }
+    const removed = playlist.tracks.filter(
+      track => track.source === 'pending',
+    ).length;
+    if (removed === 0) {
+      return 0;
+    }
+    setPlaylists(prev =>
+      prev.map(item =>
+        item.id === playlistId
+          ? {
+              ...item,
+              tracks: item.tracks.filter(
+                track => track.source !== 'pending',
+              ),
+              updatedAt: Date.now(),
+            }
+          : item,
+      ),
+    );
+    return removed;
+  }, []);
 
   const renamePlaylist = useCallback((playlistId: string, name: string) => {
     const trimmed = name.trim();
@@ -564,6 +717,15 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const deletePlaylist = useCallback((playlistId: string) => {
+    if (matchJobRef.current?.playlistId === playlistId) {
+      matchAbortRef.current = true;
+      matchRunIdRef.current += 1;
+      matchJobRef.current = null;
+      setMatchJob(null);
+      if (typeof stopMatchKeepAlive === 'function') {
+        void stopMatchKeepAlive();
+      }
+    }
     setPlaylists(prev => prev.filter(item => item.id !== playlistId));
   }, []);
 
@@ -639,6 +801,14 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
   const resetUserData = useCallback(async () => {
     await clearStoredData();
+    matchRunIdRef.current += 1;
+    matchAbortRef.current = true;
+    matchJobRef.current = null;
+    setMatchJob(null);
+    setMatchResult(null);
+    if (typeof stopMatchKeepAlive === 'function') {
+      void stopMatchKeepAlive();
+    }
     enrichRunRef.current += 1;
     setScanVersion(version => version + 1);
     enrichmentRef.current = {};
@@ -681,7 +851,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       removeFromPlaylist,
       resolvePendingTrack,
       markPendingFailed,
-      batchMatchPlaylist,
+      matchJob,
+      matchResult,
+      startBatchMatch,
+      cancelBatchMatch,
+      clearMatchResult,
+      removeUnmatchedTracks,
       recordPlay,
       recordListenTime,
       resetUserData,
@@ -710,7 +885,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       removeFromPlaylist,
       resolvePendingTrack,
       markPendingFailed,
-      batchMatchPlaylist,
+      matchJob,
+      matchResult,
+      startBatchMatch,
+      cancelBatchMatch,
+      clearMatchResult,
+      removeUnmatchedTracks,
       recordPlay,
       recordListenTime,
       resetUserData,

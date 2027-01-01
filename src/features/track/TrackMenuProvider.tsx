@@ -309,14 +309,16 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
               )
             ) : (
               <>
-                {renderRow(
-                  '下一首播放',
-                  () => {
-                    close();
-                    void playNext(targetTrack);
-                  },
-                  { first: true, icon: 'play' },
-                )}
+                {targetTrack.source !== 'pending'
+                  ? renderRow(
+                      '下一首播放',
+                      () => {
+                        close();
+                        void playNext(targetTrack);
+                      },
+                      { first: true, icon: 'play' },
+                    )
+                  : null}
                 {renderRow(
                   isFavorite ? '取消收藏' : '收藏',
                   () => {
@@ -324,7 +326,10 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                     toggleFavorite(targetTrack);
                     showNotice(isFavorite ? '已取消收藏' : '已收藏');
                   },
-                  { icon: 'heart' },
+                  {
+                    icon: 'heart',
+                    first: targetTrack.source === 'pending',
+                  },
                 )}
                 {renderRow(
                   '添加到歌单',
@@ -349,9 +354,11 @@ export function TrackMenuProvider({ children }: { children: React.ReactNode }) {
                     )
                   : null}
                 {targetTrack.source === 'pending'
-                  ? renderRow('重新匹配音源', () => openSourceSubmenu(targetTrack), {
-                      icon: 'swap',
-                    })
+                  ? renderRow(
+                      '重新匹配音源',
+                      () => openSourceSubmenu(targetTrack),
+                      { icon: 'swap', hint: '未匹配' },
+                    )
                   : (
                     <>
                       {isDownloadableTrack(targetTrack)

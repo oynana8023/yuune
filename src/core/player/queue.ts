@@ -127,3 +127,14 @@ export function uniqTracks<T extends { id: string }>(tracks: T[]): T[] {
   }
   return result;
 }
+
+/**
+ * 过滤出真正可播放的曲目：导入歌单里尚未匹配的 pending 曲目不能直接播放，
+ * 播放队列与自动续播一律跳过它们，只能在「重新匹配音源」成功后再进入队列。
+ */
+export function filterPlayableTracks(tracks: Track[]): Track[] {
+  if (!Array.isArray(tracks)) {
+    return [];
+  }
+  return tracks.filter(track => Boolean(track) && track.source !== 'pending');
+}
