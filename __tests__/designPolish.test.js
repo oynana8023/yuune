@@ -252,7 +252,8 @@ describe('AI 定制背景插画', () => {
     }
     const art = read('src/design/backdrop/BackdropArt.ts');
     expect(art).toContain('export const BACKDROP_ART');
-    expect(art.match(/require\('\.\.\/\.\.\/assets\/backdrop\//g) || []).toHaveLength(12);
+    // 竖版 12 张 + 横版 12 张（横版以竖版为基准图生图重绘）
+    expect(art.match(/require\('\.\.\/\.\.\/assets\/backdrop\//g) || []).toHaveLength(24);
   });
 
   it('主路径直接绘制插画，矢量场景只作为解码失败兜底', () => {

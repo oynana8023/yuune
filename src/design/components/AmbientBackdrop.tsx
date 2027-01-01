@@ -25,6 +25,8 @@ import {
   BACKDROP_ART,
   BACKDROP_ART_RATIO,
   BACKDROP_EDGE,
+  BACKDROP_LANDSCAPE_ART,
+  landscapeArtLayout,
   type ArtTheme,
 } from '../backdrop/BackdropArt';
 import { BackdropParticles } from '../backdrop/BackdropParticles';
@@ -152,29 +154,45 @@ function SceneBlock({
   weight,
 }: SceneBlockProps) {
   const [artFailed, setArtFailed] = useState(false);
-  useEffect(() => setArtFailed(false), [theme, dark]);
+  useEffect(() => setArtFailed(false), [theme, dark, landscape]);
   if (theme === 'none') {
     return null;
   }
   const artKey = dark ? 'dark' : 'light';
-  const art = BACKDROP_ART[theme as ArtTheme]?.[artKey];
+  // 横版与竖版是两套独立 UI：横屏使用专门重绘的 16:9 横版插画，
+  // 按设备档位自适应裁切铺满；竖屏仍按原比例完整展示并贴底。
+  const art = landscape
+    ? BACKDROP_LANDSCAPE_ART[theme as ArtTheme]?.[artKey]
+    : BACKDROP_ART[theme as ArtTheme]?.[artKey];
   const edge = BACKDROP_EDGE[theme as ArtTheme]?.[artKey] ?? '#000000';
-  // 原比例完整展示：短边铺满、长边完整保留并贴底，上方空隙用插画顶边色铺底
-  const artWidth = Math.min(width, height * BACKDROP_ART_RATIO);
-  const artHeight = artWidth / BACKDROP_ART_RATIO;
+  const layout = landscape ? landscapeArtLayout(width, height) : null;
+  const artWidth = layout
+    ? layout.artWidth
+    : Math.min(width, height * BACKDROP_ART_RATIO);
+  const artHeight = layout ? layout.artHeight : artWidth / BACKDROP_ART_RATIO;
   return (
     <>
       {art && !artFailed ? (
         <View
           style={[
             StyleSheet.absoluteFill,
-            styles.artFrame,
+            layout ? styles.artFrameLandscape : styles.artFrame,
             { backgroundColor: edge },
           ]}
         >
           <Image
             source={art}
-            style={{ width: artWidth, height: artHeight }}
+            style={[
+              { width: artWidth, height: artHeight },
+              layout
+                ? {
+                    transform: [
+                      { translateX: layout.offsetX },
+                      { translateY: layout.offsetY },
+                    ],
+                  }
+                : null,
+            ]}
             resizeMode="contain"
             onError={() => setArtFailed(true)}
           />
@@ -476,6 +494,11 @@ const styles = StyleSheet.create({
   artFrame: {
     alignItems: 'center',
     justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  artFrameLandscape: {
+    alignItems: 'center',
+    justifyContent: 'flex-start',
     overflow: 'hidden',
   },
   mist: {
