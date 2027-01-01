@@ -1,6 +1,6 @@
 # 予音 Yuune · 开发文档
 
-> 当前版本：v0.66.0（versionCode 66）· 音源 v4.6.2 · 仓库 https://github.com/oynana8023/yuune
+> 当前版本：v0.67.0（versionCode 67）· 音源 B站 v4.6.2 / 酷我 v1.0.0 · 仓库 https://github.com/oynana8023/yuune
 
 ## 1. 项目概览
 
@@ -116,6 +116,15 @@ docs/          展示素材
 - **歌词延迟按曲目独立**：新增 `src/core/lyrics/lyricOffsets.ts`（`STORAGE_KEYS.lyricOffsets = yuune.lyric.offsets.v1`，key 为 `track.id`，±5s 夹取，0 值删除键）与 `useLyricOffset(trackId)` hook；`SettingsProvider.playerDisplay` 移除全局 `lyricDelayMs`；`PlayerScreen`、`LyricAppearanceSheet`（新增 `trackId` prop，延迟行标注「仅本曲生效」）与 `PlayerEnhancements`（桌面歌词）统一读取当前曲目的偏移；「恢复默认」只归零当前曲目的偏移；清空本地数据同步调用 `clearLyricOffsets()`。
 - **同类问题排查**：`lyricBindings`、`lyricCache`、`PluginProvider` 的歌词/本地匹配缓存、`LibraryProvider` 的 metadata 补全、收藏/歌单/听歌统计均已按 `track.id` 隔离；`playback.defaultRepeat/defaultShuffle` 只在启动时应用一次、不写回设置；`playerDisplay` 其余字段（歌词颜色/字号、歌名字号、背景朦胧）属于外观偏好，保持全局。
 - **测试**：新增 `__tests__/lyricOffsets.test.ts`（按曲目隔离、持久化、夹取、损坏数据、清空）；`settingsScreen.test.tsx` 增加切换曲目不继承延迟的渲染测试；`branding.test.tsx` 增加六套图标切换与「添加到桌面」测试；`nativeBrandingAndPlayback.test.js` 更新为六别名 + `SplashGate` 断言。
+
+### 3.27 内置第二音源「酷我音乐」与失效音源提示（v0.67.0）
+
+- **背景**：社区 MusicFree 插件（网易云 / QQ 音乐）直接依赖官方搜索接口，接口被风控或改版后插件内部 catch 成空数组，搜索页只显示「0 结果」，用户无法分辨是没收录还是音源已失效；B站音源以 UGC 翻唱 / 搬运为主，韩文歌、OST 原版覆盖有限。
+- **新增 `plugins/yuune-kuwo-source.js`**（YSP v1，v1.0.0）：搜索走 `search.kuwo.cn/r.s?pcjson=1`（标准 JSON，不依赖伪 JSON 转换）；播放解析优先 `antiserver.kuwo.cn/anti.s` 返回的 128k MP3 直链，失败回退 `nmobi.kuwo.cn/mobi.s` 签名接口；`DURATION` 秒换算为毫秒写入 `Track.duration`；封面取 `web_albumpic_short`。
+- **内置并默认启用**：`builtinSources.ts` 增加 `yuune.kuwo`（「予音内置 · 酷我音乐」），启动时随 B 站源一起自动同步，老用户升级即多出一个可用音源，无需手动安装；同一份源文件也可从下载站直链在插件页「从网络安装」导入（YSP 源导入路径已支持）。
+- **空结果文案**：改为「没有返回结果（音源可能已失效，可到「我的 → 音源插件」停用或换源）」，不再让失效插件看起来只是「没搜到」。
+- **实测**：与原生沙箱同协议的 Node 沙箱加载真实源文件，对酷狗歌单「韩系伤感」27 首跑「解析歌单 → 按需匹配 → 评分 → 取链」，18 首命中，18 首均解析出可 HEAD 的 MP3 直链（未命中的 9 首为酷我免费曲库确实没有的小众韩文曲目）。
+- **测试**：新增内置酷我源契约断言（YSP 形态、无 axios 依赖、三个接口域名、毫秒换算），283 项全绿。
 
 ### 3.26 MusicFree 订阅清单导入与插件链路实测（v0.66.0）
 

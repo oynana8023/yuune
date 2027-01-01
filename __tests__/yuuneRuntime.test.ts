@@ -75,6 +75,20 @@ describe('YSP v1 予音原生音源协议', () => {
     expect(bili!.source).not.toContain('CIRCUIT_LEVELS');
   });
 
+  it('内置第二音源「酷我音乐」使用 YSP 契约，覆盖搜索与播放解析', () => {
+    const kuwo = BUILTIN_YUUNE_SOURCES.find(item => item.id === 'yuune.kuwo');
+    expect(kuwo).toBeDefined();
+    expect(looksLikeYuuneSource(kuwo!.source)).toBe(true);
+    expect(kuwo!.source).not.toMatch(/require\(['"]axios['"]\)/);
+    expect(kuwo!.source).toContain('yuune.http(');
+    expect(kuwo!.source).toContain('search.kuwo.cn');
+    expect(kuwo!.source).toContain('antiserver.kuwo.cn');
+    expect(kuwo!.source).toContain('nmobi.kuwo.cn');
+    expect(kuwo!.source).toContain("id: 'yuune.kuwo'");
+    // 时长按毫秒入队：搜索条目 DURATION 是秒，必须换算成毫秒，避免匹配时被当成 0
+    expect(kuwo!.source).toContain('sec * 1000');
+  });
+
   it('加载音源并规范化元信息', async () => {
     mockLoad.mockResolvedValue(JSON.stringify(manifest));
     const loaded = await loadYuuneSource(plugin.yuuneSource!);

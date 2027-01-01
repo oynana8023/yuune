@@ -422,7 +422,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
         next.push({
           type: 'note',
           key: `note-${group.pluginId}`,
-          text: '该插件没有返回结果',
+          text: '没有返回结果（音源可能已失效，可到「我的 → 音源插件」停用或换源）',
         });
       } else {
         group.tracks.forEach((track, index) => {
