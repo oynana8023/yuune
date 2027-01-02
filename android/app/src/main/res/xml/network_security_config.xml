@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v0.90.0：把全局 usesCleartextTraffic="true" 的隐式放行改为显式策略声明。
+
+  base-config 仍允许明文 HTTP：第三方音源插件的接口与 CDN 域名不可预知，
+  完全禁用明文会使大量音源直接失效；这是兼容性取舍，不是安全放松——
+  对应的收紧措施在代码层：
+  1. 应用内更新下载强制 HTTPS（YuuneNativeModule.downloadUpdateApk）；
+  2. 更新包下载完成后强制 SHA-256 校验、安装前强制签名证书指纹校验；
+  3. 插件沙箱拦截链路本地 / 云元数据地址（MusicFreeSandbox.performHttp）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

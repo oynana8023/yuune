@@ -46,8 +46,10 @@ describe('按曲目独立的歌词偏移', () => {
 
     const raw = mockStorage.get('yuune.lyric.offsets.v1');
     expect(raw).toBeTruthy();
-    const saved = JSON.parse(raw as string);
-    expect(saved).toEqual({ 'track-a': 2000, 'track-b': -500 });
+    // v0.90.0：存储统一为 { v, data } 信封，业务数据在 data 字段
+    const saved = JSON.parse(raw as string) as { v: number; data: Record<string, number> };
+    expect(saved.v).toBe(2);
+    expect(saved.data).toEqual({ 'track-a': 2000, 'track-b': -500 });
 
     // 模拟重启：清空内存缓存后重新从存储加载
     resetLyricOffsetCacheForTest();
@@ -67,9 +69,10 @@ describe('按曲目独立的歌词偏移', () => {
 
     await resetLyricOffset('track-a');
     expect(getLyricOffset('track-a')).toBe(0);
-    expect(JSON.parse(mockStorage.get('yuune.lyric.offsets.v1') as string)).toEqual(
-      {},
-    );
+    const saved = JSON.parse(
+      mockStorage.get('yuune.lyric.offsets.v1') as string,
+    ) as { v: number; data: Record<string, number> };
+    expect(saved.data).toEqual({});
   });
 
   it('读取到损坏数据时忽略非法项', async () => {
@@ -89,8 +92,9 @@ describe('按曲目独立的歌词偏移', () => {
     await setLyricOffset('track-a', 1000);
     await clearLyricOffsets();
     expect(getLyricOffset('track-a')).toBe(0);
-    expect(JSON.parse(mockStorage.get('yuune.lyric.offsets.v1') as string)).toEqual(
-      {},
-    );
+    const cleared = JSON.parse(
+      mockStorage.get('yuune.lyric.offsets.v1') as string,
+    ) as { v: number; data: Record<string, number> };
+    expect(cleared.data).toEqual({});
   });
 });

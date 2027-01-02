@@ -116,6 +116,11 @@ export function AboutScreen() {
     const result = await installApk();
     if (result === 'permission') {
       showNotice('请在系统设置允许安装应用，返回后再次点击安装');
+    } else if (result === 'signatureMismatch') {
+      // v0.90.0 起改用独立 release 签名：旧签名版本无法直接覆盖安装
+      showNotice(
+        '更新包签名与当前应用不一致：需先卸载旧版本再安装新版本（卸载会清空本地数据，请自行记录需要的歌单信息）',
+      );
     } else if (result === 'failed') {
       showNotice('无法拉起安装器，请重试');
     }

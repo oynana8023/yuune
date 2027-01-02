@@ -123,11 +123,13 @@ describe('设置页信息架构', () => {
 });
 
 describe('播放页四套舞台美术统一', () => {
+  // v0.90.0 拆分：共享顶栏/播控/空歌词在 StageChrome，四套舞台编排仍在 PlayerStageThemes
+  const chrome = read('src/features/player/StageChrome.tsx');
   const stages = read('src/features/player/PlayerStageThemes.tsx');
 
   it('四套舞台顶栏都使用圆形按钮，浅色舞台给淡描边而非裸图标', () => {
     // StageTopBar 自身提供 circle 分支，四套舞台都必须传入 circle
-    expect(stages).toContain('styles.stageCircleButton');
+    expect(chrome).toContain('styles.stageCircleButton');
     expect(stages.match(/<StageTopBar/g) || []).toHaveLength(4);
     expect(stages.match(/circleBg=/g) || []).toHaveLength(4);
     expect(stages.match(/circleBorder=/g) || []).toHaveLength(4);
@@ -138,8 +140,8 @@ describe('播放页四套舞台美术统一', () => {
   });
 
   it('头部封面缩略图共用同一尺寸与描边组件', () => {
-    expect(stages).toContain('function CoverThumb');
-    expect(stages).toContain('size={56}');
+    expect(chrome).toContain('export function CoverThumb');
+    expect(chrome).toContain('size={56}');
     expect(stages.match(/<CoverThumb/g) || []).toHaveLength(2);
   });
 
@@ -151,7 +153,7 @@ describe('播放页四套舞台美术统一', () => {
   });
 
   it('舞台顶栏与收藏 / 更多按钮也带轻触感反馈', () => {
-    expect(stages).toContain("haptic('light')");
+    expect(chrome).toContain("haptic('light')");
   });
 });
 
@@ -188,6 +190,9 @@ describe('空态 / 加载 / 错误三态统一', () => {
   it('空态文案统一为「还没有」口径，不再混用「暂无」', () => {
     const files = [
       'src/features/library/LibraryScreen.tsx',
+      'src/features/player/StageChrome.tsx',
+      'src/features/player/StageLyrics.tsx',
+      'src/features/player/StageVisuals.tsx',
       'src/features/player/PlayerStageThemes.tsx',
       'src/features/me/CrashLogModal.tsx',
     ];

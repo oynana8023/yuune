@@ -78,6 +78,8 @@ export function PromptModal({
         style={styles.root}
       >
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="关闭弹窗"
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]}
           onPress={onCancel}
         />

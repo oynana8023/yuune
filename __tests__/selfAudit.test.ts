@@ -144,6 +144,8 @@ describe('更新检测结果合并：网络失败不清空已缓存的新版本'
     liteApkUrl: 'https://example.com/app-lite.apk',
     apkSize: 40000000,
     liteApkSize: 22000000,
+    apkSha256: null,
+    liteApkSha256: null,
   };
   const cached = {
     ...DEFAULT_UPDATE_STATE,

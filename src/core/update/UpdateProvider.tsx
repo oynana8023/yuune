@@ -62,8 +62,10 @@ interface UpdateContextValue {
     release: ReleaseInfo,
     variant?: UpdateVariant,
   ) => Promise<void>;
-  /** 拉起系统安装器；返回是否需要先去授权 */
-  installApk: () => Promise<'installing' | 'permission' | 'failed'>;
+  /** 拉起系统安装器；返回是否需要先去授权；签名不一致时返回 signatureMismatch */
+  installApk: () => Promise<
+    'installing' | 'permission' | 'signatureMismatch' | 'failed'
+  >;
 }
 
 const UpdateContext = createContext<UpdateContextValue | null>(null);
@@ -109,21 +111,29 @@ function normalizeState(raw: unknown): UpdateState {
       typeof value.ignoredAt === 'number' && value.ignoredAt > 0
         ? value.ignoredAt
         : null,
-    cachedRelease: {
-      version: cached.version,
-      url: cached.url,
-      notes: String(cached.notes ?? ''),
-      apkUrl:
-        typeof cached.apkUrl === 'string' && cached.apkUrl
-          ? cached.apkUrl
-          : null,
-      liteApkUrl:
-        typeof cached.liteApkUrl === 'string' && cached.liteApkUrl
-          ? cached.liteApkUrl
-          : null,
-      apkSize: asSize(cached.apkSize),
-      liteApkSize: asSize(cached.liteApkSize),
-    },
+      cachedRelease: {
+        version: cached.version,
+        url: cached.url,
+        notes: String(cached.notes ?? ''),
+        apkUrl:
+          typeof cached.apkUrl === 'string' && cached.apkUrl
+            ? cached.apkUrl
+            : null,
+        liteApkUrl:
+          typeof cached.liteApkUrl === 'string' && cached.liteApkUrl
+            ? cached.liteApkUrl
+            : null,
+        apkSize: asSize(cached.apkSize),
+        liteApkSize: asSize(cached.liteApkSize),
+        apkSha256:
+          typeof cached.apkSha256 === 'string' && /^[a-f0-9]{64}$/i.test(cached.apkSha256)
+            ? cached.apkSha256.toLowerCase()
+            : null,
+        liteApkSha256:
+          typeof cached.liteApkSha256 === 'string' && /^[a-f0-9]{64}$/i.test(cached.liteApkSha256)
+            ? cached.liteApkSha256.toLowerCase()
+            : null,
+      },
   };
 }
 
@@ -238,7 +248,17 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         total: 0,
         phase: 'downloading',
       });
-      const result = await downloadUpdateApk(url, release.version, variant);
+      // 传入 Release 说明中的 SHA-256：原生层下载完成后先验摘要，
+      // 不匹配直接丢弃成品与半成品并报错，防止传输途中被替换
+      const sha256 =
+        (variant === 'lite' ? release.liteApkSha256 : release.apkSha256) ??
+        '';
+      const result = await downloadUpdateApk(
+        url,
+        release.version,
+        variant,
+        sha256,
+      );
       if (result) {
         retryCountRef.current.delete(key);
         setApk({

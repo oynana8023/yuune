@@ -33,6 +33,8 @@ local.properties
 .cxx/
 *.keystore
 !debug.keystore
+# 签名密钥口令文件与密钥库均不入库（*.keystore 已忽略，此处补充 properties）
+android/keystore.properties
 .kotlin/
 
 # node.js

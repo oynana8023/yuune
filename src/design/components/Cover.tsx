@@ -113,6 +113,8 @@ function CoverImpl({
 
   return (
     <View
+      accessibilityElementsHidden={true}
+      importantForAccessibility="no-hide-descendants"
       style={[
         styles.wrap,
         {

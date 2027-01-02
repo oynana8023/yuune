@@ -29,7 +29,7 @@ describe('下载链路与一键匹配界面契约', () => {
     const menu = read('src/features/track/TrackMenuProvider.tsx');
     expect(menu).toContain("'下载音频'");
     expect(menu).toContain('openDownloadSheet');
-    const player = read('src/features/player/PlayerStageThemes.tsx');
+    const player = read('src/features/player/StageChrome.tsx');
     expect(player).toContain('下载当前歌曲');
   });
 

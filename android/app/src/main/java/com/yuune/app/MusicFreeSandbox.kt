@@ -23,6 +23,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.nio.charset.Charset
 import java.util.concurrent.Executors
@@ -490,6 +491,32 @@ class MusicFreeSandbox(
         val rawUrl = req.optString("url", "").trim()
         if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
             return httpError("仅支持 http(s) 网络请求")
+        }
+        // v0.90.0：拦截链路本地 / 云元数据地址（如 169.254.169.254），
+        // 防止插件探测所在环境的云实例元数据；局域网与回环地址对
+        // 「自建音乐服务器」类插件是合法场景，保留放行并在导入页提示风险。
+        val parsedHost = try {
+            URL(rawUrl).host
+        } catch (_: Exception) {
+            null
+        }
+        if (parsedHost.isNullOrBlank()) {
+            return httpError("无法解析请求地址")
+        }
+        if (
+            parsedHost.equals("metadata.google.internal", true) ||
+            parsedHost.endsWith(".aliyun-inc.com", true) ||
+            parsedHost.equals("100.100.100.200")
+        ) {
+            return httpError("不允许请求云实例元数据地址")
+        }
+        try {
+            val addresses = InetAddress.getAllByName(parsedHost)
+            if (addresses.any { it.isLinkLocalAddress && it.hostAddress?.startsWith("169.254") == true }) {
+                return httpError("不允许请求链路本地 / 元数据地址")
+            }
+        } catch (_: Exception) {
+            // 解析失败交由 HttpURLConnection 报网络错误
         }
         var currentMethod = req.optString("method", "GET").uppercase().ifBlank { "GET" }
         val timeout = req.optInt("timeout", 15000).coerceIn(1000, 60000)

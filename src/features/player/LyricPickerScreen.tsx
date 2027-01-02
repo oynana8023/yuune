@@ -272,13 +272,19 @@ export function LyricPickerScreen() {
             style={[styles.input, { color: colors.text }]}
           />
           {query.length > 0 ? (
-            <Pressable onPress={() => setQuery('')} hitSlop={8}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="清空搜索"
+              onPress={() => setQuery('')}
+              hitSlop={8}
+            >
               <Icon name="close" size={16} color={colors.textMuted} />
             </Pressable>
           ) : null}
         </View>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="搜索歌词版本"
           onPress={() => void runSearch(query)}
           disabled={searching || !query.trim()}
           style={({ pressed }) => [
@@ -324,6 +330,7 @@ export function LyricPickerScreen() {
       {currentBinding ? (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="恢复自动匹配歌词"
           onPress={() => void unbind()}
           style={({ pressed }) => [
             styles.unbindRow,
@@ -356,7 +363,12 @@ export function LyricPickerScreen() {
 
       {preview ? (
         <View style={styles.sheetMask}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPreview(null)} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭歌词预览"
+            style={StyleSheet.absoluteFill}
+            onPress={() => setPreview(null)}
+          />
           <View
             style={[
               styles.sheet,
@@ -377,7 +389,12 @@ export function LyricPickerScreen() {
                   {preview.item.artist} · {preview.item.platformName}
                 </Text>
               </View>
-              <Pressable onPress={() => setPreview(null)} hitSlop={8}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="关闭歌词预览"
+                onPress={() => setPreview(null)}
+                hitSlop={8}
+              >
                 <Icon name="close" size={20} color={colors.textMuted} />
               </Pressable>
             </View>
@@ -401,6 +418,7 @@ export function LyricPickerScreen() {
             </ScrollView>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="使用这个版本的歌词"
               onPress={() => void confirmBinding(preview.item)}
               disabled={preview.loading}
               style={({ pressed }) => [

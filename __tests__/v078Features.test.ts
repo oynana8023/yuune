@@ -184,7 +184,9 @@ describe('应用内更新：完整版 / 精简版由用户选择后再下载', (
     expect(provider).toContain('startDownload(release, variant)');
 
     const native = read('android/app/src/main/java/com/yuune/app/YuuneNativeModule.kt');
-    expect(native).toContain('fun downloadUpdateApk(url: String, version: String, variant: String, promise: Promise)');
+    // v0.90.0：下载函数带 expectedSha256 参数（更新包完整性校验）
+    expect(native).toContain('fun downloadUpdateApk(');
+    expect(native).toContain('expectedSha256: String');
     expect(native).toContain('fun installUpdateApk(version: String, variant: String, promise: Promise)');
     expect(native).toContain('if (normalizeVariant(variant) == "lite") "-lite" else ""');
   });

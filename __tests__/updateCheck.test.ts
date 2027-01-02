@@ -19,6 +19,8 @@ const release = {
   liteApkUrl: null,
   apkSize: null,
   liteApkSize: null,
+  apkSha256: null,
+  liteApkSha256: null,
 };
 
 describe('在线更新静默检测与红点', () => {
@@ -71,8 +73,46 @@ describe('在线更新静默检测与红点', () => {
       liteApkUrl: null,
       apkSize: null,
       liteApkSize: null,
+      apkSha256: null,
+      liteApkSha256: null,
     });
     expect(parseLatestRelease({}, 'https://fallback.example')).toBeNull();
+  });
+
+  it('从 Release 说明解析 APK SHA-256 摘要（应用内更新完整性校验）', () => {
+    const digestFull = 'a'.repeat(64);
+    const digestLite = 'b'.repeat(64);
+    const notes = [
+      '## 更新内容',
+      '',
+      `sha256(full)=${digestFull}`,
+      `sha256(lite)=${digestLite}`,
+    ].join('\n');
+    const parsed = parseLatestRelease(
+      { tag_name: 'v0.90.0', html_url: 'https://example.com/r', body: notes },
+      'https://fallback.example',
+    );
+    expect(parsed?.apkSha256).toBe(digestFull);
+    expect(parsed?.liteApkSha256).toBe(digestLite);
+
+    // 中文别名格式也支持
+    const cn = parseLatestRelease(
+      {
+        tag_name: 'v0.90.0',
+        body: `完整版 SHA-256: ${'c'.repeat(64)}\n精简版 SHA-256: ${'d'.repeat(64)}`,
+      },
+      'https://fallback.example',
+    );
+    expect(cn?.apkSha256).toBe('c'.repeat(64));
+    expect(cn?.liteApkSha256).toBe('d'.repeat(64));
+
+    // 说明里没有摘要时不校验（安装前的签名证书校验仍然生效）
+    const none = parseLatestRelease(
+      { tag_name: 'v0.90.0', body: '普通说明' },
+      'https://fallback.example',
+    );
+    expect(none?.apkSha256).toBeNull();
+    expect(none?.liteApkSha256).toBeNull();
   });
 
   it('从 Release 资产中挑选应用内更新的完整版 APK 直链', () => {

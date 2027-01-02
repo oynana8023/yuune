@@ -52,18 +52,28 @@ const NavigationContext = createContext<NavigationContextValue | null>(null);
 const EXIT_HINT = '再返回一次退出予音';
 const EXIT_GAP_MS = 2500;
 
+/** 导航栈深度上限：超限后不再入栈（防御异常交互导致栈无限增长） */
+const MAX_STACK_DEPTH = 12;
+
 export function NavigationProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const [tab, setTabState] = useState<TabName>('music');
-  const [stack, setStack] = useState<Route[]>([]);
+  // v0.90.0：每个 Tab 各自保留导航栈，切 Tab 不再清空页面历史
+  const [stacks, setStacks] = useState<Record<TabName, Route[]>>({
+    music: [],
+    search: [],
+    me: [],
+  });
   const [exitHint, setExitHint] = useState<string | null>(null);
   const lastBackAt = useRef(0);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 记录进入搜索页前的来源 tab：从发现页进入搜索页，返回时应回到发现页
   const searchOriginRef = useRef<TabName>('music');
+
+  const stack = stacks[tab];
 
   const clearHint = useCallback(() => {
     if (hintTimer.current) {
@@ -76,7 +86,6 @@ export function NavigationProvider({
 
   const setTab = useCallback(
     (next: TabName) => {
-      setStack([]);
       setTabState(prev => {
         // 进入搜索页：记住来源；这样从搜索页返回能回到进入前的页面
         if (next === 'search' && prev !== 'search') {
@@ -91,19 +100,30 @@ export function NavigationProvider({
 
   const push = useCallback(
     (route: Route) => {
-      setStack(prev => [...prev, route]);
+      setStacks(prev => {
+        const current = prev[tab];
+        // 连续重复路由去重 + 深度上限
+        const top = current[current.length - 1];
+        if (top && JSON.stringify(top) === JSON.stringify(route)) {
+          return prev;
+        }
+        if (current.length >= MAX_STACK_DEPTH) {
+          return prev;
+        }
+        return { ...prev, [tab]: [...current, route] };
+      });
       clearHint();
     },
-    [clearHint],
+    [tab, clearHint],
   );
 
   const pop = useCallback(() => {
-    setStack(prev => prev.slice(0, -1));
+    setStacks(prev => ({ ...prev, [tab]: prev[tab].slice(0, -1) }));
     clearHint();
-  }, [clearHint]);
+  }, [tab, clearHint]);
 
   const backFromSearch = useCallback(() => {
-    setStack([]);
+    setStacks(prev => ({ ...prev, search: [] }));
     setTabState(searchOriginRef.current);
     clearHint();
   }, [clearHint]);

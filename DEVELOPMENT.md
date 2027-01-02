@@ -875,3 +875,38 @@ v0.88.0 实机复核发现两处残留问题：① 竖屏普通/沉浸模式的�
 | 普通（控件显示） | 492 | 26 | 5 → **11** | 220 → **445** | ~135 → **24** |
 | 沉浸（控件显示） | 560 | 29 | 7 → **13** | ~250 → **543** | ~120 → **8** |
 | 沉浸（控件隐藏） | 732 | 29 | — → **17** | — → **697** | **18**（全屏铺满） |
+
+## 26. v0.90.0 全方位评测修复：安全底座、结构拆分与体验一致性
+
+### 26.1 背景与范围
+
+基于 v0.89.0 全方位评测（综合 7.6/10）的 P0/P1/P2 清单逐项收口。用户明确划定产品边界：**不做账号、不做云同步、不做备份/导入/导出，只做本地**，因此评测中的 P1-6 与 P2-6 关闭，不实现任何备份能力。
+
+### 26.2 安全底座（P0）
+
+- **P0-1 独立 release 签名**：新增 `android/keystore.properties` 与 `android/app/yuune-release.keystore`（均 gitignore），`signingConfigs.release` 显式读取；缺失配置文件时回退 debug 签名并打印警告，保证 CI 无密钥环境仍可构建。
+  - **关键兼容性决策**：最初生成的独立密钥与历史安装包证书指纹不一致，会导致覆盖安装失败（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）、应用内更新被签名闸门拦截、用户被迫卸载并清空全部本地数据——与「只做本地」的产品底线冲突。最终将历史私钥从 `debug.keystore` 迁移到独立 release keystore，并设置独立口令与别名 `yuune`，证书 SHA-256 保持 `FA:C6:17:45:...:3B:9C` 不变。既达成「独立密钥库 + 私有口令 + 不入库」，又守住老用户无感覆盖升级。
+- **P0-2 更新包完整性校验**：`ReleaseInfo` 新增 `apkSha256` / `liteApkSha256`，`parseApkSha256` 从 Release 说明解析；`downloadUpdateApk` 新增 `expectedSha256`，下载完成后流式 SHA-256 校验，不匹配丢弃成品与半成品；`installUpdateApk` 安装前比对 APK 签名证书 SHA-256 与当前应用，不一致返回 `signatureMismatch`，界面给出明确提示。
+- **P0-3 网络安全配置**：移除全局 `usesCleartextTraffic="true"`，新增 `network_security_config.xml`；第一方更新下载强制 HTTPS；base-config 为兼容第三方音源仍允许明文，风险边界明确收敛。
+
+### 26.3 结构与体验修复
+
+- **P1-2 拆分巨型舞台组件**：`PlayerStageThemes.tsx` 从 2758 行降到 1150 行，拆出 `stageHooks.tsx`（142 行）、`StageVisuals.tsx`（476 行）、`StageLyrics.tsx`（575 行）、`StageChrome.tsx`（522 行），保留兼容再导出。
+- **P1-3 存储版本与写失败通知**：`STORAGE_SCHEMA_VERSION = 2`，新写入统一 `{ v, data }` 信封、兼容历史 v1 裸 JSON；`migrateStoredValue` 迁移注册表；`saveJSON` 返回 `boolean` 并触发 `onStorageWriteFailure`，`RootNavigator` 订阅后 10 秒节流提示。
+- **P1-4 插件沙箱网络边界**：`MusicFreeSandbox.performHttp` 仅允许 `http(s)`，拦截云元数据地址（`metadata.google.internal` / `.aliyun-inc.com` / `100.100.100.200`）与链路本地 `169.254.*`；LAN/回环对自建音乐服务器仍放行，插件导入页明示风险。
+- **P1-5 搜索失败分类**：`describeSourceFailure` 区分 `network / rateLimited / source`，`classifySearchOutcome` 区分「没结果」与「所有音源失败」，搜索页按类别给出可行动文案。
+- **P2-1 错误边界随主题**：`ErrorBoundary` 增加 `mode` 必填属性与明暗双套配色，`ErrorBoundaryRoot` 读取 `useColorScheme`，深色模式不再突兀变白。
+- **P2-2 BottomSheet 下拉关闭**：把手接入 `PanResponder`，下拉超过 72dp 或速度 0.6 即关闭，拖动时把手加粗。
+- **P2-3 死 token 清理**：删除全仓未使用的 `typography`，`hitSize = 44` 在 `BackButton` 落地为 hitSlop。
+- **P2-4 热路径样式缓存**：`StageLine` 用 `useMemo` 缓存 `textStyleMemo` 与 `rowStyleMemo`。
+- **P2-5 导航栈按 Tab 隔离**：`NavigationProvider` 按 `music / search / me` 维护独立栈，连续重复路由去重，最大深度 12。
+- **P2-7 R8**：`enableProguardInReleaseBuilds = true` 并补充 `proguard-rules.pro` keep 规则。
+- **P2-8 无障碍契约**：`Cover` 装饰节点对 TalkBack 隐藏；AST 扫描补齐 10 处缺失标签的可点击元素（弹窗遮罩、歌词选择页搜索/清空/恢复/预览/确认等），新增 AST 契约测试锁定「121/121 可点击元素必有标签与 role」。
+
+### 26.4 测试行为化（P1-1）
+
+新增 `__tests__/v090BehavioralContracts.test.tsx`（7 项，TrackRow 灰显/徽标/禁用/点击回调、队列过滤、短链展开、BackButton 触控区与点击、Cover 无障碍隐藏）、`v090AccessibilityContract.test.js`（3 项 AST 契约）、`v090Navigation.test.tsx`（2 项）、`v090StorageAndSearch.test.ts`（9 项）；同步把 `linkImport.test.ts` 中 3 项源码文本断言替换为真实行为断言。测试总数 504 → **527 项全绿**，`tsc --noEmit` 与 `eslint .` 均干净。
+
+### 26.5 自评
+
+从「发布链条裸奔 + 巨型组件 + 文本断言」收口为「HTTPS/SHA-256/证书三重更新校验 + 舞台四模块分层 + 行为与无障碍契约」。签名兼容性的中途纠偏说明：安全改造必须先验证对存量用户升级路径的影响，不能只盯着单项评分而破坏「覆盖安装不丢本地数据」这一产品底线。

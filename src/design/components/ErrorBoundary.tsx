@@ -1,10 +1,39 @@
 import React from 'react';
-import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  useColorScheme,
+  View,
+} from 'react-native';
 import { recordJsError } from '../../native/bridge';
 
 interface Props {
   children: React.ReactNode;
+  /** 降级页配色跟随系统深浅（组件位于 ThemeProvider 之外，无法读全局主题） */
+  mode: 'light' | 'dark';
 }
+
+/** 降级页双套配色：错误兜底也要跟随系统深浅，不在深色模式下突兀变白。 */
+const TONES = {
+  light: {
+    background: '#F6F1EC',
+    card: '#FFFFFF',
+    title: '#26211E',
+    body: '#7A726C',
+    detail: '#A25B5B',
+    button: '#8C4A4A',
+  },
+  dark: {
+    background: '#12100E',
+    card: '#1C1916',
+    title: '#F5EFE7',
+    body: '#A79C91',
+    detail: '#E39B97',
+    button: '#B96A66',
+  },
+} as const;
 
 interface State {
   hasError: boolean;
@@ -49,14 +78,17 @@ export class ErrorBoundary extends React.Component<Props, State> {
     if (!this.state.hasError) {
       return this.props.children;
     }
+    const tone = TONES[this.props.mode];
     return (
-      <SafeAreaView style={styles.root}>
-        <View style={styles.card}>
-          <Text style={styles.title}>界面出了点小问题</Text>
-          <Text style={styles.body}>
+      <SafeAreaView style={[styles.root, { backgroundColor: tone.background }]}>
+        <View style={[styles.card, { backgroundColor: tone.card }]}>
+          <Text style={[styles.title, { color: tone.title }]}>
+            界面出了点小问题
+          </Text>
+          <Text style={[styles.body, { color: tone.body }]}>
             已记录本次错误信息，可点击下方按钮重试。若反复出现，可在「我的 → 崩溃日志」中查看并反馈。
           </Text>
-          <Text style={styles.detail} numberOfLines={3}>
+          <Text style={[styles.detail, { color: tone.detail }]} numberOfLines={3}>
             {this.state.message}
           </Text>
           <Pressable
@@ -65,6 +97,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
             onPress={this.handleRetry}
             style={({ pressed }) => [
               styles.button,
+              { backgroundColor: tone.button },
               pressed ? styles.buttonPressed : null,
             ]}
           >
@@ -76,18 +109,27 @@ export class ErrorBoundary extends React.Component<Props, State> {
   }
 }
 
+/**
+ * 顶层包装：用系统深浅决定降级页配色。
+ * 位于 ThemeProvider 之外（错误兜底必须不依赖可能崩溃的主题上下文），
+ * 因此直接读系统 scheme 而不是全局主题。
+ */
+export function ErrorBoundaryRoot({ children }: { children: React.ReactNode }) {
+  const scheme = useColorScheme();
+  const mode: 'light' | 'dark' = scheme === 'dark' ? 'dark' : 'light';
+  return <ErrorBoundary mode={mode}>{children}</ErrorBoundary>;
+}
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F6F1EC',
     paddingHorizontal: 28,
   },
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     padding: 24,
     alignItems: 'flex-start',
@@ -95,24 +137,20 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#26211E',
     marginBottom: 10,
   },
   body: {
     fontSize: 14,
     lineHeight: 21,
-    color: '#7A726C',
     marginBottom: 12,
   },
   detail: {
     fontSize: 12,
     lineHeight: 18,
-    color: '#A25B5B',
     marginBottom: 20,
   },
   button: {
     alignSelf: 'stretch',
-    backgroundColor: '#8C4A4A',
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',

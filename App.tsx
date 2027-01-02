@@ -8,7 +8,7 @@ import { PlayerProvider } from './src/core/player/PlayerProvider';
 import { PluginProvider } from './src/core/plugins/PluginProvider';
 import { SettingsProvider } from './src/core/settings/SettingsProvider';
 import { UpdateProvider } from './src/core/update/UpdateProvider';
-import { ErrorBoundary } from './src/design/components/ErrorBoundary';
+import { ErrorBoundaryRoot } from './src/design/components/ErrorBoundary';
 import { ThemeProvider, useTheme } from './src/design/theme';
 import { NavigationProvider } from './src/features/navigation/NavigationProvider';
 import { RootNavigator } from './src/features/navigation/RootNavigator';
@@ -40,7 +40,7 @@ function AppShell() {
 function App() {
   return (
     <SafeAreaProvider>
-      <ErrorBoundary>
+      <ErrorBoundaryRoot>
         <SettingsProvider>
           <UpdateProvider>
             <ThemeProvider>
@@ -48,7 +48,7 @@ function App() {
             </ThemeProvider>
           </UpdateProvider>
         </SettingsProvider>
-      </ErrorBoundary>
+      </ErrorBoundaryRoot>
     </SafeAreaProvider>
   );
 }

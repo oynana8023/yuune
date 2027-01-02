@@ -157,6 +157,7 @@ interface YuuneNativeModule {
     url: string,
     version: string,
     variant: UpdateVariant,
+    sha256?: string,
   ): Promise<NativeUpdateDownloadResult>;
   installUpdateApk(
     version: string,
@@ -201,7 +202,7 @@ export interface NativeUpdateDownloadResult {
 }
 
 export interface NativeUpdateInstallResult {
-  status: 'installing' | 'permission';
+  status: 'installing' | 'permission' | 'signatureMismatch';
 }
 
 export interface UpdateProgressEvent {
@@ -1023,27 +1024,30 @@ export async function getUpdateApkStatus(
   }
 }
 
-/** 后台断点续传下载更新 APK；失败保留半成品并返回 null。 */
+/** 后台断点续传下载更新 APK；失败保留半成品并返回 null。
+ * sha256 为 Release 说明中的期望摘要：下载完成后先验完整性，不匹配直接报错丢弃。 */
 export async function downloadUpdateApk(
   url: string,
   version: string,
   variant: UpdateVariant = 'full',
+  sha256 = '',
 ): Promise<NativeUpdateDownloadResult | null> {
   if (!native) {
     return null;
   }
   try {
-    return await native.downloadUpdateApk(url, version, variant);
+    return await native.downloadUpdateApk(url, version, variant, sha256);
   } catch {
     return null;
   }
 }
 
-/** 拉起系统安装器；无权限时跳转授权页并返回 'permission'。 */
+/** 拉起系统安装器；无权限时跳转授权页并返回 'permission'；
+ * 更新包签名证书与当前应用不一致时返回 'signatureMismatch'（需卸载重装）。 */
 export async function installUpdateApk(
   version: string,
   variant: UpdateVariant = 'full',
-): Promise<'installing' | 'permission' | 'failed'> {
+): Promise<'installing' | 'permission' | 'signatureMismatch' | 'failed'> {
   if (!native) {
     return 'failed';
   }

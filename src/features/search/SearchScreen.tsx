@@ -39,13 +39,15 @@ import {
   SEARCH_LOAD_STEP,
   SEARCH_MAX_PAGES,
   searchCache,
+  classifySearchOutcome,
+  describeSourceFailure,
 } from './searchSession';
 
 type SearchListItem =
   | { type: 'header'; key: string; title: string; loading?: boolean }
   | { type: 'note'; key: string; text: string }
   | { type: 'track'; key: string; track: Track; context: Track[] }
-  | { type: 'empty'; key: string }
+  | { type: 'empty'; key: string; message: string }
   | { type: 'pluginHint'; key: string };
 
 const MAX_HISTORY = 12;
@@ -415,7 +417,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
         next.push({
           type: 'note',
           key: `note-${group.pluginId}`,
-          text: group.error,
+          text: describeSourceFailure(group.error).message,
         });
       } else if (group.tracks.length === 0) {
         next.push({
@@ -439,7 +441,11 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
       }
     });
     if (!searching && !hasAnyResult) {
-      next.push({ type: 'empty', key: 'empty' });
+      // v0.90.0：区分「真的没有结果」与「音源全部失败」，不再一律提示没有找到
+      const outcome = result
+        ? classifySearchOutcome(result.pluginGroups, result.local.length)
+        : { kind: 'noResult', message: '没有找到相关音乐' };
+      next.push({ type: 'empty', key: 'empty', message: outcome.message });
     }
     if (enabledPlugins.length === 0) {
       next.push({ type: 'pluginHint', key: 'pluginHint' });
@@ -473,7 +479,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
       );
     }
     if (item.type === 'empty') {
-      return <EmptyState icon="search" title="没有找到相关音乐" />;
+      return <EmptyState icon="search" title={item.message} />;
     }
     if (item.type === 'pluginHint') {
       return (

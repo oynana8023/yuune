@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  Animated,
   Modal,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,6 +23,10 @@ interface BottomSheetProps {
   children: React.ReactNode;
 }
 
+/** 下拉关闭的位移阈值与速度阈值：超过任一即判定为关闭手势。 */
+const DISMISS_OFFSET_DP = 72;
+const DISMISS_VELOCITY = 0.6;
+
 export function BottomSheet({
   visible,
   title,
@@ -33,6 +39,51 @@ export function BottomSheet({
   const { width, height } = useWindowDimensions();
   const landscapeCompact = width > height && height < 520;
 
+  // v0.90.0：把手支持下拉手势关闭（与系统模态的交互习惯一致）。
+  // 手势只挂在把手区域，不与内容里的 ScrollView / 滑杆冲突。
+  const translateY = useRef(new Animated.Value(0)).current;
+  const [dragging, setDragging] = useState(false);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, gesture) =>
+        gesture.dy > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+      onPanResponderGrant: () => setDragging(true),
+      onPanResponderMove: (_event, gesture) => {
+        translateY.setValue(Math.max(0, gesture.dy));
+      },
+      onPanResponderRelease: (_event, gesture) => {
+        setDragging(false);
+        const shouldClose =
+          gesture.dy > DISMISS_OFFSET_DP || gesture.vy > DISMISS_VELOCITY;
+        if (shouldClose) {
+          Animated.timing(translateY, {
+            toValue: height,
+            duration: 180,
+            useNativeDriver: true,
+          }).start(() => {
+            translateY.setValue(0);
+            onClose();
+          });
+          return;
+        }
+        Animated.spring(translateY, {
+          toValue: 0,
+          useNativeDriver: true,
+          bounciness: 4,
+        }).start();
+      },
+      onPanResponderTerminate: () => {
+        setDragging(false);
+        Animated.spring(translateY, {
+          toValue: 0,
+          useNativeDriver: true,
+          bounciness: 4,
+        }).start();
+      },
+    }),
+  ).current;
+
   return (
     <Modal
       visible={visible}
@@ -43,10 +94,12 @@ export function BottomSheet({
     >
       <View style={styles.root}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="关闭弹窗"
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]}
           onPress={onClose}
         />
-        <View
+        <Animated.View
           style={[
             styles.panel,
             landscapeCompact
@@ -62,6 +115,7 @@ export function BottomSheet({
               shadowColor: colors.shadow,
               shadowOpacity: mode === 'dark' ? 0.5 : 0.16,
             },
+            { transform: [{ translateY }] },
           ]}
         >
           <View
@@ -69,7 +123,9 @@ export function BottomSheet({
               styles.handle,
               landscapeCompact ? { marginBottom: space[8] } : null,
               { backgroundColor: colors.borderStrong },
+              dragging ? styles.handleActive : null,
             ]}
+            {...panResponder.panHandlers}
           />
           {title ? (
             <Text
@@ -95,7 +151,7 @@ export function BottomSheet({
           ) : (
             <View style={styles.body}>{children}</View>
           )}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -123,6 +179,11 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: radius.full,
     marginBottom: space[16],
+  },
+  /** 拖动中把手加粗提示可拖拽 */
+  handleActive: {
+    height: 6,
+    width: 52,
   },
   title: {
     fontSize: 18,

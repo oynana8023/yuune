@@ -287,6 +287,7 @@ export function PluginsScreen() {
         placeholder="插件链接或内容"
         confirmLabel="导入"
         multiline
+        hint="插件将在隔离沙箱中运行，但可发起任意网络请求（含所在网络的局域网地址）。请仅安装来源可信的插件，未知插件可能追踪设备信息或请求不可预期的服务。"
         onCancel={() => setInstallMode(null)}
         onConfirm={handleInstall}
       />

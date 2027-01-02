@@ -98,6 +98,7 @@ export const duration = {
   slow: 320,
 } as const;
 
+/** 最小触控区标准（dp）：小尺寸图标按钮用 hitSlop 补足到该值。 */
 export const hitSize = 44;
 
 /**
@@ -114,11 +115,3 @@ export const hitSize = 44;
  * 640 与导航栏 LiquidDock / RootNavigator 里已有的 maxWidth 保持一致。
  */
 export const contentMaxWidth = 640;
-
-export const typography = {
-  caption: { fontSize: fontSize.caption, color: 'muted' },
-  body: { fontSize: fontSize.body },
-  title: { fontSize: fontSize.title, fontWeight: '600' as const },
-  heading: { fontSize: fontSize.heading, fontWeight: '600' as const },
-  display: { fontSize: fontSize.display, fontWeight: '700' as const },
-} as const;

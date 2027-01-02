@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import { usePlugins } from '../../core/plugins/PluginProvider';
+import { onStorageWriteFailure } from '../../core/storage';
 import { useSettings } from '../../core/settings/SettingsProvider';
 import { AmbientBackdrop } from '../../design/components/AmbientBackdrop';
 import { BrandLogo } from '../../design/components/BrandLogo';
@@ -54,8 +55,22 @@ export function RootNavigator() {
   const { settings, loaded: settingsLoaded } = useSettings();
   const { ready: libraryReady } = useLibrary();
   const { ready: pluginsReady } = usePlugins();
-  const { notice, dismissNotice } = usePlayer();
+  const { notice, dismissNotice, showNotice } = usePlayer();
   const { exitHint, clearExitHint } = navigation;
+
+  // v0.90.0：持久化写入失败（磁盘满 / IO 异常）时提示用户，避免静默丢数据。
+  // 连环写失败只提示一次，10 秒内不重复打扰。
+  const lastStorageWarnRef = React.useRef(0);
+  useEffect(() => {
+    return onStorageWriteFailure(() => {
+      const now = Date.now();
+      if (now - lastStorageWarnRef.current < 10_000) {
+        return;
+      }
+      lastStorageWarnRef.current = now;
+      showNotice('本地数据保存失败：可能是存储空间不足，请检查后重试');
+    });
+  }, [showNotice]);
 
   // Logo 设置是唯一事实来源：设置加载完成与每次切换后，把同一份选择同步到原生层，
   // 通知栏小图标（剪影）/ 大图标 / 封面占位与角标会随之刷新。

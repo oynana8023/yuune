@@ -45,6 +45,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 import org.json.JSONObject
 
@@ -1675,15 +1676,27 @@ class YuuneNativeModule(
      * 后台断点续传下载更新 APK：
      * - 半成品存于 Android/data 包私有目录 updates 下的 .apk.part 文件，跨进程与网络波动保留；
      * - 已有半成品时发送 Range 请求接续下载，服务器不支持 Range 时自动从头重下；
-     * - 下载完成后改名 .apk 并写 meta 标记，进度通过 YuuneUpdateProgress 事件上报。
+     * - 下载完成后改名 .apk 并写 meta 标记，进度通过 YuuneUpdateProgress 事件上报；
+     * - v0.90.0：expectedSha256 非空时下载完成后先验 SHA-256，不匹配直接丢弃成品与半成品并报错。
      */
     @ReactMethod
-    fun downloadUpdateApk(url: String, version: String, variant: String, promise: Promise) {
+    fun downloadUpdateApk(
+        url: String,
+        version: String,
+        variant: String,
+        expectedSha256: String,
+        promise: Promise,
+    ) {
         downloadExecutor.execute {
             var connection: HttpURLConnection? = null
             val safe = sanitizeVersion(version)
             val safeVariant = normalizeVariant(variant)
             try {
+                // v0.90.0：更新包属于第一方请求，强制 HTTPS，杜绝降级明文下载
+                if (!url.startsWith("https://")) {
+                    promise.reject("E_UPDATE_HTTP", "更新包下载地址必须为 HTTPS")
+                    return@execute
+                }
                 val part = updatePartFile(safe, safeVariant)
                 val meta = updateMetaFile(safe, safeVariant)
                 // 换了下载地址（新 Release 替换资产）时丢弃旧半成品
@@ -1779,12 +1792,27 @@ class YuuneNativeModule(
                     part.copyTo(apk, overwrite = true)
                     part.delete()
                 }
+                // v0.90.0：完整性校验。Release 说明提供摘要时必须一致，
+                // 否则删除成品/半成品/meta，防止被替换的安装包进入安装流程
+                val expectedDigest = expectedSha256.trim().lowercase()
+                if (expectedDigest.isNotEmpty()) {
+                    val actualDigest = sha256File(apk)
+                    if (actualDigest != expectedDigest) {
+                        apk.delete()
+                        part.delete()
+                        meta.delete()
+                        throw IOException("更新包完整性校验失败：SHA-256 不匹配（可能被替换或下载损坏）")
+                    }
+                }
                 meta.writeText(JSONObject().apply {
                     put("url", url)
                     put("version", safe)
                     put("variant", safeVariant)
                     put("size", apk.length())
                     put("complete", true)
+                    if (expectedDigest.isNotEmpty()) {
+                        put("sha256", expectedDigest)
+                    }
                 }.toString())
                 emitUpdateProgress(updateProgressEvent(safe, safeVariant, apk.length(), apk.length(), "done"))
                 val result = Arguments.createMap().apply {
@@ -1805,6 +1833,72 @@ class YuuneNativeModule(
         }
     }
 
+    /** 流式计算文件 SHA-256（hex 小写），不整读进内存。 */
+    private fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** 读取一个包（已安装应用或 APK 文件）的签名证书 SHA-256 指纹集合。 */
+    private fun packageCertSha256(
+        packageInfo: android.content.pm.PackageInfo,
+    ): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageInfo.signingInfo?.apkContentsSigners?.toList() ?: emptyList()
+        } else {
+            @Suppress("DEPRECATION")
+            packageInfo.signatures?.toList() ?: emptyList()
+        }
+        return signatures.mapNotNull { sig ->
+            try {
+                val md = MessageDigest.getInstance("SHA-256")
+                md.update(sig.toByteArray())
+                md.digest().joinToString("") { "%02x".format(it) }
+            } catch (_: Exception) {
+                null
+            }
+        }.toSet()
+    }
+
+    /** 当前已安装应用的签名证书指纹集合。 */
+    private fun currentAppCertSha256(): Set<String> {
+        return try {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                PackageManager.GET_SIGNING_CERTIFICATES
+            else
+                @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+            val info = reactContext.packageManager.getPackageInfo(
+                reactContext.packageName, flags
+            )
+            packageCertSha256(info)
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    /** 待安装 APK 文件的签名证书指纹集合；无法解析时返回空集合。 */
+    private fun apkFileCertSha256(file: File): Set<String> {
+        return try {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                PackageManager.GET_SIGNING_CERTIFICATES
+            else
+                @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+            val info = reactContext.packageManager
+                .getPackageArchiveInfo(file.absolutePath, flags) ?: return emptySet()
+            packageCertSha256(info)
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
     /** 拉起系统安装器安装更新包；无安装权限时先跳转授权页。 */
     @ReactMethod
     fun installUpdateApk(version: String, variant: String, promise: Promise) {
@@ -1813,6 +1907,19 @@ class YuuneNativeModule(
                 val apk = updateApkFile(version, normalizeVariant(variant))
                 if (!apk.exists() || apk.length() <= 0L || !looksLikeZipArchive(apk)) {
                     promise.reject("E_UPDATE_NO_APK", "更新包不存在或尚未下载完成")
+                    return@post
+                }
+                // v0.90.0：安装前校验更新包签名证书与当前应用一致。
+                // 不一致（如被重打包，或用户从旧签名版本升级）时阻止安装并返回专门状态，
+                // 由界面提示用户卸载后重新安装，绝不静默继续。
+                val apkCerts = apkFileCertSha256(apk)
+                val currentCerts = currentAppCertSha256()
+                if (apkCerts.isEmpty() || currentCerts.isEmpty() ||
+                    apkCerts.intersect(currentCerts).isEmpty()
+                ) {
+                    promise.resolve(Arguments.createMap().apply {
+                        putString("status", "signatureMismatch")
+                    })
                     return@post
                 }
                 val pm = reactContext.packageManager

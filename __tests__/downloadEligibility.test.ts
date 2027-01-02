@@ -62,7 +62,7 @@ describe('本地音乐无下载入口界面契约', () => {
     const player = read('src/features/player/PlayerScreen.tsx');
     expect(player).toContain('onDownload: isDownloadableTrack(currentTrack)');
     expect(player).toContain('hasOnlineSourceFlow(currentTrack)');
-    const stage = read('src/features/player/PlayerStageThemes.tsx');
+    const stage = read('src/features/player/StageChrome.tsx');
     expect(stage).toContain('{props.onDownload ? (');
   });
 

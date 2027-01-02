@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <a href="#-下载"><img src="https://img.shields.io/badge/下载-v0.89.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#-下载"><img src="https://img.shields.io/badge/下载-v0.90.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#-特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
-  <a href="#-特性"><img src="https://img.shields.io/badge/测试-504%20项全绿-10b981?style=for-the-badge" alt="测试" /></a>
+  <a href="#-特性"><img src="https://img.shields.io/badge/测试-527%20项全绿-10b981?style=for-the-badge" alt="测试" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/协议-AGPL--3.0-a78bfa?style=for-the-badge" alt="协议" /></a>
 </p>
 
@@ -43,7 +43,7 @@ Media3 / ExoPlayer 前台服务 + MediaSession：点歌 1~2 秒出声，后续�
 ❄️ 飘雪 · ☄️ 流星雨 · 🍁 枫叶 · 🌸 樱花 · ✨ 萤火 · 🌧️ 雨夜，远中近景分层插画 + 动态粒子，深浅色各一套；横竖屏各 12 张专属重绘插画，横屏按手机 / 平板 5 档尺寸自适应，不变形不拼贴；封面取色联动按钮与高亮。
 
 **更多**
-6 套可切换应用 Logo + 自定义图片、原生睡眠定时（到点停播清队列）、桌面歌词、本地下载入库 `Music/Yuune`、听歌回顾纯本地统计、运行日志可查可传可清。
+6 套可切换应用 Logo + 自定义图片、原生睡眠定时（到点停播清队列）、桌面歌词、本地下载入库 `Music/Yuune`、听歌回顾纯本地统计、运行日志可查可传可清。应用内更新强制 HTTPS 并校验安装包 SHA-256 与签名证书指纹；纯本地运行，无账号、无云同步、无备份导入导出。
 
 ---
 
@@ -65,10 +65,10 @@ Media3 / ExoPlayer 前台服务 + MediaSession：点歌 1~2 秒出声，后续�
 
 > 完整版与精简版功能、架构完全一致，arm64 + x86_64 双架构，同一签名**可直接覆盖安装**（不丢数据）。精简版压缩原生库体积更小；完整版启动略快。
 
-**最新版本：** [GitHub Releases · v0.89.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.90.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.89.0.apk` — 完整版（约 40 MB）
-- `yuune-v0.89.0-lite.apk` — 精简版（约 22 MB，推荐手机安装）
+- `yuune-v0.90.0.apk` — 完整版（约 40 MB）
+- `yuune-v0.90.0-lite.apk` — 精简版（约 22 MB，推荐手机安装）
 
 免登录直链：[下载页](https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U) · [酷我音源插件](https://a9531e3e679ab1439.app.workbuddy.host/yuune-kuwo-source.js?sharecode=ELQVZ65W4U)
 
@@ -81,7 +81,7 @@ Media3 / ExoPlayer 前台服务 + MediaSession：点歌 1~2 秒出声，后续�
 - **React Native 0.89 + React 19 + TypeScript**（New Architecture），Android 优先（minSdk 26），iOS 后置
 - **原生层**：Kotlin + Media3 1.5.1（ExoPlayer / MediaSessionService）+ MediaStore + AlarmManager + 前台服务保活
 - **视觉层**：react-native-svg 全量矢量图标、纯 View 绘制场景与粒子、封面取色、性能分级降载
-- **质量保障**：TypeScript 严格类型 + ESLint + Jest 504 项单测（播放窗口、匹配证据票、音源运行时、更新续传等）
+- **质量保障**：TypeScript 严格类型 + ESLint + Jest 527 项单测（播放窗口、匹配证据票、音源运行时、更新续传、行为与无障碍契约等）
 - **开源协议**：[AGPL-3.0](./LICENSE)
 
 ```
@@ -92,7 +92,7 @@ src/
   native/      原生桥接（播放控制、扫描、保活服务、更新下载）
 android/       原生工程（Media3 服务、通知栏、保活服务、品牌图标）
 plugins/       内置音源源码（同步生成 builtinSources.ts）
-__tests__/     单元测试（498 项）
+__tests__/     单元测试（527 项）
 .github/       CI 与 Android Build 工作流
 ```
 

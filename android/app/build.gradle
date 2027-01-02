@@ -56,8 +56,9 @@ react {
 
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
+ * v0.90.0：正式开启 R8（配合 proguard-rules.pro 的自研模块 keep 规则）。
  */
-def enableProguardInReleaseBuilds = false
+def enableProguardInReleaseBuilds = true
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
@@ -82,8 +83,8 @@ android {
         applicationId "com.yuune.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 89
-        versionName project.hasProperty('liteBuild') ? "0.89.0-lite" : "0.89.0"
+        versionCode 90
+        versionName project.hasProperty('liteBuild') ? "0.90.0-lite" : "0.90.0"
     }
     signingConfigs {
         debug {
@@ -92,15 +93,36 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // v0.90.0：独立 release 签名配置。密钥库与口令文件均不入库（见 .gitignore），
+        // 证书沿用历史安装包的同一把私钥（迁移到独立 keystore 并改私有口令），
+        // 保证老用户覆盖安装不丢本地曲库/歌单/设置、应用内更新签名校验通过；
+        // 缺少 keystore.properties 时回退 debug 签名并给出明确警告，
+        // 保证没有密钥的环境（CI 拉取仓库后）仍能完成构建。
+        release {
+            def keystorePropsFile = rootProject.file("keystore.properties")
+            if (keystorePropsFile.exists()) {
+                def keystoreProps = new Properties()
+                keystorePropsFile.withInputStream { keystoreProps.load(it) }
+                storeFile file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            } else {
+                storeFile file('debug.keystore')
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+                println("WARNING: keystore.properties 不存在，release 使用 debug 签名（仅限本地试验，禁止分发）")
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // v0.90.0：正式分发使用独立 release 签名，不再使用公开的调试密钥
+            signingConfig signingConfigs.release
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

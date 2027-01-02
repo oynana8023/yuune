@@ -674,10 +674,15 @@ describe('QQ 音乐与酷我音乐分享链接', () => {
 });
 
 describe('短链展开稳健性', () => {
-  it('默认 fetch 保留重定向后的最终地址，短链才能解析到歌单参数', () => {
-    const { readFileSync } = require('fs');
-    const src = readFileSync('src/core/import/linkImport.ts', 'utf-8');
-    expect(src).toContain('url: response.url || url');
+  it('默认 fetch 保留重定向后的最终地址，短链才能解析到歌单参数', async () => {
+    const fetchImpl = jest.fn(async (_url: string) => ({
+      ok: true,
+      status: 200,
+      url: 'https://activity.kugou.com/share/v-x/index.html?specialid=9003543',
+      text: async () => '',
+    }));
+    const expanded = await expandShareLink('https://t1.kugou.com/7HxEVb3G8V2', fetchImpl as never);
+    expect(expanded).toContain('specialid=9003543');
   });
 
   it('拿不到 response.url 时从落地页 HTML 兜底提取特殊参数', async () => {
@@ -951,17 +956,19 @@ describe('播放时按需匹配', () => {
   });
 
   it('未匹配曲目从播放队列过滤并自动跳过，不在播放时搜索或跳第三方', () => {
-    const { readFileSync } = require('fs');
-    const queue = readFileSync('src/core/player/queue.ts', 'utf-8');
-    expect(queue).toContain('export function filterPlayableTracks');
-    expect(queue).toContain("track.source !== 'pending'");
-    const player = readFileSync(
-      'src/core/player/PlayerProvider.tsx',
-      'utf-8',
-    );
-    expect(player).toContain('filterPlayableTracks(tracks)');
-    expect(player).not.toContain('playTrackInOriginApp(startTrackForLog)');
-    expect(player).not.toContain("startTrackForLog?.source === 'pending'");
+    const { filterPlayableTracks } = require('../src/core/player/queue');
+    const pending: Track = {
+      id: 'pending:abc:0',
+      source: 'pending',
+      title: '晴天',
+      artist: '周杰伦',
+      album: '',
+      duration: 269000,
+      uri: '',
+    };
+    const playable: Track = { ...pending, id: 't-1', source: 'plugin', uri: 'https://example.com/a.m4a' };
+    expect(filterPlayableTracks([pending, playable])).toEqual([playable]);
+    expect(filterPlayableTracks([pending])).toEqual([]);
   });
 
   it('搜索异常时安全返回 null', async () => {
@@ -975,18 +982,9 @@ describe('播放时按需匹配', () => {
     ).toBeNull();
   });
 
-  it('未匹配曲目整行灰显并带「未匹配 / 无音源」徽标，解析期间播放键显示加载态', () => {
+  it('解析期间播放键显示加载态（未匹配曲目灰显由 TrackRow 渲染行为测试覆盖）', () => {
     const { readFileSync } = require('fs');
-    const row = readFileSync('src/design/components/TrackRow.tsx', 'utf-8');
-    expect(row).toContain("track.source === 'pending'");
-    expect(row).toContain("'无音源'");
-    expect(row).toContain("'未匹配'");
-    expect(row).toContain('accessibilityState={{ disabled: pending }}');
-    expect(row).toContain("track.matchFailedAt");
-    const stage = readFileSync(
-      'src/features/player/PlayerStageThemes.tsx',
-      'utf-8',
-    );
+    const stage = readFileSync('src/features/player/StageChrome.tsx', 'utf-8');
     expect(stage).toContain("props.status === 'loading'");
     expect(stage).toContain("loading ? '正在加载'");
     const mini = readFileSync('src/features/player/MiniPlayer.tsx', 'utf-8');

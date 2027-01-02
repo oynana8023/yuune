@@ -20,6 +20,38 @@ export interface ReleaseInfo {
   /** 完整版 / 精简版 APK 大小（字节），用于版本选择弹层展示 */
   apkSize: number | null;
   liteApkSize: number | null;
+  /** 完整版 / 精简版 APK 的 SHA-256 摘要（Release 说明中的 `sha256(full)=…` 行），用于下载完整性校验 */
+  apkSha256: string | null;
+  liteApkSha256: string | null;
+}
+
+/**
+ * 从 Release 说明解析 APK 摘要行，形如：
+ *   sha256(full)=3f2a…（或「完整版 SHA-256: 3f2a…」）
+ *   sha256(lite)=9c1b…（或「精简版 SHA-256: 9c1b…」）
+ * 大小写不敏感；解析失败或格式非法时返回 null，此时跳过摘要校验
+ * （安装前的签名证书指纹校验仍然无条件执行）。
+ */
+export function parseApkSha256(
+  notes: string,
+  variant: 'full' | 'lite',
+): string | null {
+  const hexPattern = '[a-fA-F0-9]{64}';
+  // 每条正则的最后一个捕获组固定是摘要本身
+  const patterns = [
+    `sha256\\s*\\(\\s*${variant}\\s*\\)\\s*[=:]\\s*(${hexPattern})`,
+    variant === 'full'
+      ? `(?:完整版|完整包)\\s*SHA-?256\\s*[=:]\\s*(${hexPattern})`
+      : `(?:精简版|精简包|lite)\\s*SHA-?256\\s*[=:]\\s*(${hexPattern})`,
+  ];
+  for (const pattern of patterns) {
+    const match = new RegExp(pattern, 'i').exec(notes);
+    const hex = match?.[1]?.toLowerCase();
+    if (hex) {
+      return hex;
+    }
+  }
+  return null;
 }
 
 export interface ApkAssetVariants {
@@ -263,5 +295,7 @@ export function parseLatestRelease(
     liteApkUrl: variants.lite?.url ?? null,
     apkSize: variants.full?.size ?? null,
     liteApkSize: variants.lite?.size ?? null,
+    apkSha256: parseApkSha256(notes, 'full'),
+    liteApkSha256: parseApkSha256(notes, 'lite'),
   };
 }

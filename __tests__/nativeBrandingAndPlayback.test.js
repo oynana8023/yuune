@@ -174,7 +174,7 @@ describe('稳定性加固（崩溃同类隐患预防）', () => {
   it('RN 渲染错误有全局错误边界兜底', () => {
     const appTsx = read('App.tsx');
     const boundary = read('src/design/components/ErrorBoundary.tsx');
-    expect(appTsx).toContain('<ErrorBoundary>');
+    expect(appTsx).toContain('<ErrorBoundaryRoot>');
     expect(boundary).toContain('getDerivedStateFromError');
     expect(boundary).toContain('componentDidCatch');
     expect(boundary).toContain('recordJsError');
