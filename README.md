@@ -67,8 +67,8 @@ Media3 / ExoPlayer 前台服务 + MediaSession：点歌 1~2 秒出声，后续�
 
 **最新版本：** [GitHub Releases · v0.90.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.90.0.apk` — 完整版（约 40 MB）
-- `yuune-v0.90.0-lite.apk` — 精简版（约 22 MB，推荐手机安装）
+- `yuune-v0.90.0-local.apk` — 完整版（约 38 MB）
+- `yuune-v0.90.0-local-lite.apk` — 精简版（约 20 MB，推荐手机安装）
 
 免登录直链：[下载页](https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U) · [酷我音源插件](https://a9531e3e679ab1439.app.workbuddy.host/yuune-kuwo-source.js?sharecode=ELQVZ65W4U)
 
