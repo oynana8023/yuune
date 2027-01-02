@@ -250,7 +250,7 @@ describe('AI 定制背景插画', () => {
     ];
     for (const theme of themes) {
       for (const mode of ['light', 'dark']) {
-        expect(existsSync(join(root, `src/assets/backdrop/${theme}_${mode}.jpg`))).toBe(
+        expect(existsSync(join(root, `src/assets/backdrop/${theme}_${mode}.webp`))).toBe(
           true,
         );
       }

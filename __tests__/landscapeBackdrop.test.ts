@@ -15,20 +15,22 @@ const THEMES = ['snow', 'sakura', 'maple', 'rain', 'firefly', 'meteor'];
 const MODES = ['light', 'dark'];
 
 describe('横屏专属背景插画（图生图重绘）', () => {
-  it('6 主题 × 明暗共 12 张横版图全部存在且为 16:9 渐进式 JPEG', () => {
+  it('6 主题 × 明暗共 12 张横版图全部存在且为 16:9 WebP', () => {
     const dir = 'src/assets/backdrop/landscape';
-    const files = readdirSync(dir).filter((f: string) => f.endsWith('.jpg'));
+    const files = readdirSync(dir).filter((f: string) => f.endsWith('.webp'));
     expect(files).toHaveLength(12);
     for (const theme of THEMES) {
       for (const mode of MODES) {
-        const file = `${dir}/${theme}_${mode}.jpg`;
+        const file = `${dir}/${theme}_${mode}.webp`;
         expect(existsSync(file)).toBe(true);
         const buf: any = readFileSync(file);
-        expect(buf[0]).toBe(0xff);
-        expect(buf[1]).toBe(0xd8);
-        // 渐进式 JPEG 的 SOF2 标记
-        expect(buf.includes(new Uint8Array([0xff, 0xc2]))).toBe(true);
-        expect(buf.length).toBeGreaterThan(100 * 1024);
+        // WebP 容器：RIFF....WEBP
+        expect(buf[0]).toBe(0x52); // R
+        expect(buf[1]).toBe(0x49); // I
+        expect(buf[2]).toBe(0x46); // F
+        expect(buf[3]).toBe(0x46); // F
+        expect(buf.toString('latin1', 8, 12)).toBe('WEBP');
+        expect(buf.length).toBeGreaterThan(50 * 1024);
       }
     }
   });
@@ -37,7 +39,7 @@ describe('横屏专属背景插画（图生图重绘）', () => {
     for (const theme of THEMES) {
       for (const mode of MODES) {
         expect(artSource).toContain(
-          `require('../../assets/backdrop/landscape/${theme}_${mode}.jpg')`,
+          `require('../../assets/backdrop/landscape/${theme}_${mode}.webp')`,
         );
         expect(BACKDROP_LANDSCAPE_ART[theme as keyof typeof BACKDROP_LANDSCAPE_ART]).toBeDefined();
       }

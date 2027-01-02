@@ -91,10 +91,10 @@ import { SettingsScreen } from '../src/features/settings/SettingsScreen';
 import { pickBrandLogo, pinBrandShortcut } from '../src/native/bridge';
 
 declare const require: (name: string) => any;
-const logoLight = require('../src/assets/branding/logo-light.jpg');
-const logoDark = require('../src/assets/branding/logo-dark.jpg');
-const logoSakura = require('../src/assets/branding/logo-sakura.jpg');
-const logoMidnight = require('../src/assets/branding/logo-midnight.jpg');
+const logoLight = require('../src/assets/branding/logo-light.webp');
+const logoDark = require('../src/assets/branding/logo-dark.webp');
+const logoSakura = require('../src/assets/branding/logo-sakura.webp');
+const logoMidnight = require('../src/assets/branding/logo-midnight.webp');
 const pickBrandLogoMock = pickBrandLogo as unknown as jest.Mock;
 const pinBrandShortcutMock = pinBrandShortcut as unknown as jest.Mock;
 

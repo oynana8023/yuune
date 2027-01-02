@@ -14,28 +14,28 @@ export const BACKDROP_ART: Record<
   { light: ImageSourcePropType; dark: ImageSourcePropType }
 > = {
   snow: {
-    light: require('../../assets/backdrop/snow_light.jpg'),
-    dark: require('../../assets/backdrop/snow_dark.jpg'),
+    light: require('../../assets/backdrop/snow_light.webp'),
+    dark: require('../../assets/backdrop/snow_dark.webp'),
   },
   sakura: {
-    light: require('../../assets/backdrop/sakura_light.jpg'),
-    dark: require('../../assets/backdrop/sakura_dark.jpg'),
+    light: require('../../assets/backdrop/sakura_light.webp'),
+    dark: require('../../assets/backdrop/sakura_dark.webp'),
   },
   maple: {
-    light: require('../../assets/backdrop/maple_light.jpg'),
-    dark: require('../../assets/backdrop/maple_dark.jpg'),
+    light: require('../../assets/backdrop/maple_light.webp'),
+    dark: require('../../assets/backdrop/maple_dark.webp'),
   },
   rain: {
-    light: require('../../assets/backdrop/rain_light.jpg'),
-    dark: require('../../assets/backdrop/rain_dark.jpg'),
+    light: require('../../assets/backdrop/rain_light.webp'),
+    dark: require('../../assets/backdrop/rain_dark.webp'),
   },
   firefly: {
-    light: require('../../assets/backdrop/firefly_light.jpg'),
-    dark: require('../../assets/backdrop/firefly_dark.jpg'),
+    light: require('../../assets/backdrop/firefly_light.webp'),
+    dark: require('../../assets/backdrop/firefly_dark.webp'),
   },
   meteor: {
-    light: require('../../assets/backdrop/meteor_light.jpg'),
-    dark: require('../../assets/backdrop/meteor_dark.jpg'),
+    light: require('../../assets/backdrop/meteor_light.webp'),
+    dark: require('../../assets/backdrop/meteor_dark.webp'),
   },
 };
 
@@ -45,28 +45,28 @@ export const BACKDROP_LANDSCAPE_ART: Record<
   { light: ImageSourcePropType; dark: ImageSourcePropType }
 > = {
   snow: {
-    light: require('../../assets/backdrop/landscape/snow_light.jpg'),
-    dark: require('../../assets/backdrop/landscape/snow_dark.jpg'),
+    light: require('../../assets/backdrop/landscape/snow_light.webp'),
+    dark: require('../../assets/backdrop/landscape/snow_dark.webp'),
   },
   sakura: {
-    light: require('../../assets/backdrop/landscape/sakura_light.jpg'),
-    dark: require('../../assets/backdrop/landscape/sakura_dark.jpg'),
+    light: require('../../assets/backdrop/landscape/sakura_light.webp'),
+    dark: require('../../assets/backdrop/landscape/sakura_dark.webp'),
   },
   maple: {
-    light: require('../../assets/backdrop/landscape/maple_light.jpg'),
-    dark: require('../../assets/backdrop/landscape/maple_dark.jpg'),
+    light: require('../../assets/backdrop/landscape/maple_light.webp'),
+    dark: require('../../assets/backdrop/landscape/maple_dark.webp'),
   },
   rain: {
-    light: require('../../assets/backdrop/landscape/rain_light.jpg'),
-    dark: require('../../assets/backdrop/landscape/rain_dark.jpg'),
+    light: require('../../assets/backdrop/landscape/rain_light.webp'),
+    dark: require('../../assets/backdrop/landscape/rain_dark.webp'),
   },
   firefly: {
-    light: require('../../assets/backdrop/landscape/firefly_light.jpg'),
-    dark: require('../../assets/backdrop/landscape/firefly_dark.jpg'),
+    light: require('../../assets/backdrop/landscape/firefly_light.webp'),
+    dark: require('../../assets/backdrop/landscape/firefly_dark.webp'),
   },
   meteor: {
-    light: require('../../assets/backdrop/landscape/meteor_light.jpg'),
-    dark: require('../../assets/backdrop/landscape/meteor_dark.jpg'),
+    light: require('../../assets/backdrop/landscape/meteor_light.webp'),
+    dark: require('../../assets/backdrop/landscape/meteor_dark.webp'),
   },
 };
 

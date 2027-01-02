@@ -910,3 +910,30 @@ v0.88.0 实机复核发现两处残留问题：① 竖屏普通/沉浸模式的�
 ### 26.5 自评
 
 从「发布链条裸奔 + 巨型组件 + 文本断言」收口为「HTTPS/SHA-256/证书三重更新校验 + 舞台四模块分层 + 行为与无障碍契约」。签名兼容性的中途纠偏说明：安全改造必须先验证对存量用户升级路径的影响，不能只盯着单项评分而破坏「覆盖安装不丢本地数据」这一产品底线。
+
+## 27. v0.91.0 安装包瘦身：纯减法，不加任何功能
+
+### 27.1 背景与原则
+
+用户定调「简约好用响应快」，明确不需要堆叠功能，并指出安装包偏大。本版本**只做减法**，在保证性能、兼容性、稳定运行三不破的前提下压缩体积。
+
+### 27.2 两项减法
+
+- **ABI 收敛到 arm64-v8a**：`defaultConfig` 新增 `ndk { abiFilters 'arm64-v8a' }`，同时把 `android/gradle.properties` 的 `reactNativeArchitectures` 从 `arm64-v8a,x86_64` 改为 `arm64-v8a`。
+  - **关键排查**：RN 的 `NdkConfiguratorUtils.kt` 会把 `reactNativeArchitectures` 追加进 `defaultConfig.ndk.abiFilters`，仅改 build.gradle 会被覆盖，首次构建产物里仍带 14 MB x86_64 库；定位后同步改 `gradle.properties` 并清理 `build/generated/res/react` 过期图像资源才真正生效。历史发布从未包含 armeabi-v7a，因此全部真机用户不受影响；被去掉的仅是 x86_64 原生库（模拟器 / x86 设备场景），完整版直接减重约 14 MB。JS bundle 维持不压缩存储，启动读取性能不变。
+- **图片全面转 WebP**（minSdk 26，全格式支持无兼容风险）：
+  - 24 张舞台背景插画（竖版 720×1260 + 横版 1440×810）JPEG → WebP q75，先抽样双图局部放大肉眼对比确认星点、山形、花瓣细节无可见劣化后全量转换；
+  - 6 张应用内品牌 Logo JPEG → WebP q85，`drawable-nodpi` 下 6 张原生品牌 Logo 同步；
+  - 全部 res PNG（启动图标前景、单色图标、通知小图标、品牌徽标、剪影、6 色 mipmap 全密度）→ 无损 WebP，透明通道完整保留；
+  - 引用点同步：`BackdropArt.ts` 24 处 require、`BrandLogo.tsx` 6 处 import；res 引用本就按资源名（无后缀）解析，无需改动 XML。
+  - 图片总量 5.00 MB → 2.69 MB。
+
+### 27.3 验证与测试同步
+
+- 图片存在性与格式断言同步为 WebP（`RIFF....WEBP` 魔数校验）：`landscapeBackdrop.test.ts`、`designPolish.test.js`、`nativeBrandingAndPlayback.test.js`、`branding.test.tsx`。
+- 全量回归：58 套件 / 527 项测试全绿，`eslint .` 与 `tsc --noEmit` 干净；`src/types/images.d.ts` 补 `*.webp` 模块声明。
+- 构建产物 aapt2 校验 `versionCode 91` / `0.91.0`（lite 同步）、apksigner 校验证书指纹与历史一致（覆盖安装与签名闸门均通过）。
+
+### 27.4 自评
+
+体积优化的正确顺序是「先解剖、再动手」：APK 内 37.5 MB 中 14.1 MB 是无人需要的 x86_64 库、5.1 MB 是未压缩存储的位图，找到这两块后无需任何功能取舍。重编码 JPEG 试压仅能省 10%（不值得冒险），换 WebP 容器才拿到 46% 的无损收益——优化手段的收益差异远大于参数调优。

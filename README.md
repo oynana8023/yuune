@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#-下载"><img src="https://img.shields.io/badge/下载-v0.90.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#-下载"><img src="https://img.shields.io/badge/下载-v0.91.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#-特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
   <a href="#-特性"><img src="https://img.shields.io/badge/测试-527%20项全绿-10b981?style=for-the-badge" alt="测试" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/协议-AGPL--3.0-a78bfa?style=for-the-badge" alt="协议" /></a>
@@ -65,10 +65,10 @@ Media3 / ExoPlayer 前台服务 + MediaSession：点歌 1~2 秒出声，后续�
 
 > 完整版与精简版功能、架构完全一致，arm64 + x86_64 双架构，同一签名**可直接覆盖安装**（不丢数据）。精简版压缩原生库体积更小；完整版启动略快。
 
-**最新版本：** [GitHub Releases · v0.90.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.91.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.90.0-local.apk` — 完整版（约 38 MB）
-- `yuune-v0.90.0-local-lite.apk` — 精简版（约 20 MB，推荐手机安装）
+- `yuune-v0.91.0-local.apk` — 完整版（约 22 MB）
+- `yuune-v0.91.0-local-lite.apk` — 精简版（约 13 MB，推荐手机安装）
 
 免登录直链：[下载页](https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U) · [酷我音源插件](https://a9531e3e679ab1439.app.workbuddy.host/yuune-kuwo-source.js?sharecode=ELQVZ65W4U)
 

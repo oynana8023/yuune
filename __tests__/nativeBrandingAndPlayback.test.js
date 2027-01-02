@@ -152,10 +152,10 @@ describe('Logo 全局统一（桌面 / 通知栏 / 锁屏 / 应用内）', () =>
   it('六套 AI 重绘 Logo 与全部桌面 mipmap 图标随包提供', () => {
     const { existsSync } = require('fs');
     for (const kind of ['light', 'dark', 'sakura', 'mint', 'amber', 'midnight']) {
-      expect(existsSync(join(root, `src/assets/branding/logo-${kind}.jpg`))).toBe(true);
+      expect(existsSync(join(root, `src/assets/branding/logo-${kind}.webp`))).toBe(true);
       for (const dpi of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
-        expect(existsSync(join(root, `android/app/src/main/res/mipmap-${dpi}/ic_launcher_${kind}.png`))).toBe(true);
-        expect(existsSync(join(root, `android/app/src/main/res/mipmap-${dpi}/ic_launcher_round_${kind}.png`))).toBe(true);
+        expect(existsSync(join(root, `android/app/src/main/res/mipmap-${dpi}/ic_launcher_${kind}.webp`))).toBe(true);
+        expect(existsSync(join(root, `android/app/src/main/res/mipmap-${dpi}/ic_launcher_round_${kind}.webp`))).toBe(true);
       }
     }
   });

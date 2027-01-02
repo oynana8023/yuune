@@ -1,11 +1,11 @@
 import React from 'react';
 import { Image, StyleSheet, type ImageSourcePropType } from 'react-native';
-import logoAmber from '../../assets/branding/logo-amber.jpg';
-import logoDark from '../../assets/branding/logo-dark.jpg';
-import logoLight from '../../assets/branding/logo-light.jpg';
-import logoMidnight from '../../assets/branding/logo-midnight.jpg';
-import logoMint from '../../assets/branding/logo-mint.jpg';
-import logoSakura from '../../assets/branding/logo-sakura.jpg';
+import logoAmber from '../../assets/branding/logo-amber.webp';
+import logoDark from '../../assets/branding/logo-dark.webp';
+import logoLight from '../../assets/branding/logo-light.webp';
+import logoMidnight from '../../assets/branding/logo-midnight.webp';
+import logoMint from '../../assets/branding/logo-mint.webp';
+import logoSakura from '../../assets/branding/logo-sakura.webp';
 import { useSettings, type BrandLogoKind } from '../../core/settings/SettingsProvider';
 
 interface BrandLogoProps {
