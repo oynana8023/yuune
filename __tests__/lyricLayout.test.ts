@@ -1,6 +1,11 @@
 import {
   computeImmersiveLyrics,
   computeKineticTilt,
+  computeLyricWindowHeight,
+  computePortraitLyricViewport,
+  computeStageLyricMetrics,
+  fitLyricLineFont,
+  KINETIC_PROJECT_RATIO,
   LYRIC_GOLDEN,
   LYRIC_TILT_DEG,
   LYRIC_TILT_PERSPECTIVE,
@@ -9,6 +14,8 @@ import {
   lyricDistanceScale,
   lyricLineGap,
   lyricLineHeightFactor,
+  STAGE_LYRIC_BASE,
+  stageLyricBase,
 } from '../src/features/player/lyricLayout';
 
 describe('歌词黄金比例排版', () => {
@@ -88,9 +95,10 @@ describe('歌词黄金比例排版', () => {
     }
   });
 
-  it('手机横屏 380dp 高的当前行字号明显大于旧版约 30dp', () => {
+  it('手机横屏 380dp 高的当前行字号与普通模式同源，不再突然放大', () => {
     const metrics = computeImmersiveLyrics({ width: 800, height: 380 });
-    expect(metrics.fontSize).toBeGreaterThan(40);
+    expect(metrics.fontSize).toBe(stageLyricBase(true, true, 1));
+    expect(metrics.fontSize).toBeLessThanOrEqual(38);
     expect(metrics.breathing).toBeGreaterThanOrEqual(14);
     expect(metrics.breathing).toBeLessThanOrEqual(40);
   });
@@ -113,6 +121,81 @@ describe('歌词黄金比例排版', () => {
     const wide = computeImmersiveLyrics({ width: 1600, height: 700 });
     expect(wide.blockWidth).toBe(760);
     const phone = computeImmersiveLyrics({ width: 800, height: 380 });
-    expect(phone.blockWidth).toBeCloseTo((800 - 0) * 0.72, 6);
+    expect(phone.blockWidth).toBeCloseTo(800 * 0.94, 6);
+  });
+
+  it('圆盘倾斜块目标投影占比提高到 0.96，充分利用可用宽', () => {
+    for (const available of [260, 336, 560, 800]) {
+      const tilt = computeKineticTilt(available, KINETIC_PROJECT_RATIO);
+      expect(tilt.projectedWidth).toBeCloseTo(available * KINETIC_PROJECT_RATIO, 0);
+      expect(tilt.offsetX).toBeLessThan(0);
+      const margin = (available - tilt.projectedWidth) / 2;
+      expect(margin).toBeLessThan(available * 0.03);
+    }
+  });
+
+  it('四套舞台共用同一字号基准，沉浸模式仅受控提升 12%', () => {
+    expect(stageLyricBase(false, false, 1)).toBe(STAGE_LYRIC_BASE);
+    expect(stageLyricBase(false, true, 1)).toBe(29);
+    expect(stageLyricBase(false, false, 1.5)).toBe(38);
+    expect(stageLyricBase(false, true, 1.5)).toBe(38);
+  });
+
+  it('单行自适应优先压字号，11 字歌词在圆盘沉浸宽度内单行显示', () => {
+    const tilt = computeKineticTilt(336, KINETIC_PROJECT_RATIO);
+    const fontSize = fitLyricLineFont(
+      '仿佛我只须轻轻地闭上眼',
+      stageLyricBase(false, true, 1),
+      tilt.contentWidth,
+    );
+    expect(fontSize).toBeGreaterThanOrEqual(22);
+    expect(fontSize * 11).toBeLessThanOrEqual(tilt.contentWidth);
+  });
+
+  it('统一窗口度量保证任意模式总高度不超过视口', () => {
+    for (const height of [220, 380, 480]) {
+      for (const immersive of [false, true]) {
+        const metrics = computeStageLyricMetrics({
+          width: 336,
+          height,
+          lyricScale: 1.5,
+          compact: height < 520,
+          immersive,
+        });
+        expect(metrics.totalHeight).toBeLessThanOrEqual(height + 0.01);
+        expect(computeLyricWindowHeight(metrics.fontSize, metrics.lineCount)).toBeCloseTo(
+          metrics.totalHeight,
+          6,
+        );
+      }
+    }
+  });
+
+  it('竖屏视口预留顶栏、歌名与播控高度，沉浸模式歌名隐藏时窗口更大', () => {
+    const normal = computePortraitLyricViewport({
+      screenHeight: 800,
+      insetTop: 24,
+      insetBottom: 16,
+      hasHeader: true,
+      immersive: false,
+    });
+    const immersive = computePortraitLyricViewport({
+      screenHeight: 800,
+      insetTop: 24,
+      insetBottom: 16,
+      hasHeader: true,
+      immersive: true,
+    });
+    expect(normal.height).toBeGreaterThan(200);
+    expect(immersive.height).toBeGreaterThan(200);
+    expect(normal.topReserve + normal.height + normal.bottomReserve).toBe(800);
+    const headerless = computePortraitLyricViewport({
+      screenHeight: 800,
+      insetTop: 24,
+      insetBottom: 16,
+      hasHeader: false,
+      immersive: true,
+    });
+    expect(headerless.height).toBeGreaterThan(normal.height);
   });
 });

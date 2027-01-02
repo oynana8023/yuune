@@ -827,3 +827,20 @@ npm test
 | 干净 / 命中 | 78.6% | 97.4% |
 
 明细见 `/workspace/yuune-v0.87-engine-verify.md` 与 `.csv`。残留 5 条全为 B 站无标注翻唱/恶搞（歌手名只出现在简介、标题为「【其他歌手】歌名」）；另有 2 条旧干净命中按设计降级 review（3 秒差标题弱相似、8 秒差 near-miss）。观察：单会话连续 700+ 次 B 站搜索会触发软限流（返回 200 + 空列表），换会话恢复。
+
+## 24. v0.88.0 舞台歌词精细化：自适应对比度、统一字号与安全窗口
+
+### 24.1 背景
+
+竖屏圆盘舞台在浅粉封面下非当前行歌词（`#C88D9C`）与背景对比度仅 2.05:1，几乎不可见；四套舞台写死不同字号基准，沉浸模式按高度反推至 72dp 导致「一行四五个字」；圆盘舞台 0.26w + 0.06w 内边距叠加 0.618 倾斜投影，实际只占屏宽 42%，左右大块留白且长句折成 3 行；沉浸歌词 `overflow:'visible'` 且未扣顶栏与播控高度，上下穿模重叠。
+
+### 24.2 方案
+
+- 新增 `src/features/player/lyricTone.ts`：按舞台真实背景色（封面主色与舞台基调混合）做对比度校正，当前行 ≥ 4.5:1、非当前行（含透明度）≥ 3.0:1；自动与手动选色都校正，优先保留原色相，并选择相对背景对比度更高的纯白/纯黑极端（数学保证任意背景可达标）；非当前行透明度下限 0.68，层次由字号梯度与字重承担。
+- 重写 `src/features/player/lyricLayout.ts`：统一字号基准 26dp（紧凑 23dp），沉浸受控提升 12% 至 29dp、上限 38dp；`fitLyricLineFont` 单行优先（下限 58%），`computeStageLyricMetrics` 按高度约束总高度，`computePortraitLyricViewport` 扣除顶栏、歌名、播控高度；圆盘倾斜目标投影占比 `KINETIC_PROJECT_RATIO = 0.96`。
+- `PlayerStageThemes.tsx`：新增 `useCoverDominantColor` 与 `useStageLyricTone` 共享取色；四个 `*Lyrics` 组件统一字号与 `lyricTone`；圆盘收小至 0.68w、歌词左缘 0.231w 避开圆盘，沉浸时全宽；所有歌词视口 `overflow:'hidden'`。
+- `PlayerLandscape.tsx`：沉浸歌词上下 padding 改为覆盖层实际高度，接入统一 `lyricTone` 与视口高度，`lyricsWrap` 裁剪。
+
+### 24.3 回归测试
+
+新增 `v088LyricTone.test.ts`（8 种封面背景对比度）与 `v088StageLayout.test.tsx`（四舞台字号一致、沉浸受控、圆盘单行、手动白色校正、视口裁剪），更新 `lyricLayout.test.ts`。测试总数 482 → 498 项全绿，tsc 与 ESLint 均干净。详细诊断与 360×800 量化对照见 `/workspace/yuune-v0.88-lyric-refinement.md`。

@@ -39,6 +39,7 @@ import {
   StageFooter,
   VerticalGradient,
 } from './PlayerStageThemes';
+import { resolveLyricTone, type LyricTone } from './lyricTone';
 
 const L_MINT_TEAL = '#0B7B75';
 const L_MINT_INK = '#123D3A';
@@ -127,11 +128,17 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   const padRight = pad + props.insetRight;
   const usableWidth = Math.max(240, width - padLeft - padRight);
 
-  // 沉浸模式：以安全区高度为基准，按黄金比例反推字号、可见行数与上下呼吸区
+  // 沉浸模式：顶部封面/歌名与底部播控是覆盖层，歌词必须严格落在两者之间
+  const immersiveTopChrome = props.insetTop + (compact ? 76 : 92);
+  const immersiveBottomChrome = props.insetBottom + (compact ? 120 : 140);
+  const immersiveLyricHeight = Math.max(
+    120,
+    height - immersiveTopChrome - immersiveBottomChrome,
+  );
   const immersiveMetrics = immersive
     ? computeImmersiveLyrics({
         width: usableWidth,
-        height: Math.max(120, height - props.insetTop - props.insetBottom),
+        height: immersiveLyricHeight,
         lyricScale: props.lyricScale,
       })
     : null;
@@ -352,6 +359,16 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
   };
 
   const lyricsCompact = compact;
+  const lyricTone: LyricTone = resolveLyricTone({
+    background: isEditorial ? panelBase : palette.rootBg,
+    activeBase: isMint
+      ? L_MINT_TEAL
+      : isDisc
+      ? L_DISC_ACTIVE
+      : '#FFFFFF',
+    idleBase: isMint ? L_MINT_PALE : isDisc ? L_DISC_ROSE : '#FFFFFF',
+    userColor: props.lyricColor,
+  });
 
   // 沉浸歌词：控件默认显示，播放 3.5 秒后自动隐去，只留全屏歌词；点画面可再唤出
   const [chromeVisible, setChromeVisible] = useState(true);
@@ -456,8 +473,13 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
       maxWidth: areaWidth,
       compact: lyricsCompact,
       lyricColor: props.lyricColor,
+      lyricTone,
       lyricScale: scale,
       baseFontSize,
+      viewportHeight:
+        immersiveStyle && metrics
+          ? immersiveLyricHeight
+          : Math.max(140, bodyHeight - (isGlass && !immersiveStyle ? 60 : 0)),
       onPressLine: (line: LyricLine) => {
         props.onSeek(line.time);
         if (immersive) {
@@ -886,9 +908,8 @@ export function PlayerLandscape(props: PlayerLayoutProps) {
           style={[
             styles.flex,
             {
-              paddingTop: props.insetTop + (immersiveMetrics?.breathing ?? (compact ? 8 : 14)),
-              paddingBottom:
-                props.insetBottom + (immersiveMetrics?.breathing ?? (compact ? 8 : 14)),
+              paddingTop: immersiveTopChrome,
+              paddingBottom: immersiveBottomChrome,
               paddingLeft: padLeft,
               paddingRight: padRight,
             },
@@ -1226,7 +1247,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'visible',
+    overflow: 'hidden',
   },
   midColumn: {
     borderLeftWidth: StyleSheet.hairlineWidth,

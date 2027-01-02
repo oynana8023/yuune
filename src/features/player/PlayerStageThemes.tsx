@@ -32,8 +32,11 @@ import { useTheme } from '../../design/theme';
 import { getDominantColor } from '../../native/bridge';
 import type { PlayerLayoutProps } from './playerTypes';
 import {
-  computeImmersiveLyrics,
   computeKineticTilt,
+  computePortraitLyricViewport,
+  computeStageLyricMetrics,
+  fitLyricLineFont,
+  KINETIC_PROJECT_RATIO,
   LYRIC_TILT_DEG,
   LYRIC_TILT_SCALE,
   lyricDistanceOpacity,
@@ -41,7 +44,70 @@ import {
   lyricLineGap,
   lyricLineHeightFactor,
 } from './lyricLayout';
+import {
+  resolveLyricTone,
+  stageLyricBackground,
+  type LyricTone,
+} from './lyricTone';
 import { Slider } from './Slider';
+
+/** 封面主色共享取色：背景渲染与歌词对比度校正使用同一结果，避免不同步。 */
+export function useCoverDominantColor(artworkUri?: string): string | null {
+  const [coverColor, setCoverColor] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setCoverColor(null);
+    if (!artworkUri) {
+      return () => {
+        active = false;
+      };
+    }
+    getDominantColor(artworkUri)
+      .then(color => {
+        if (active && color && /^#[0-9a-fA-F]{6}$/.test(color)) {
+          setCoverColor(color);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [artworkUri]);
+  return coverColor;
+}
+
+/** 舞台歌词配色：按实际背景色做对比度校正，自动与手动选色均保证可读。 */
+export function useStageLyricTone(input: {
+  artworkUri?: string;
+  fallbackBackground: string;
+  tone: 'light' | 'dark';
+  activeBase: string;
+  idleBase: string;
+  userColor?: string | null;
+}): LyricTone {
+  const coverColor = useCoverDominantColor(input.artworkUri);
+  return useMemo(
+    () =>
+      resolveLyricTone({
+        background: stageLyricBackground(
+          coverColor,
+          input.fallbackBackground,
+          input.tone,
+        ),
+        activeBase: input.activeBase,
+        idleBase: input.idleBase,
+        userColor: input.userColor,
+      }),
+    [
+      coverColor,
+      input.fallbackBackground,
+      input.tone,
+      input.activeBase,
+      input.idleBase,
+      input.userColor,
+    ],
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* 共用视觉基础：渐变、柔光、频谱、霓虹波、旋转唱片、歌词行           */
@@ -99,18 +165,7 @@ export function CoverAmbientBackground({
   fallbackTo: string;
   blur?: number;
 }) {
-  const [coverColor, setCoverColor] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    setCoverColor(null);
-    if (!artworkUri) return () => { active = false; };
-    getDominantColor(artworkUri)
-      .then(color => {
-        if (active && color && /^#[0-9a-fA-F]{6}$/.test(color)) setCoverColor(color);
-      })
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, [artworkUri]);
+  const coverColor = useCoverDominantColor(artworkUri);
 
   // v0.31.2：模糊半径由用户在播放页设置面板调节（0~48）；0 表示不模糊，封面清晰
   const safeBlur = Math.min(Math.max(blur, 0), 48);
@@ -497,23 +552,6 @@ export function RotatingDisc({
 /* 歌词窗口：一套淡入位移逻辑，四种排版风格                           */
 /* ------------------------------------------------------------------ */
 
-function stageUnits(text: string): number {
-  let units = 0;
-  for (const char of text) {
-    units += /[\u2e80-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/.test(char)
-      ? 1
-      : 0.56;
-  }
-  return Math.max(units, 1);
-}
-
-function fitStageFont(text: string, base: number, maxWidth: number): number {
-  return Math.max(
-    Math.round(base * 0.68),
-    Math.min(base, maxWidth / stageUnits(text)),
-  );
-}
-
 interface LyricWindowItem {
   line: LyricLine | null;
   index: number;
@@ -571,6 +609,7 @@ interface StageLineProps {
   italic?: boolean;
   activeGlow?: boolean;
   colorOverride?: string | null;
+  lyricTone?: LyricTone | null;
   rowStyle?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
   marginTop?: number;
@@ -591,13 +630,15 @@ function StageLine({
   italic = false,
   activeGlow = false,
   colorOverride = null,
+  lyricTone = null,
   rowStyle,
   textStyle,
   marginTop = 0,
   onPress,
 }: StageLineProps) {
-  const activeTextColor = colorOverride ?? activeColor;
-  const idleTextColor = colorOverride ?? idleColor;
+  const activeTextColor = lyricTone?.active ?? colorOverride ?? activeColor;
+  const idleTextColor = lyricTone?.idle ?? colorOverride ?? idleColor;
+  const effectiveIdleOpacity = lyricTone?.idleOpacity ?? idleOpacity;
   const { reducedMotion } = useTheme();
   const focus = useRef(new Animated.Value(active ? 1 : 0)).current;
 
@@ -633,13 +674,13 @@ function StageLine({
     >
       <Animated.View
         style={{
-          opacity: active ? focus : idleOpacity,
+          opacity: active ? focus : effectiveIdleOpacity,
           transform: [{ translateY }, { scale }],
           maxWidth: '100%',
         }}
       >
         <Text
-          numberOfLines={3}
+          numberOfLines={2}
           style={[
             {
               fontSize: Math.round(fontSize),
@@ -681,6 +722,8 @@ export function MintLyrics({
   lineCount,
   baseFontSize,
   immersive = false,
+  viewportHeight,
+  lyricTone = null,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -692,12 +735,23 @@ export function MintLyrics({
   lineCount?: number;
   baseFontSize?: number;
   immersive?: boolean;
+  viewportHeight?: number;
+  lyricTone?: LyricTone | null;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
+  const metrics = computeStageLyricMetrics({
+    width: maxWidth,
+    height: viewportHeight ?? 420,
+    lyricScale,
+    compact,
+    immersive,
+  });
   const radiusCount =
-    lineCount != null ? Math.floor((lineCount - 1) / 2) : compact ? 1 : 4;
-  const base = baseFontSize ?? (compact ? 26 : 30) * lyricScale;
+    lineCount != null
+      ? Math.floor((lineCount - 1) / 2)
+      : Math.floor((metrics.lineCount - 1) / 2);
+  const base = baseFontSize ?? metrics.fontSize;
   const items = buildLyricWindow(lines, safe, radiusCount);
   return (
     <View style={[styles.lyricColumn, immersive ? styles.lyricCentered : null]}>
@@ -716,7 +770,7 @@ export function MintLyrics({
           );
         }
         const active = index === safe;
-        const fontSize = fitStageFont(
+        const fontSize = fitLyricLineFont(
           line.text,
           base * lyricDistanceScale(distance),
           maxWidth,
@@ -732,6 +786,7 @@ export function MintLyrics({
             activeColor="#08766F"
             idleColor="#3E9B94"
             colorOverride={lyricColor}
+            lyricTone={lyricTone}
             idleOpacity={lyricDistanceOpacity(distance)}
             align={immersive ? 'center' : 'left'}
             onPress={() => onPressLine(line)}
@@ -752,6 +807,8 @@ export function EditorialLyrics({
   lineCount,
   baseFontSize,
   immersive = false,
+  viewportHeight,
+  lyricTone = null,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -763,12 +820,21 @@ export function EditorialLyrics({
   lineCount?: number;
   baseFontSize?: number;
   immersive?: boolean;
+  viewportHeight?: number;
+  lyricTone?: LyricTone | null;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const count = lineCount != null ? lineCount : compact ? 3 : 6;
+  const metrics = computeStageLyricMetrics({
+    width: maxWidth,
+    height: viewportHeight ?? 420,
+    lyricScale,
+    compact,
+    immersive,
+  });
+  const count = lineCount ?? metrics.lineCount;
   const radiusCount = Math.floor((count - 1) / 2);
-  const base = baseFontSize ?? (compact ? 27 : 32) * lyricScale;
+  const base = baseFontSize ?? metrics.fontSize;
   const items = buildLyricWindow(lines, safe, radiusCount);
   return (
     <View style={[styles.lyricColumn, immersive ? styles.lyricCentered : null]}>
@@ -787,7 +853,7 @@ export function EditorialLyrics({
           );
         }
         const active = index === safe;
-        const fontSize = fitStageFont(
+        const fontSize = fitLyricLineFont(
           line.text,
           base * lyricDistanceScale(distance),
           maxWidth,
@@ -803,6 +869,7 @@ export function EditorialLyrics({
             activeColor="#FFFFFF"
             idleColor="#FFFFFF"
             colorOverride={lyricColor}
+            lyricTone={lyricTone}
             idleOpacity={lyricDistanceOpacity(distance)}
             activeGlow
             align={immersive ? 'center' : 'left'}
@@ -823,6 +890,9 @@ export function GlassLyrics({
   lyricScale = 1,
   radiusCount: radiusOverride,
   baseFontSize,
+  immersive = false,
+  viewportHeight,
+  lyricTone = null,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -833,11 +903,21 @@ export function GlassLyrics({
   lyricScale?: number;
   radiusCount?: number;
   baseFontSize?: number;
+  immersive?: boolean;
+  viewportHeight?: number;
+  lyricTone?: LyricTone | null;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const radiusCount = radiusOverride ?? (compact ? 1 : 4);
-  const base = baseFontSize ?? (compact ? 20 : 27) * lyricScale;
+  const metrics = computeStageLyricMetrics({
+    width: maxWidth,
+    height: viewportHeight ?? 420,
+    lyricScale,
+    compact,
+    immersive,
+  });
+  const radiusCount = radiusOverride ?? Math.floor((metrics.lineCount - 1) / 2);
+  const base = baseFontSize ?? metrics.fontSize;
   const items = buildLyricWindow(lines, safe, radiusCount);
   return (
     <View style={[styles.lyricColumn, styles.lyricCentered]}>
@@ -856,7 +936,7 @@ export function GlassLyrics({
           );
         }
         const active = index === safe;
-        const fontSize = fitStageFont(
+        const fontSize = fitLyricLineFont(
           line.text,
           base * lyricDistanceScale(distance),
           maxWidth,
@@ -872,6 +952,7 @@ export function GlassLyrics({
             activeColor="#FFFFFF"
             idleColor="rgba(255,255,255,0.82)"
             colorOverride={lyricColor}
+            lyricTone={lyricTone}
             idleOpacity={lyricDistanceOpacity(distance)}
             align="center"
             activeGlow
@@ -892,6 +973,9 @@ export function KineticLyrics({
   lyricScale = 1,
   lineCount,
   baseFontSize,
+  immersive = false,
+  viewportHeight,
+  lyricTone = null,
   onPressLine,
 }: {
   lines: LyricLine[];
@@ -902,16 +986,27 @@ export function KineticLyrics({
   lyricScale?: number;
   lineCount?: number;
   baseFontSize?: number;
+  immersive?: boolean;
+  viewportHeight?: number;
+  lyricTone?: LyricTone | null;
   onPressLine: (line: LyricLine) => void;
 }) {
   const safe = activeIndex < 0 ? 0 : Math.min(activeIndex, lines.length - 1);
-  const count = lineCount != null ? lineCount : compact ? 3 : 7;
+  const metrics = computeStageLyricMetrics({
+    width: maxWidth,
+    height: viewportHeight ?? 420,
+    lyricScale,
+    compact,
+    immersive,
+  });
+  const count = lineCount ?? metrics.lineCount;
   const radiusCount = Math.floor((count - 1) / 2);
-  const base = baseFontSize ?? (compact ? 24 : 28) * lyricScale;
+  const base = baseFontSize ?? metrics.fontSize;
   const items = buildLyricWindow(lines, safe, radiusCount);
   // 圆盘向左倾斜 60° 后近端（右）放大、远端（左）压缩，视觉重心右偏。
-  // 按倾斜角度与透视距离反解内容宽度与居中补偿，保证左右留白对称、放大后不出界。
-  const tilt = computeKineticTilt(maxWidth);
+  // 按倾斜角度与透视距离反解内容宽度与居中补偿：投影占比 0.96，充分利用可用宽，
+  // 不再叠加 0.618 二次收窄导致左右大块空白与长句折行。
+  const tilt = computeKineticTilt(maxWidth, KINETIC_PROJECT_RATIO);
   return (
     <View style={[styles.lyricColumn, styles.lyricCentered, styles.kineticStage]}>
       <View
@@ -943,7 +1038,7 @@ export function KineticLyrics({
             );
           }
           const active = index === safe;
-          const fontSize = fitStageFont(
+          const fontSize = fitLyricLineFont(
             line.text,
             base * lyricDistanceScale(distance),
             tilt.contentWidth,
@@ -959,6 +1054,7 @@ export function KineticLyrics({
               activeColor="#6C1B2F"
               idleColor="#C88D9C"
               colorOverride={lyricColor}
+              lyricTone={lyricTone}
               idleOpacity={lyricDistanceOpacity(distance)}
               idleWeight={position % 2 === 0 ? '500' : '700'}
               italic={position % 3 === 1}
@@ -1371,6 +1467,21 @@ function MintTheme(props: PlayerLayoutProps) {
   const compact = height < 660;
   const { track, lines, activeLineIndex, lyricsLoading } = props;
   const titleScale = props.titleScale ?? 1;
+  const viewport = computePortraitLyricViewport({
+    screenHeight: height,
+    insetTop: props.insetTop,
+    insetBottom: props.insetBottom,
+    hasHeader: !props.lyricsFocus,
+    immersive: props.lyricsFocus,
+  });
+  const lyricTone = useStageLyricTone({
+    artworkUri: track.artworkUri,
+    fallbackBackground: '#E7F7F3',
+    tone: 'light',
+    activeBase: '#08766F',
+    idleBase: '#3E9B94',
+    userColor: props.lyricColor,
+  });
 
   return (
     <View style={styles.flex}>
@@ -1430,10 +1541,13 @@ function MintTheme(props: PlayerLayoutProps) {
               <MintLyrics
                 lines={lines}
                 activeIndex={activeLineIndex}
-                maxWidth={width - 48}
+                maxWidth={width - 44}
                 compact={compact}
                 lyricColor={props.lyricColor}
                 lyricScale={props.lyricScale}
+                immersive={props.lyricsFocus}
+                viewportHeight={viewport.height}
+                lyricTone={lyricTone}
                 onPressLine={line => props.onSeek(line.time)}
               />
             ) : (
@@ -1488,26 +1602,7 @@ function EditorialTheme(props: PlayerLayoutProps) {
   const titleScale = props.titleScale ?? 1;
 
   // 直接读取当前封面主色，保证背景始终由封面颜色推导
-  const [coverColor, setCoverColor] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    setCoverColor(null);
-    if (!track.artworkUri) {
-      return () => {
-        active = false;
-      };
-    }
-    getDominantColor(track.artworkUri)
-      .then(color => {
-        if (active && color && /^#[0-9a-fA-F]{6}$/.test(color)) {
-          setCoverColor(color);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [track.artworkUri]);
+  const coverColor = useCoverDominantColor(track.artworkUri);
 
   const rawAccent = coverColor ?? colors.accent;
   const accent = /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '#2F5F9E';
@@ -1548,6 +1643,21 @@ function EditorialTheme(props: PlayerLayoutProps) {
 
   const heroHeight = Math.min(width * 1.12, height * 0.56);
   const compact = height < 680;
+  const viewport = computePortraitLyricViewport({
+    screenHeight: height,
+    insetTop: props.insetTop,
+    insetBottom: props.insetBottom,
+    hasHeader: !props.lyricsFocus,
+    immersive: props.lyricsFocus,
+  });
+  const lyricTone = useStageLyricTone({
+    artworkUri: track.artworkUri,
+    fallbackBackground: panelBase,
+    tone: 'dark',
+    activeBase: '#FFFFFF',
+    idleBase: '#FFFFFF',
+    userColor: props.lyricColor,
+  });
 
   return (
     <View style={[styles.flex, { backgroundColor: panelBase }]}>
@@ -1623,6 +1733,9 @@ function EditorialTheme(props: PlayerLayoutProps) {
                 compact={compact}
                 lyricColor={props.lyricColor}
                 lyricScale={props.lyricScale}
+                immersive={props.lyricsFocus}
+                viewportHeight={viewport.height}
+                lyricTone={lyricTone}
                 onPressLine={line => props.onSeek(line.time)}
               />
             ) : (
@@ -1677,6 +1790,21 @@ function GlassTheme(props: PlayerLayoutProps) {
   const playing = props.status === 'playing' || props.status === 'buffering';
   const compact = height < 680;
   const titleScale = props.titleScale ?? 1;
+  const viewport = computePortraitLyricViewport({
+    screenHeight: height,
+    insetTop: props.insetTop,
+    insetBottom: props.insetBottom,
+    hasHeader: !props.lyricsFocus,
+    immersive: props.lyricsFocus,
+  });
+  const lyricTone = useStageLyricTone({
+    artworkUri: track.artworkUri,
+    fallbackBackground: '#1B1240',
+    tone: 'dark',
+    activeBase: '#FFFFFF',
+    idleBase: '#FFFFFF',
+    userColor: props.lyricColor,
+  });
 
   return (
     <View style={[styles.flex, styles.glassRoot]}>
@@ -1810,11 +1938,14 @@ function GlassTheme(props: PlayerLayoutProps) {
                 <GlassLyrics
                   lines={lines}
                   activeIndex={activeLineIndex}
-                  maxWidth={Math.min(width - 96, 540)}
+                  maxWidth={Math.min(width - 72, 640)}
                   compact={compact}
-                  radiusCount={compact ? 3 : 4}
+                  radiusCount={compact ? 1 : 2}
                   lyricColor={props.lyricColor}
                   lyricScale={props.lyricScale}
+                  immersive={props.lyricsFocus}
+                  viewportHeight={Math.max(140, viewport.height - 60)}
+                  lyricTone={lyricTone}
                   onPressLine={line => props.onSeek(line.time)}
                 />
               ) : (
@@ -1880,12 +2011,25 @@ function DiscTheme(props: PlayerLayoutProps) {
   const { track, lines, activeLineIndex, lyricsLoading, lyricsFocus } = props;
   const playing = props.status === 'playing' || props.status === 'buffering';
   const compact = height < 680;
-  const discSize = Math.min(width * 0.84, 350);
+  // 圆盘略微收小，右缘约 0.224w；歌词左缘 0.231w 起，完全避开圆盘又不浪费右侧空间
+  const discSize = Math.min(width * 0.68, 300);
+  const discLeftPad = Math.max(width * 0.22, discSize * 0.34);
+  const discRightPad = 12;
   const titleScale = props.titleScale ?? 1;
-  const immersiveDiscMetrics = computeImmersiveLyrics({
-    width,
-    height: Math.max(160, height - props.insetTop - props.insetBottom - 96),
-    lyricScale: props.lyricScale,
+  const viewport = computePortraitLyricViewport({
+    screenHeight: height,
+    insetTop: props.insetTop,
+    insetBottom: props.insetBottom,
+    hasHeader: true,
+    immersive: lyricsFocus,
+  });
+  const lyricTone = useStageLyricTone({
+    artworkUri: track.artworkUri,
+    fallbackBackground: '#F7E4E9',
+    tone: 'light',
+    activeBase: DISC_ACTIVE,
+    idleBase: DISC_ROSE,
+    userColor: props.lyricColor,
   });
 
   return (
@@ -1965,22 +2109,25 @@ function DiscTheme(props: PlayerLayoutProps) {
             styles.flex,
             styles.discLyricsWrap,
             lyricsFocus
-              ? { paddingHorizontal: 0 }
-              : { paddingLeft: width * 0.26, paddingRight: width * 0.06 },
+              ? { paddingHorizontal: 12 }
+              : { paddingLeft: discLeftPad, paddingRight: discRightPad },
           ]}
         >
           {lines.length > 0 ? (
             <KineticLyrics
               lines={lines}
               activeIndex={activeLineIndex}
-              maxWidth={lyricsFocus ? width : width * 0.68}
+              maxWidth={
+                lyricsFocus
+                  ? width - 24
+                  : width - discLeftPad - discRightPad
+              }
               compact={compact}
               lyricColor={props.lyricColor}
               lyricScale={props.lyricScale}
-              lineCount={lyricsFocus ? immersiveDiscMetrics.lineCount : undefined}
-              baseFontSize={
-                lyricsFocus ? immersiveDiscMetrics.fontSize : undefined
-              }
+              immersive={lyricsFocus}
+              viewportHeight={viewport.height}
+              lyricTone={lyricTone}
               onPressLine={line => props.onSeek(line.time)}
             />
           ) : (
@@ -2145,7 +2292,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
 
-  /* 歌词公共 */
+  /* 歌词公共：所有舞台都裁剪在各自安全窗口内，禁止穿模覆盖顶栏与播控 */
   lyricColumn: {
     flex: 1,
     justifyContent: 'center',
@@ -2157,9 +2304,9 @@ const styles = StyleSheet.create({
   lyricRow: {
     alignSelf: 'stretch',
   },
-  /** 圆盘舞台外层：允许 3D 倾斜块自由投影，不裁切边缘。 */
+  /** 圆盘舞台外层：预留 3D 投影空间，但不得越出歌词安全窗口。 */
   kineticStage: {
-    overflow: 'visible',
+    overflow: 'hidden',
   },
   /** 圆盘舞台：整块歌词绕竖轴向左倾斜，scaleX 补偿投影压缩，字号不变小。 */
   kineticTilt: {
@@ -2431,10 +2578,9 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   discLyricsWrap: {
-    paddingRight: 20,
-    paddingTop: 18,
+    paddingTop: 8,
     paddingBottom: 6,
-    overflow: 'visible',
+    overflow: 'hidden',
     zIndex: 2,
   },
   discFooter: {

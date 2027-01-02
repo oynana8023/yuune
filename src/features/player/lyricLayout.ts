@@ -1,6 +1,9 @@
 /**
  * 歌词排版的黄金比例工具：字号、行距、透明度与沉浸模式的自适应尺寸。
  * 四个舞台（薄荷 / 杂志 / 玻璃 / 圆盘）的竖版、普通横版、沉浸模式共用。
+ *
+ * v0.88.0：统一字号基准与窗口高度约束，消除「同 100% 字号各舞台不一致」、
+ * 「沉浸模式突然放大」、「圆盘左右留白过大导致压缩换行」与「歌词穿模」。
  */
 
 export const LYRIC_GOLDEN = 0.618;
@@ -13,6 +16,25 @@ export const LYRIC_TILT_SCALE = 1 / Math.cos((LYRIC_TILT_DEG * Math.PI) / 180);
  * 视觉重心明显右偏且右侧贴边/出界；提高到 2400 保留立体倾斜感的同时显著减弱畸变。
  */
 export const LYRIC_TILT_PERSPECTIVE = 2400;
+
+/** 四套舞台在 100% 字号下的统一基准（dp）。 */
+export const STAGE_LYRIC_BASE = 26;
+/** 矮屏（compact）在 100% 字号下的统一基准（dp）。 */
+export const STAGE_LYRIC_COMPACT_BASE = 23;
+/** 沉浸模式相对普通模式的受控提升倍率，不再跳变到 60dp 以上。 */
+export const LYRIC_IMMERSIVE_BOOST = 1.12;
+/** 用户字号倍率允许区间（与设置面板 80% ~ 150% 一致）。 */
+export const LYRIC_SCALE_MIN = 0.8;
+export const LYRIC_SCALE_MAX = 1.5;
+/** 字号硬边界。 */
+export const LYRIC_MIN_FONT = 14;
+export const LYRIC_MAX_FONT = 38;
+/** 圆盘倾斜块的目标投影占比：充分利用可用宽，不再按 0.618 二次收窄。 */
+export const KINETIC_PROJECT_RATIO = 0.96;
+/** 单行自适应字号相对基准的最小保留比例。 */
+export const LYRIC_FIT_MIN_RATIO = 0.58;
+/** 歌词文本块最大宽度上限（dp）。 */
+export const LYRIC_BLOCK_MAX_WIDTH = 760;
 
 export interface KineticTiltMetrics {
   /** 倾斜块逻辑宽度（dp），文本字号按此宽度自适应。 */
@@ -34,15 +56,16 @@ export interface KineticTiltMetrics {
  * 右侧 x>0 被放大、左侧 x<0 被压缩，投影宽 = W / (1 - (aW/2)²)，
  * 视觉中心偏右 = -offsetX。
  *
- * 按黄金比例反解内容宽度 W，使投影宽恰为 availableWidth × ratio，
- * 左右自然各留 (1 - ratio)/2 的呼吸距，并给出精确居中平移量。
+ * 按目标占比反解内容宽度 W，使投影宽恰为 availableWidth × ratio，
+ * 并给出精确居中平移量。默认保留黄金比例以兼容既有调用；圆盘舞台显式使用
+ * KINETIC_PROJECT_RATIO 以充分利用可用宽。
  */
 export function computeKineticTilt(
   availableWidth: number,
   ratio = LYRIC_GOLDEN,
 ): KineticTiltMetrics {
   const available = Math.max(160, availableWidth);
-  const r = clampNumber(ratio, 0.4, 0.9);
+  const r = clampNumber(ratio, 0.4, 0.98);
   const theta = (LYRIC_TILT_DEG * Math.PI) / 180;
   const a = Math.tan(theta) / LYRIC_TILT_PERSPECTIVE;
   const target = available * r;
@@ -50,10 +73,10 @@ export function computeKineticTilt(
   const q = (target * a * a) / 4;
   const contentWidth =
     q > 0 ? (Math.sqrt(1 + 4 * q * target) - 1) / (2 * q) : target;
-  const half = a * contentWidth / 2;
+  const half = (a * contentWidth) / 2;
   const denom = Math.max(0.2, 1 - half * half);
   const projectedWidth = contentWidth / denom;
-  const centerShift = (a * contentWidth * contentWidth) / 4 / denom;
+  const centerShift = ((a * contentWidth * contentWidth) / 4) / denom;
   return {
     contentWidth,
     offsetX: -centerShift,
@@ -81,19 +104,19 @@ export function lyricDistanceScale(distance: number): number {
   return LYRIC_GOLDEN ** 3;
 }
 
-/** 距离当前行 d 行的透明度。 */
+/** 距离当前行 d 行的透明度（下限 0.14，保证非当前行仍可见）。 */
 export function lyricDistanceOpacity(distance: number): number {
   const d = Math.abs(distance);
   if (d <= 0) {
     return 1;
   }
   if (d === 1) {
-    return 0.55;
+    return 0.72;
   }
   if (d === 2) {
-    return 0.28;
+    return 0.52;
   }
-  return 0.14;
+  return 0.38;
 }
 
 /** 行与行之间的间距：当前行到邻近行 .382A，再往外 .236A。 */
@@ -113,6 +136,127 @@ export function lyricLineHeightFactor(distance: number): number {
   return 1.5;
 }
 
+/** 按东亚全角 = 1、其余 = 0.56 估算一行文本的横向字宽单位。 */
+export function stageUnits(text: string): number {
+  let units = 0;
+  for (const char of text) {
+    units += /[\u2e80-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/.test(
+      char,
+    )
+      ? 1
+      : 0.56;
+  }
+  return Math.max(units, 1);
+}
+
+/**
+ * 单行优先的字号自适应：先把长句压到能在一行内放下，
+ * 只有超过 minRatio 下限才允许折行，避免动辄折成 2~3 行。
+ */
+export function fitLyricLineFont(
+  text: string,
+  base: number,
+  maxWidth: number,
+  minRatio = LYRIC_FIT_MIN_RATIO,
+): number {
+  const width = Math.max(80, maxWidth);
+  const floor = Math.max(LYRIC_MIN_FONT, Math.round(base * minRatio));
+  const fit = Math.floor(width / stageUnits(text));
+  return Math.max(floor, Math.min(Math.round(base), fit));
+}
+
+/** 四套舞台在 100% 字号下的统一基准字号。 */
+export function stageLyricBase(
+  compact: boolean,
+  immersive: boolean,
+  lyricScale = 1,
+): number {
+  const base = compact ? STAGE_LYRIC_COMPACT_BASE : STAGE_LYRIC_BASE;
+  const scale = clampNumber(lyricScale, LYRIC_SCALE_MIN, LYRIC_SCALE_MAX);
+  return clampNumber(
+    Math.round(base * (immersive ? LYRIC_IMMERSIVE_BOOST : 1) * scale),
+    LYRIC_MIN_FONT,
+    LYRIC_MAX_FONT,
+  );
+}
+
+/**
+ * 歌词窗口的保守高度：每行按最多 2 行文本的 1.5 倍行高预留，
+ * 再加黄金比例行距。用于反推最大字号，保证整块不会溢出视口。
+ */
+export function computeLyricWindowHeight(
+  fontSize: number,
+  lineCount: number,
+): number {
+  if (lineCount <= 0) {
+    return 0;
+  }
+  const radius = Math.floor((lineCount - 1) / 2);
+  let total = 0;
+  for (let d = -radius; d <= radius; d += 1) {
+    const dist = Math.abs(d);
+    const row =
+      fontSize * lyricDistanceScale(dist) * lyricLineHeightFactor(dist) * 1.5;
+    const gap = d === -radius ? 0 : lyricLineGap(fontSize, dist);
+    total += row + gap;
+  }
+  return total;
+}
+
+export interface StageLyricMetrics {
+  /** 当前行字号（dp，已含用户字号倍率与高度约束）。 */
+  fontSize: number;
+  /** 可见行数（奇数 3 / 5 / 7）。 */
+  lineCount: number;
+  /** 文本块宽（居中，占可用宽 94%，上限 760）。 */
+  blockWidth: number;
+  /** 整块歌词保守高度。 */
+  totalHeight: number;
+}
+
+/** 统一计算任意舞台、任意模式下的字号、行数与块宽。 */
+export function computeStageLyricMetrics(input: {
+  width: number;
+  height: number;
+  lyricScale?: number;
+  compact: boolean;
+  immersive: boolean;
+}): StageLyricMetrics {
+  const width = Math.max(160, input.width);
+  const height = Math.max(120, input.height);
+  const ratio = input.immersive ? 0.94 : 0.92;
+  const blockWidth = Math.max(
+    160,
+    Math.min(width * ratio, LYRIC_BLOCK_MAX_WIDTH),
+  );
+  const lineCount = input.immersive
+    ? height >= 520
+      ? 7
+      : height >= 300
+      ? 5
+      : 3
+    : input.compact
+    ? 3
+    : 5;
+  let fontSize = stageLyricBase(
+    input.compact,
+    input.immersive,
+    input.lyricScale ?? 1,
+  );
+  while (
+    fontSize > LYRIC_MIN_FONT &&
+    computeLyricWindowHeight(fontSize, lineCount) > height
+  ) {
+    fontSize -= 1;
+  }
+  return {
+    fontSize,
+    lineCount,
+    blockWidth,
+    totalHeight: computeLyricWindowHeight(fontSize, lineCount),
+  };
+}
+
 export interface ImmersiveLyricMetrics {
   /** 当前行字号（dp，已含用户字号倍率）。 */
   fontSize: number;
@@ -120,41 +264,56 @@ export interface ImmersiveLyricMetrics {
   lineCount: number;
   /** 上下呼吸区高度。 */
   breathing: number;
-  /** 文本块宽（居中，占可用宽 72%，上限 760）。 */
+  /** 文本块宽（居中，占可用宽 94%，上限 760）。 */
   blockWidth: number;
   compact: boolean;
 }
 
 /**
- * 沉浸模式歌词尺寸：以安全区可用高度为基准，按黄金比例梯度反推字号，
- * 保证 3 / 5 / 7 行加上下呼吸区正好落在安全区内。
+ * 沉浸模式歌词尺寸：统一基准 + 高度约束，保证 3 / 5 / 7 行加上下呼吸区
+ * 落在安全区内，且与普通模式之间只有受控的 12% 提升。
  */
 export function computeImmersiveLyrics(input: {
   width: number;
   height: number;
   lyricScale?: number;
 }): ImmersiveLyricMetrics {
-  const width = Math.max(160, input.width);
   const height = Math.max(120, input.height);
-  const scale = input.lyricScale ?? 1;
-  const breathing = clampNumber(height * 0.06, 14, 40);
-  const lineCount = height >= 520 ? 7 : height >= 300 ? 5 : 3;
-  // 当前行字号为 1 时，整块歌词（含黄金比例行高与行距）占用的高度系数
-  const blockFactor = lineCount === 7 ? 6.478 : lineCount === 5 ? 5.454 : 3.836;
-  const maxFont = (height - breathing * 2) / blockFactor;
-  const target =
-    clampNumber(
-      height * (lineCount === 7 ? 0.16 : lineCount === 5 ? 0.132 : 0.2),
-      24,
-      lineCount === 7 ? 72 : 46,
-    ) * scale;
-  const fontSize = Math.max(16, Math.min(maxFont, target));
-  const blockWidth = Math.max(120, Math.min(width * 0.72, 760));
+  const compact = height < 520;
+  const metrics = computeStageLyricMetrics({
+    width: input.width,
+    height,
+    lyricScale: input.lyricScale,
+    compact,
+    immersive: true,
+  });
   return {
-    fontSize,
-    lineCount,
-    breathing,
-    blockWidth,
-    compact: height < 520,
+    fontSize: metrics.fontSize,
+    lineCount: metrics.lineCount,
+    breathing: clampNumber(height * 0.06, 14, 40),
+    blockWidth: metrics.blockWidth,
+    compact,
+  };
+}
+
+/** 竖屏歌词视口预留：顶栏、歌名、底部播控均不参与歌词区高度。 */
+export function computePortraitLyricViewport(input: {
+  screenHeight: number;
+  insetTop: number;
+  insetBottom: number;
+  hasHeader: boolean;
+  immersive: boolean;
+}): { topReserve: number; bottomReserve: number; height: number } {
+  const topReserve =
+    input.insetTop +
+    52 +
+    (input.hasHeader ? 76 : 0) +
+    (input.immersive ? 12 : 8);
+  const bottomReserve =
+    input.insetBottom + 124 + (input.immersive ? 12 : 8);
+  return {
+    topReserve,
+    bottomReserve,
+    height: Math.max(140, input.screenHeight - topReserve - bottomReserve),
   };
 }
