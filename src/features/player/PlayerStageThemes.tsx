@@ -1,4 +1,11 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -7,6 +14,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  type LayoutChangeEvent,
   type StyleProp,
   type TextStyle,
   useWindowDimensions,
@@ -36,6 +44,7 @@ import {
   computePortraitLyricViewport,
   computeStageLyricMetrics,
   fitLyricLineFont,
+  IMMERSIVE_CHROME_HIDE_MS,
   KINETIC_PROJECT_RATIO,
   LYRIC_TILT_DEG,
   LYRIC_TILT_SCALE,
@@ -112,6 +121,80 @@ export function useStageLyricTone(input: {
 /* ------------------------------------------------------------------ */
 /* 共用视觉基础：渐变、柔光、频谱、霓虹波、旋转唱片、歌词行           */
 /* ------------------------------------------------------------------ */
+
+/**
+ * 竖屏沉浸模式顶栏与播控自动隐藏：进入沉浸且播放中 3.5 秒后隐去，
+ * 点击歌词区空白处再次唤出；暂停时保持可见，退出沉浸自动恢复。
+ * 与横屏沉浸共用同一交互节奏（IMMERSIVE_CHROME_HIDE_MS）。
+ */
+function useImmersiveChrome(enabled: boolean, playing: boolean) {
+  const [visible, setVisible] = useState(true);
+  const visibleRef = useRef(true);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+  const apply = useCallback(
+    (next: boolean, autoHide: boolean) => {
+      visibleRef.current = next;
+      setVisible(next);
+      clearTimer();
+      if (next && autoHide) {
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
+          visibleRef.current = false;
+          setVisible(false);
+        }, IMMERSIVE_CHROME_HIDE_MS);
+      }
+    },
+    [clearTimer],
+  );
+  useEffect(() => {
+    if (!enabled) {
+      apply(true, false);
+      return;
+    }
+    apply(true, playing);
+    return clearTimer;
+  }, [enabled, playing, apply, clearTimer]);
+  const toggle = useCallback(() => {
+    apply(!visibleRef.current, playing);
+  }, [apply, playing]);
+  return { visible, toggle };
+}
+
+/**
+ * 歌词容器实测高度：布局随沉浸控件显隐、舞台头部有无自动重排，
+ * 可见行数随之自适应；未测量前用保守估算兜底，避免首帧为 0。
+ */
+function useMeasuredLyricHeight(fallback: number) {
+  const [height, setHeight] = useState<number | null>(null);
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    setHeight(event.nativeEvent.layout.height);
+  }, []);
+  return { height: height ?? fallback, onLayout };
+}
+
+/** 沉浸模式歌词区空白处点击层：唤出 / 隐藏顶栏与播控，歌词行点击不受影响。 */
+function ImmersiveTapLayer({
+  visible,
+  onPress,
+}: {
+  visible: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={visible ? '隐藏控制栏' : '显示控制栏'}
+      style={StyleSheet.absoluteFill}
+      onPress={onPress}
+    />
+  );
+}
 
 export function VerticalGradient({
   from,
@@ -1467,13 +1550,19 @@ function MintTheme(props: PlayerLayoutProps) {
   const compact = height < 660;
   const { track, lines, activeLineIndex, lyricsLoading } = props;
   const titleScale = props.titleScale ?? 1;
+  // 沉浸模式顶栏与播控自动隐藏后，歌词区扩大到安全区全屏
+  const chromeVisible = props.lyricsFocus
+    ? props.immersiveChromeVisible !== false
+    : true;
   const viewport = computePortraitLyricViewport({
     screenHeight: height,
     insetTop: props.insetTop,
     insetBottom: props.insetBottom,
     hasHeader: !props.lyricsFocus,
     immersive: props.lyricsFocus,
+    chromeHidden: props.lyricsFocus && !chromeVisible,
   });
+  const lyricArea = useMeasuredLyricHeight(viewport.height);
   const lyricTone = useStageLyricTone({
     artworkUri: track.artworkUri,
     fallbackBackground: '#E7F7F3',
@@ -1504,14 +1593,22 @@ function MintTheme(props: PlayerLayoutProps) {
         }}
       />
       <View style={[styles.flex, { paddingBottom: props.insetBottom + 8 }]}>
-        <StageTopBar
-          props={props}
-          tint={MINT_INK}
-          circle
-          circleBg={withAlpha(MINT_INK, 0.05)}
-          circleBorder={withAlpha(MINT_INK, 0.14)}
-        />
+        {chromeVisible ? (
+          <StageTopBar
+            props={props}
+            tint={MINT_INK}
+            circle
+            circleBg={withAlpha(MINT_INK, 0.05)}
+            circleBorder={withAlpha(MINT_INK, 0.14)}
+          />
+        ) : null}
         <View style={[styles.flex, styles.mintPortraitBody]}>
+          {props.lyricsFocus && props.onToggleImmersiveChrome ? (
+            <ImmersiveTapLayer
+              visible={chromeVisible}
+              onPress={props.onToggleImmersiveChrome}
+            />
+          ) : null}
           {!props.lyricsFocus ? (
             <View style={styles.mintHeader}>
               <CoverThumb
@@ -1536,7 +1633,10 @@ function MintTheme(props: PlayerLayoutProps) {
               </View>
             </View>
           ) : null}
-          <View style={[styles.flex, styles.mintLyricsWrap]}>
+          <View
+            style={[styles.flex, styles.mintLyricsWrap]}
+            onLayout={lyricArea.onLayout}
+          >
             {lines.length > 0 ? (
               <MintLyrics
                 lines={lines}
@@ -1546,7 +1646,7 @@ function MintTheme(props: PlayerLayoutProps) {
                 lyricColor={props.lyricColor}
                 lyricScale={props.lyricScale}
                 immersive={props.lyricsFocus}
-                viewportHeight={viewport.height}
+                viewportHeight={lyricArea.height}
                 lyricTone={lyricTone}
                 onPressLine={line => props.onSeek(line.time)}
               />
@@ -1565,26 +1665,28 @@ function MintTheme(props: PlayerLayoutProps) {
             )}
           </View>
         </View>
-        <View style={styles.mintFooter}>
-          <StageFooter
-            props={props}
-            compact={compact}
-            tint={MINT_INK}
-            muted={withAlpha(MINT_INK, 0.56)}
-            activeTint={MINT_TEAL}
-            playBg={MINT_TEAL}
-            playInk="#FFFFFF"
-            playShadow={MINT_TEAL}
-            sliderColor={MINT_TEAL}
-            trackColor={withAlpha(MINT_TEAL, 0.14)}
-            thumbBorderColor="#FFFFFF"
-            timeColor={withAlpha(MINT_TEAL, 0.68)}
-            sideCircle={{
-              backgroundColor: withAlpha(MINT_INK, 0.05),
-              borderColor: withAlpha(MINT_INK, 0.12),
-            }}
-          />
-        </View>
+        {chromeVisible ? (
+          <View style={styles.mintFooter}>
+            <StageFooter
+              props={props}
+              compact={compact}
+              tint={MINT_INK}
+              muted={withAlpha(MINT_INK, 0.56)}
+              activeTint={MINT_TEAL}
+              playBg={MINT_TEAL}
+              playInk="#FFFFFF"
+              playShadow={MINT_TEAL}
+              sliderColor={MINT_TEAL}
+              trackColor={withAlpha(MINT_TEAL, 0.14)}
+              thumbBorderColor="#FFFFFF"
+              timeColor={withAlpha(MINT_TEAL, 0.68)}
+              sideCircle={{
+                backgroundColor: withAlpha(MINT_INK, 0.05),
+                borderColor: withAlpha(MINT_INK, 0.12),
+              }}
+            />
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -1643,13 +1745,19 @@ function EditorialTheme(props: PlayerLayoutProps) {
 
   const heroHeight = Math.min(width * 1.12, height * 0.56);
   const compact = height < 680;
+  // 沉浸模式顶栏与播控自动隐藏后，歌词区扩大到安全区全屏
+  const chromeVisible = props.lyricsFocus
+    ? props.immersiveChromeVisible !== false
+    : true;
   const viewport = computePortraitLyricViewport({
     screenHeight: height,
     insetTop: props.insetTop,
     insetBottom: props.insetBottom,
     hasHeader: !props.lyricsFocus,
     immersive: props.lyricsFocus,
+    chromeHidden: props.lyricsFocus && !chromeVisible,
   });
+  const lyricArea = useMeasuredLyricHeight(viewport.height);
   const lyricTone = useStageLyricTone({
     artworkUri: track.artworkUri,
     fallbackBackground: panelBase,
@@ -1672,14 +1780,16 @@ function EditorialTheme(props: PlayerLayoutProps) {
           right: -width * 0.25,
         }}
       />
-      <StageTopBar
-        props={props}
-        tint="#FFFFFF"
-        circle
-        circleBg="rgba(10,18,32,0.26)"
-        circleBorder="rgba(255,255,255,0.32)"
-        overlay
-      />
+      {chromeVisible ? (
+        <StageTopBar
+          props={props}
+          tint="#FFFFFF"
+          circle
+          circleBg="rgba(10,18,32,0.26)"
+          circleBorder="rgba(255,255,255,0.32)"
+          overlay
+        />
+      ) : null}
       <View style={styles.flex}>
         {!props.lyricsFocus ? (
           <View
@@ -1721,10 +1831,22 @@ function EditorialTheme(props: PlayerLayoutProps) {
         <View
           style={[
             styles.editorialBody,
-            props.lyricsFocus ? { paddingTop: props.insetTop + 62 } : null,
+            props.lyricsFocus
+              ? {
+                  paddingTop: chromeVisible
+                    ? props.insetTop + 62
+                    : props.insetTop + 14,
+                }
+              : null,
           ]}
         >
-          <View style={styles.flex}>
+          {props.lyricsFocus && props.onToggleImmersiveChrome ? (
+            <ImmersiveTapLayer
+              visible={chromeVisible}
+              onPress={props.onToggleImmersiveChrome}
+            />
+          ) : null}
+          <View style={styles.flex} onLayout={lyricArea.onLayout}>
             {lines.length > 0 ? (
               <EditorialLyrics
                 lines={lines}
@@ -1734,7 +1856,7 @@ function EditorialTheme(props: PlayerLayoutProps) {
                 lyricColor={props.lyricColor}
                 lyricScale={props.lyricScale}
                 immersive={props.lyricsFocus}
-                viewportHeight={viewport.height}
+                viewportHeight={lyricArea.height}
                 lyricTone={lyricTone}
                 onPressLine={line => props.onSeek(line.time)}
               />
@@ -1752,27 +1874,29 @@ function EditorialTheme(props: PlayerLayoutProps) {
               />
             )}
           </View>
-          <View style={styles.editorialFooter}>
-            <StageFooter
-              props={props}
-              compact={compact}
-              tint="#FFFFFF"
-              muted="rgba(255,255,255,0.7)"
-              activeTint="#FF9DB8"
-              playBg="rgba(255,255,255,0.16)"
-              playInk="#FFFFFF"
-              playBorder="rgba(255,255,255,0.5)"
-              playShadow="#000000"
-              sliderColor="#FFFFFF"
-              trackColor="rgba(255,255,255,0.24)"
-              thumbBorderColor={panelBase}
-              timeColor="rgba(255,255,255,0.66)"
-              sideCircle={{
-                backgroundColor: 'rgba(255,255,255,0.1)',
-                borderColor: 'rgba(255,255,255,0.28)',
-              }}
-            />
-          </View>
+          {chromeVisible ? (
+            <View style={styles.editorialFooter}>
+              <StageFooter
+                props={props}
+                compact={compact}
+                tint="#FFFFFF"
+                muted="rgba(255,255,255,0.7)"
+                activeTint="#FF9DB8"
+                playBg="rgba(255,255,255,0.16)"
+                playInk="#FFFFFF"
+                playBorder="rgba(255,255,255,0.5)"
+                playShadow="#000000"
+                sliderColor="#FFFFFF"
+                trackColor="rgba(255,255,255,0.24)"
+                thumbBorderColor={panelBase}
+                timeColor="rgba(255,255,255,0.66)"
+                sideCircle={{
+                  backgroundColor: 'rgba(255,255,255,0.1)',
+                  borderColor: 'rgba(255,255,255,0.28)',
+                }}
+              />
+            </View>
+          ) : null}
         </View>
       </View>
       <View style={{ height: props.insetBottom + 4 }} />
@@ -1790,13 +1914,21 @@ function GlassTheme(props: PlayerLayoutProps) {
   const playing = props.status === 'playing' || props.status === 'buffering';
   const compact = height < 680;
   const titleScale = props.titleScale ?? 1;
+  // 沉浸模式顶栏与播控自动隐藏后，歌词区扩大到安全区全屏
+  const chromeVisible = props.lyricsFocus
+    ? props.immersiveChromeVisible !== false
+    : true;
   const viewport = computePortraitLyricViewport({
     screenHeight: height,
     insetTop: props.insetTop,
     insetBottom: props.insetBottom,
     hasHeader: !props.lyricsFocus,
     immersive: props.lyricsFocus,
+    chromeHidden: props.lyricsFocus && !chromeVisible,
   });
+  const lyricArea = useMeasuredLyricHeight(
+    Math.max(140, viewport.height - 60),
+  );
   const lyricTone = useStageLyricTone({
     artworkUri: track.artworkUri,
     fallbackBackground: '#1B1240',
@@ -1892,13 +2024,15 @@ function GlassTheme(props: PlayerLayoutProps) {
       />
 
       <View style={[styles.flex, { paddingBottom: props.insetBottom + 8 }]}>
-        <StageTopBar
-          props={props}
-          tint="#FFFFFF"
-          circle
-          circleBg="rgba(255,255,255,0.12)"
-          circleBorder="rgba(255,255,255,0.34)"
-        />
+        {chromeVisible ? (
+          <StageTopBar
+            props={props}
+            tint="#FFFFFF"
+            circle
+            circleBg="rgba(255,255,255,0.12)"
+            circleBorder="rgba(255,255,255,0.34)"
+          />
+        ) : null}
 
         <View style={[styles.flex, styles.glassPortraitBody]}>
           {!props.lyricsFocus ? (
@@ -1933,18 +2067,23 @@ function GlassTheme(props: PlayerLayoutProps) {
                 height={compact ? 16 : 22}
               />
             </View>
-            <View style={styles.flex}>
+            <View style={styles.flex} onLayout={lyricArea.onLayout}>
+              {props.lyricsFocus && props.onToggleImmersiveChrome ? (
+                <ImmersiveTapLayer
+                  visible={chromeVisible}
+                  onPress={props.onToggleImmersiveChrome}
+                />
+              ) : null}
               {lines.length > 0 ? (
                 <GlassLyrics
                   lines={lines}
                   activeIndex={activeLineIndex}
                   maxWidth={Math.min(width - 72, 640)}
                   compact={compact}
-                  radiusCount={compact ? 1 : 2}
                   lyricColor={props.lyricColor}
                   lyricScale={props.lyricScale}
                   immersive={props.lyricsFocus}
-                  viewportHeight={Math.max(140, viewport.height - 60)}
+                  viewportHeight={lyricArea.height}
                   lyricTone={lyricTone}
                   onPressLine={line => props.onSeek(line.time)}
                 />
@@ -1971,27 +2110,29 @@ function GlassTheme(props: PlayerLayoutProps) {
             </View>
           </View>
 
-          <View style={styles.glassFooter}>
-            <StageFooter
-              props={props}
-              compact={compact}
-              tint="#FFFFFF"
-              muted="rgba(255,255,255,0.78)"
-              activeTint="#FF9DB8"
-              playBg="rgba(255,255,255,0.16)"
-              playInk="#FFFFFF"
-              playBorder="rgba(255,255,255,0.58)"
-              playShadow="#7B61FF"
-              sliderColor="#FFFFFF"
-              trackColor="rgba(255,255,255,0.24)"
-              thumbBorderColor="rgba(255,255,255,0.9)"
-              timeColor="rgba(255,255,255,0.66)"
-              sideCircle={{
-                backgroundColor: 'rgba(255,255,255,0.1)',
-                borderColor: 'rgba(255,255,255,0.28)',
-              }}
-            />
-          </View>
+          {chromeVisible ? (
+            <View style={styles.glassFooter}>
+              <StageFooter
+                props={props}
+                compact={compact}
+                tint="#FFFFFF"
+                muted="rgba(255,255,255,0.78)"
+                activeTint="#FF9DB8"
+                playBg="rgba(255,255,255,0.16)"
+                playInk="#FFFFFF"
+                playBorder="rgba(255,255,255,0.58)"
+                playShadow="#7B61FF"
+                sliderColor="#FFFFFF"
+                trackColor="rgba(255,255,255,0.24)"
+                thumbBorderColor="rgba(255,255,255,0.9)"
+                timeColor="rgba(255,255,255,0.66)"
+                sideCircle={{
+                  backgroundColor: 'rgba(255,255,255,0.1)',
+                  borderColor: 'rgba(255,255,255,0.28)',
+                }}
+              />
+            </View>
+          ) : null}
         </View>
       </View>
     </View>
@@ -2016,13 +2157,19 @@ function DiscTheme(props: PlayerLayoutProps) {
   const discLeftPad = Math.max(width * 0.22, discSize * 0.34);
   const discRightPad = 12;
   const titleScale = props.titleScale ?? 1;
+  // 沉浸模式顶栏、歌名与播控自动隐藏后，歌词区扩大到安全区全屏
+  const chromeVisible = lyricsFocus
+    ? props.immersiveChromeVisible !== false
+    : true;
   const viewport = computePortraitLyricViewport({
     screenHeight: height,
     insetTop: props.insetTop,
     insetBottom: props.insetBottom,
-    hasHeader: true,
+    hasHeader: !(lyricsFocus && !chromeVisible),
     immersive: lyricsFocus,
+    chromeHidden: lyricsFocus && !chromeVisible,
   });
+  const lyricArea = useMeasuredLyricHeight(viewport.height);
   const lyricTone = useStageLyricTone({
     artworkUri: track.artworkUri,
     fallbackBackground: '#F7E4E9',
@@ -2065,13 +2212,15 @@ function DiscTheme(props: PlayerLayoutProps) {
       />
 
       <View style={[styles.flex, { paddingBottom: props.insetBottom + 8 }]}>
-        <StageTopBar
-          props={props}
-          tint={DISC_INK}
-          circle
-          circleBg={withAlpha(DISC_INK, 0.05)}
-          circleBorder={withAlpha(DISC_INK, 0.14)}
-        />
+        {chromeVisible ? (
+          <StageTopBar
+            props={props}
+            tint={DISC_INK}
+            circle
+            circleBg={withAlpha(DISC_INK, 0.05)}
+            circleBorder={withAlpha(DISC_INK, 0.14)}
+          />
+        ) : null}
         {!lyricsFocus ? (
           <View
             pointerEvents="none"
@@ -2093,16 +2242,18 @@ function DiscTheme(props: PlayerLayoutProps) {
             />
           </View>
         ) : null}
-        <View style={styles.discHeader}>
-          <View style={styles.trackInfo}>
-            <Text numberOfLines={1} style={[styles.discTitle, { fontSize: Math.round(25 * titleScale) }]}>
-              {track.title}
-            </Text>
-            <Text numberOfLines={1} style={styles.discArtist}>
-              {track.artist}
-            </Text>
+        {chromeVisible ? (
+          <View style={styles.discHeader}>
+            <View style={styles.trackInfo}>
+              <Text numberOfLines={1} style={[styles.discTitle, { fontSize: Math.round(25 * titleScale) }]}>
+                {track.title}
+              </Text>
+              <Text numberOfLines={1} style={styles.discArtist}>
+                {track.artist}
+              </Text>
+            </View>
           </View>
-        </View>
+        ) : null}
 
         <View
           style={[
@@ -2112,7 +2263,14 @@ function DiscTheme(props: PlayerLayoutProps) {
               ? { paddingHorizontal: 12 }
               : { paddingLeft: discLeftPad, paddingRight: discRightPad },
           ]}
+          onLayout={lyricArea.onLayout}
         >
+          {lyricsFocus && props.onToggleImmersiveChrome ? (
+            <ImmersiveTapLayer
+              visible={chromeVisible}
+              onPress={props.onToggleImmersiveChrome}
+            />
+          ) : null}
           {lines.length > 0 ? (
             <KineticLyrics
               lines={lines}
@@ -2126,7 +2284,7 @@ function DiscTheme(props: PlayerLayoutProps) {
               lyricColor={props.lyricColor}
               lyricScale={props.lyricScale}
               immersive={lyricsFocus}
-              viewportHeight={viewport.height}
+              viewportHeight={lyricArea.height}
               lyricTone={lyricTone}
               onPressLine={line => props.onSeek(line.time)}
             />
@@ -2145,26 +2303,28 @@ function DiscTheme(props: PlayerLayoutProps) {
           )}
         </View>
 
-        <View style={styles.discFooter}>
-          <StageFooter
-            props={props}
-            compact={compact}
-            tint={DISC_INK}
-            muted={withAlpha(DISC_ROSE, 0.95)}
-            activeTint={DISC_ACTIVE}
-            playBg="#8A3346"
-            playInk="#FFFFFF"
-            playShadow="rgba(138,51,70,0.4)"
-            sliderColor="#8A3346"
-            trackColor="rgba(122,34,54,0.16)"
-            thumbBorderColor="#FFF8F7"
-            timeColor="rgba(92,31,44,0.62)"
-            sideCircle={{
-              backgroundColor: withAlpha(DISC_INK, 0.05),
-              borderColor: withAlpha(DISC_INK, 0.12),
-            }}
-          />
-        </View>
+        {chromeVisible ? (
+          <View style={styles.discFooter}>
+            <StageFooter
+              props={props}
+              compact={compact}
+              tint={DISC_INK}
+              muted={withAlpha(DISC_ROSE, 0.95)}
+              activeTint={DISC_ACTIVE}
+              playBg="#8A3346"
+              playInk="#FFFFFF"
+              playShadow="rgba(138,51,70,0.4)"
+              sliderColor="#8A3346"
+              trackColor="rgba(122,34,54,0.16)"
+              thumbBorderColor="#FFF8F7"
+              timeColor="rgba(92,31,44,0.62)"
+              sideCircle={{
+                backgroundColor: withAlpha(DISC_INK, 0.05),
+                borderColor: withAlpha(DISC_INK, 0.12),
+              }}
+            />
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -2172,16 +2332,24 @@ function DiscTheme(props: PlayerLayoutProps) {
 
 /** 竖屏播放页入口：四套独立舞台，只由竖屏系统渲染。 */
 export function PlayerStageView(props: PlayerLayoutProps) {
-  if (props.layout === 'minimal') {
-    return <MintTheme {...props} />;
+  // 沉浸模式控件自动隐藏：播放 3.5 秒后隐去，点击歌词区空白处唤出
+  const playing = props.status === 'playing' || props.status === 'buffering';
+  const chrome = useImmersiveChrome(props.lyricsFocus, playing);
+  const stageProps: PlayerLayoutProps = {
+    ...props,
+    immersiveChromeVisible: chrome.visible,
+    onToggleImmersiveChrome: chrome.toggle,
+  };
+  if (stageProps.layout === 'minimal') {
+    return <MintTheme {...stageProps} />;
   }
-  if (props.layout === 'theater') {
-    return <GlassTheme {...props} />;
+  if (stageProps.layout === 'theater') {
+    return <GlassTheme {...stageProps} />;
   }
-  if (props.layout === 'disc') {
-    return <DiscTheme {...props} />;
+  if (stageProps.layout === 'disc') {
+    return <DiscTheme {...stageProps} />;
   }
-  return <EditorialTheme {...props} />;
+  return <EditorialTheme {...stageProps} />;
 }
 
 const styles = StyleSheet.create({

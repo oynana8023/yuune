@@ -35,6 +35,10 @@ export const KINETIC_PROJECT_RATIO = 0.96;
 export const LYRIC_FIT_MIN_RATIO = 0.58;
 /** 歌词文本块最大宽度上限（dp）。 */
 export const LYRIC_BLOCK_MAX_WIDTH = 760;
+/** 可见行数上限：行数按视口高度自适应增长时的硬边界（奇数）。 */
+export const LYRIC_MAX_WINDOW_LINES = 21;
+/** 沉浸模式控件自动隐藏延时（ms），竖屏与横屏共用同一交互。 */
+export const IMMERSIVE_CHROME_HIDE_MS = 3500;
 
 export interface KineticTiltMetrics {
   /** 倾斜块逻辑宽度（dp），文本字号按此宽度自适应。 */
@@ -183,6 +187,8 @@ export function stageLyricBase(
 /**
  * 歌词窗口的保守高度：每行按最多 2 行文本的 1.5 倍行高预留，
  * 再加黄金比例行距。用于反推最大字号，保证整块不会溢出视口。
+ * 远处行受字号硬下限约束（渲染时实际行高被托底到 LYRIC_MIN_FONT），
+ * 估算必须使用同样的托底，否则行数很多时会低估真实高度。
  */
 export function computeLyricWindowHeight(
   fontSize: number,
@@ -195,8 +201,8 @@ export function computeLyricWindowHeight(
   let total = 0;
   for (let d = -radius; d <= radius; d += 1) {
     const dist = Math.abs(d);
-    const row =
-      fontSize * lyricDistanceScale(dist) * lyricLineHeightFactor(dist) * 1.5;
+    const rowFont = Math.max(fontSize * lyricDistanceScale(dist), LYRIC_MIN_FONT);
+    const row = rowFont * lyricLineHeightFactor(dist) * 1.5;
     const gap = d === -radius ? 0 : lyricLineGap(fontSize, dist);
     total += row + gap;
   }
@@ -214,7 +220,13 @@ export interface StageLyricMetrics {
   totalHeight: number;
 }
 
-/** 统一计算任意舞台、任意模式下的字号、行数与块宽。 */
+/**
+ * 统一计算任意舞台、任意模式下的字号、行数与块宽。
+ *
+ * v0.89.0：字号保持统一基准（不因行数压缩），可见行数按视口高度自适应
+ * 填满上下空间——不再固定 5 / 7 行导致的大块留白；极矮视口才逐步压字号
+ * 保证最少的 3 行放得下。
+ */
 export function computeStageLyricMetrics(input: {
   width: number;
   height: number;
@@ -229,25 +241,25 @@ export function computeStageLyricMetrics(input: {
     160,
     Math.min(width * ratio, LYRIC_BLOCK_MAX_WIDTH),
   );
-  const lineCount = input.immersive
-    ? height >= 520
-      ? 7
-      : height >= 300
-      ? 5
-      : 3
-    : input.compact
-    ? 3
-    : 5;
   let fontSize = stageLyricBase(
     input.compact,
     input.immersive,
     input.lyricScale ?? 1,
   );
+  // 极矮视口：先保证最少的 3 行放得下，再谈填满
   while (
     fontSize > LYRIC_MIN_FONT &&
-    computeLyricWindowHeight(fontSize, lineCount) > height
+    computeLyricWindowHeight(fontSize, 3) > height
   ) {
     fontSize -= 1;
+  }
+  // 行数自适应：字号不动，用奇数行数把视口填满，上下只留自然呼吸
+  let lineCount = 3;
+  while (
+    lineCount + 2 <= LYRIC_MAX_WINDOW_LINES &&
+    computeLyricWindowHeight(fontSize, lineCount + 2) <= height
+  ) {
+    lineCount += 2;
   }
   return {
     fontSize,
@@ -270,8 +282,9 @@ export interface ImmersiveLyricMetrics {
 }
 
 /**
- * 沉浸模式歌词尺寸：统一基准 + 高度约束，保证 3 / 5 / 7 行加上下呼吸区
+ * 沉浸模式歌词尺寸：统一基准 + 高度约束，保证 3 / 5 / 7…行加上下呼吸区
  * 落在安全区内，且与普通模式之间只有受控的 12% 提升。
+ * 行数随视口高度自适应填满（v0.89.0），呼吸区从可用高度中预留。
  */
 export function computeImmersiveLyrics(input: {
   width: number;
@@ -280,9 +293,10 @@ export function computeImmersiveLyrics(input: {
 }): ImmersiveLyricMetrics {
   const height = Math.max(120, input.height);
   const compact = height < 520;
+  const breathing = clampNumber(height * 0.06, 14, 40);
   const metrics = computeStageLyricMetrics({
     width: input.width,
-    height,
+    height: Math.max(120, height - breathing * 2),
     lyricScale: input.lyricScale,
     compact,
     immersive: true,
@@ -290,7 +304,7 @@ export function computeImmersiveLyrics(input: {
   return {
     fontSize: metrics.fontSize,
     lineCount: metrics.lineCount,
-    breathing: clampNumber(height * 0.06, 14, 40),
+    breathing,
     blockWidth: metrics.blockWidth,
     compact,
   };
@@ -303,7 +317,18 @@ export function computePortraitLyricViewport(input: {
   insetBottom: number;
   hasHeader: boolean;
   immersive: boolean;
+  /** 沉浸模式顶栏与播控已隐藏：歌词只留安全区加小呼吸距，铺满全屏。 */
+  chromeHidden?: boolean;
 }): { topReserve: number; bottomReserve: number; height: number } {
+  if (input.immersive && input.chromeHidden) {
+    const topReserve = input.insetTop + 14;
+    const bottomReserve = input.insetBottom + 14;
+    return {
+      topReserve,
+      bottomReserve,
+      height: Math.max(140, input.screenHeight - topReserve - bottomReserve),
+    };
+  }
   const topReserve =
     input.insetTop +
     52 +

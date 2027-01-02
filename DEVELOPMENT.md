@@ -844,3 +844,34 @@ npm test
 ### 24.3 回归测试
 
 新增 `v088LyricTone.test.ts`（8 种封面背景对比度）与 `v088StageLayout.test.tsx`（四舞台字号一致、沉浸受控、圆盘单行、手动白色校正、视口裁剪），更新 `lyricLayout.test.ts`。测试总数 482 → 498 项全绿，tsc 与 ESLint 均干净。详细诊断与 360×800 量化对照见 `/workspace/yuune-v0.88-lyric-refinement.md`。
+
+## 25. v0.89.0 歌词窗口自适应填满与沉浸控件自动隐藏
+
+### 25.1 背景
+
+v0.88.0 实机复核发现两处残留问题：① 竖屏普通/沉浸模式的可见行数写死（普通 5 行、沉浸 7 行，玻璃舞台固定 5 行），歌词窗口总高约 220dp，而视口有 490dp+，居中后上下各空一大块；② 竖屏沉浸模式顶栏与播控常驻占位，歌词被夹在中间不能铺满全屏（横屏已有「3.5 秒自动隐藏 + 点击唤出」，竖屏缺失）。
+
+### 25.2 方案
+
+- **行数自适应**：`computeStageLyricMetrics` 改为字号保持统一基准不压缩，可见行数从 3 起按奇数递增、直到窗口高度填满视口（上限 21 行）；极矮视口才逐步压字号保证 3 行放得下。`computeLyricWindowHeight` 对远处行应用与渲染一致的 `LYRIC_MIN_FONT` 托底，避免行数多时低估真实高度。
+- **实测容器高度**：四套舞台歌词容器加 `onLayout` 实测（`useMeasuredLyricHeight`），控件显隐、头部有无等任何布局变化都自动重排行数，绝不溢出；未测量前用视口估算兜底。
+- **沉浸控件自动隐藏**：`PlayerStageView` 注入 `useImmersiveChrome`（与横屏共用 `IMMERSIVE_CHROME_HIDE_MS = 3500`），播放中 3.5 秒隐藏顶栏/歌名/播控，点击歌词区空白处唤出（`ImmersiveTapLayer` 位于歌词层之下，歌词行点击 seek 不受影响），暂停时保持可见，退出沉浸自动恢复。隐藏时 `computePortraitLyricViewport` 新增 `chromeHidden`：只留安全区 + 14dp 呼吸距，歌词铺满全屏。
+- `computeImmersiveLyrics` 呼吸区从可用高度中预留，保证窗口 + 呼吸区 ≤ 视口。
+
+### 25.3 文件改动
+
+- `lyricLayout.ts`：`LYRIC_MAX_WINDOW_LINES`、`IMMERSIVE_CHROME_HIDE_MS`、自适应行数、`chromeHidden` 视口、托底窗口估算。
+- `PlayerStageThemes.tsx`：`useImmersiveChrome` / `useMeasuredLyricHeight` / `ImmersiveTapLayer`；四套舞台按 `chromeVisible` 条件渲染顶栏/歌名/播控；删除玻璃舞台固定 5 行与圆盘沉浸行数/字号覆盖。
+- `playerTypes.ts`：`immersiveChromeVisible` / `onToggleImmersiveChrome` 可选字段。
+
+### 25.4 回归测试
+
+新增 `v089ImmersiveChrome.test.tsx`（自动隐藏、点击唤出、唤出后再隐藏、暂停不隐藏、退出恢复），更新 `lyricLayout.test.ts`（自适应行数、托底估算、`chromeHidden` 视口）。测试总数 498 → 504 项全绿，tsc 与 ESLint 均干净。
+
+### 25.5 量化（360×800）
+
+| 状态 | 视口高 | 字号 | 行数 | 窗口高 | 上下留白 |
+|---|---|---|---|---|---|
+| 普通（控件显示） | 492 | 26 | 5 → **11** | 220 → **445** | ~135 → **24** |
+| 沉浸（控件显示） | 560 | 29 | 7 → **13** | ~250 → **543** | ~120 → **8** |
+| 沉浸（控件隐藏） | 732 | 29 | — → **17** | — → **697** | **18**（全屏铺满） |

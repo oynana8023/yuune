@@ -1,6 +1,6 @@
 {
   "name": "yuune",
-  "version": "0.88.0",
+  "version": "0.89.0",
   "private": true,
   "scripts": {
     "android": "react-native run-android",

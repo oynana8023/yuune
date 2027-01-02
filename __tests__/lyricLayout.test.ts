@@ -80,17 +80,25 @@ describe('歌词黄金比例排版', () => {
     expect(tilt.offsetX).toBeLessThan(0);
   });
 
-  it('沉浸模式按高度给 3 / 5 / 7 行，整块不超出安全区', () => {
-    const cases: [number, number, number][] = [
-      [240, 3, 3.836],
-      [380, 5, 5.454],
-      [760, 7, 6.478],
-    ];
-    for (const [height, lineCount, blockFactor] of cases) {
+  it('行数按视口高度自适应填满上下空间，不再固定 5 / 7 行', () => {
+    const low = computeImmersiveLyrics({ width: 800, height: 240 });
+    expect(low.lineCount).toBe(3);
+    const mid = computeImmersiveLyrics({ width: 800, height: 380 });
+    expect(mid.lineCount).toBeGreaterThan(3);
+    const tall = computeImmersiveLyrics({ width: 800, height: 760 });
+    expect(tall.lineCount).toBeGreaterThan(mid.lineCount);
+    // 行数自适应后字号仍是统一基准，不会因为填满空间而变化
+    expect(mid.fontSize).toBe(stageLyricBase(true, true, 1));
+    expect(tall.fontSize).toBe(stageLyricBase(false, true, 1));
+  });
+
+  it('自适应行数下窗口加呼吸区仍不超过视口', () => {
+    for (const height of [240, 380, 760]) {
       const metrics = computeImmersiveLyrics({ width: 800, height });
-      expect(metrics.lineCount).toBe(lineCount);
       expect(metrics.fontSize).toBeGreaterThanOrEqual(16);
-      const total = metrics.fontSize * blockFactor + metrics.breathing * 2;
+      const total =
+        computeLyricWindowHeight(metrics.fontSize, metrics.lineCount) +
+        metrics.breathing * 2;
       expect(total).toBeLessThanOrEqual(height + 0.01);
     }
   });
@@ -115,9 +123,12 @@ describe('歌词黄金比例排版', () => {
     expect(total).toBeLessThanOrEqual(380 + 0.01);
   });
 
-  it('矮屏自动降为 3 行，宽屏文本块封顶 760dp', () => {
+  it('宽屏文本块封顶 760dp，矮屏窗口加呼吸区不超视口', () => {
     const small = computeImmersiveLyrics({ width: 640, height: 280 });
-    expect(small.lineCount).toBe(3);
+    const total =
+      computeLyricWindowHeight(small.fontSize, small.lineCount) +
+      small.breathing * 2;
+    expect(total).toBeLessThanOrEqual(280.01);
     const wide = computeImmersiveLyrics({ width: 1600, height: 700 });
     expect(wide.blockWidth).toBe(760);
     const phone = computeImmersiveLyrics({ width: 800, height: 380 });
@@ -197,5 +208,17 @@ describe('歌词黄金比例排版', () => {
       immersive: true,
     });
     expect(headerless.height).toBeGreaterThan(normal.height);
+    const chromeHidden = computePortraitLyricViewport({
+      screenHeight: 800,
+      insetTop: 24,
+      insetBottom: 16,
+      hasHeader: false,
+      immersive: true,
+      chromeHidden: true,
+    });
+    // 控件隐藏后歌词铺满全屏，只留安全区加小呼吸距
+    expect(chromeHidden.height).toBeGreaterThan(headerless.height);
+    expect(chromeHidden.topReserve).toBe(24 + 14);
+    expect(chromeHidden.bottomReserve).toBe(16 + 14);
   });
 });

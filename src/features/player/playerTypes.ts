@@ -19,6 +19,10 @@ export interface PlayerLayoutProps {
   layout: PlayerLayout;
   /** 沉浸歌词模式：隐藏底部动作坞、收起按钮改为退出歌词模式 */
   lyricsFocus: boolean;
+  /** 竖屏沉浸模式顶栏与播控是否可见（由播放页自动隐藏 / 点击唤出，缺省可见） */
+  immersiveChromeVisible?: boolean;
+  /** 竖屏沉浸模式点击歌词区空白处，切换顶栏与播控显隐 */
+  onToggleImmersiveChrome?: () => void;
   /** 横屏布局偏好（设置页可选） */
   landscapeLayout: LandscapeLayout;
   /** 横屏歌名是否叠在封面底部渐变上 */
