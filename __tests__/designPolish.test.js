@@ -123,9 +123,12 @@ describe('设置页信息架构', () => {
 });
 
 describe('播放页四套舞台美术统一', () => {
-  // v0.90.0 拆分：共享顶栏/播控/空歌词在 StageChrome，四套舞台编排仍在 PlayerStageThemes
+  // v0.90.0 拆分：共享顶栏/播控/空歌词在 StageChrome，四套舞台编排仍在 PlayerStageThemes；
+  // v0.94.0 样式外置到 stageThemeStyles，契约检查覆盖编排与样式两个文件
   const chrome = read('src/features/player/StageChrome.tsx');
-  const stages = read('src/features/player/PlayerStageThemes.tsx');
+  const stages =
+    read('src/features/player/PlayerStageThemes.tsx') +
+    read('src/features/player/stageThemeStyles.ts');
 
   it('四套舞台顶栏都使用圆形按钮，浅色舞台给淡描边而非裸图标', () => {
     // StageTopBar 自身提供 circle 分支，四套舞台都必须传入 circle

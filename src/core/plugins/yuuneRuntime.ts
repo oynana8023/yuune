@@ -27,9 +27,9 @@ const YSP_ENV = JSON.stringify({
   language: 'zh-CN',
 });
 
-/** 解析播放地址时依次尝试的音质档位 */
-export /** 音源侧风控/限流类错误：出现后应立即中止换档位重试。 */
-const YSP_RISK_ERROR_RE = /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit/i;
+/** 音源侧风控/限流类错误：出现后应立即中止换档位重试。 */
+const YSP_RISK_ERROR_RE =
+  /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit|暂时繁忙|稍后再试|请求被拦截|触发限流/i;
 
 /**
  * 确定性业务失败：会员 / 版权 / 下架等，换音质档位重试也不会改变结果。
@@ -39,6 +39,7 @@ const YSP_RISK_ERROR_RE = /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit
 export const YSP_FATAL_ERROR_RE =
   /会员|版权|下架|不存在|已失效|缺少有效|未声明|不支持解析|无法识别/i;
 
+/** 解析播放地址时依次尝试的音质档位 */
 const YSP_QUALITIES = [
   'standard',
   'high',

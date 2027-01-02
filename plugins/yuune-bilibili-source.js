@@ -499,8 +499,11 @@ try {
 function isRiskResponse(res) {
   if (!res) return false;
   if (res.status === 412 || res.status === 429) return true;
-  var code = (res && res.data && typeof res.data === 'object') ? res.data.code : undefined;
-  return RISK_CODES[String(code)] === 1;
+  var body = (res && res.data && typeof res.data === 'object') ? res.data : null;
+  if (!body) return false;
+  if (RISK_CODES[String(body.code)] === 1) return true;
+  // 新增风控码兜底：HTTP 200 + 拦截文案同样属于软限流，不能当成空结果
+  return /风控|请求被拦截|触发限流|访问过于频繁|too many requests/i.test(String(body.message || ''));
 }
 function isRiskError(err) {
   if (!err) return false;
@@ -972,7 +975,22 @@ async function fetchSearchPool(query, rawPage, type, allowEntity) {
   var q = String(query || '').trim();
   var mode = isCollectionQuery(q) ? 'collection' : 'single';
   var res = await biliSearchRaw(q, rawPage, GAP_SEARCH_MS);
-  var list = ((res && res.data && res.data.data) || {}).result || [];
+  // HTTP 200 但业务码非零 ≠ 真·没搜到：明确抛错，让上层归类为音源异常/风控，
+  // 避免把接口波动误报成「没有找到相关音乐」。
+  var body = (res && res.data && typeof res.data === 'object') ? res.data : null;
+  var bizCode = body ? body.code : undefined;
+  if (bizCode !== undefined && bizCode !== null && String(bizCode) !== '0') {
+    if (RISK_CODES[String(bizCode)] === 1 || isRiskResponse(res)) {
+      throw riskError(bizCode);
+    }
+    var bizErr = new Error(
+      'B站搜索接口返回异常（code ' + bizCode + '）' +
+      (body.message ? '：' + String(body.message).slice(0, 60) : '')
+    );
+    bizErr.code = 'BIZ_ERROR';
+    throw bizErr;
+  }
+  var list = ((body && body.data) || {}).result || [];
 
   // v3.5 自适应定向召回：单曲模式下若原始结果可用音乐过少，
   // 说明搜的是"作品/IP 名"而非具体歌名，追加主题曲/片尾曲/插曲/OST 检索（串行节流）。

@@ -1,7 +1,5 @@
 import React, {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -28,7 +26,6 @@ import {
   playerSkipPrevious,
   requestNotificationPermission,
   subscribePlaybackState,
-  subscribeUiEvent,
 } from '../../native/bridge';
 import { friendlyPlayError } from './playError';
 import {
@@ -51,86 +48,33 @@ import { loadJSON, saveJSON, STORAGE_KEYS } from '../storage';
 import { sanitizePlayerSession } from '../validation';
 import type { PlaybackStatus, RepeatMode, Track } from '../types';
 import {
+  PlayerContext,
+  PlayerProgressContext,
+  type PlayerContextValue,
+  type PlayerProgressValue,
+  type SleepTimerState,
+} from './playerContext';
+import {
+  MAX_PERSISTED_QUEUE,
+  PREPARE_WINDOW,
+  PREFETCH_INITIAL_DELAY_MS,
+  PREFETCH_PACE_MS,
+  PLAY_RISK_ERROR_RE,
+  LOCAL_UNSUPPORTED_RE,
+  sleep,
+  pickShuffleIndex,
+} from './playerUtils';
+import {
+  useListenTimeTracking,
+  useSleepTimerCountdown,
+} from './playerSideEffects';
+export { usePlayer, usePlayerProgress } from './playerContext';
+export type { SleepTimerState } from './playerContext';
+import {
   filterPlayableTracks,
   needsTrackResolution,
   nextRepeatMode,
 } from './queue';
-
-const MAX_PERSISTED_QUEUE = 200;
-/**
- * 只预解析「当前曲目 + 往后 N 首」的窗口，其余曲目在切到时再解析。
- * 之前一次播放会把整个歌单（实测 122 首）全部解析，瞬间发出上百个 playurl 请求，
- * B站随即返回 HTTP 412 风控，之后搜索和解析全部失败——这是「所有歌都播不了」的根因。
- */
-const PREPARE_WINDOW = 3;
-/** 点歌出声后再开始后台预解析，避免和首响抢同一串行请求队列。 */
-const PREFETCH_INITIAL_DELAY_MS = 750;
-/** 每预解析并追加一首后的间隔，保证用户随时点歌/搜索都能快速插队。 */
-const PREFETCH_PACE_MS = 500;
-/** 音源风控 / 限流类错误：命中后停止继续预解析与换源，避免继续撞墙放大风控。 */
-const PLAY_RISK_ERROR_RE =
-  /风控|冷却|\(41[0-9]\)|\(429\)|CIRCUIT|Rate.?Limit|暂时繁忙|受限/i;
-/** 本地音频容器不被 ExoPlayer 识别（APE / WMA / 加密封装 / 损坏文件等）。 */
-const LOCAL_UNSUPPORTED_RE =
-  /ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED|UnrecognizedInputFormatException/i;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-/** 随机播放时挑下一首，尽量避开当前曲目。 */
-function pickShuffleIndex(length: number, current: number): number {
-  if (length <= 1) {
-    return current;
-  }
-  let candidate = current;
-  for (let attempt = 0; attempt < 8 && candidate === current; attempt++) {
-    candidate = Math.floor(Math.random() * length);
-  }
-  return candidate === current ? (current + 1) % length : candidate;
-}
-
-export interface SleepTimerState {
-  minutes: number;
-  endsAt: number;
-}
-
-interface PlayerContextValue {
-  queue: Track[];
-  currentIndex: number;
-  currentTrack: Track | null;
-  status: PlaybackStatus;
-  repeat: RepeatMode;
-  shuffle: boolean;
-  notice: string | null;
-  sleepTimer: SleepTimerState | null;
-  sleepRemainingMs: number;
-  playTracks: (tracks: Track[], startIndex?: number) => Promise<void>;
-  playTrack: (track: Track, contextTracks?: Track[]) => Promise<void>;
-  togglePlay: () => Promise<void>;
-  next: () => Promise<void>;
-  previous: () => Promise<void>;
-  seek: (positionMs: number) => Promise<void>;
-  cycleRepeat: () => void;
-  toggleShuffle: () => void;
-  playNext: (track: Track) => Promise<void>;
-  removeFromQueue: (index: number) => Promise<void>;
-  jumpTo: (index: number) => Promise<void>;
-  replaceCurrentTrack: (track: Track) => Promise<void>;
-  startSleepTimer: (minutes: number) => void;
-  cancelSleepTimer: () => void;
-  dismissNotice: () => void;
-  showNotice: (message: string) => void;
-  resetPlayer: () => Promise<void>;
-}
-
-interface PlayerProgressValue {
-  position: number;
-  duration: number;
-}
-
-const PlayerContext = createContext<PlayerContextValue | null>(null);
-const PlayerProgressContext = createContext<PlayerProgressValue | null>(null);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { settings, loaded: settingsLoaded } = useSettings();
@@ -166,17 +110,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const extendingRef = useRef(false);
   const extendTokenRef = useRef(0);
   const defaultsAppliedRef = useRef(false);
-  const lastRecordedRef = useRef<string | null>(null);
-  const listenEventRef = useRef<{ trackId: string; playedAt: number } | null>(
-    null,
-  );
-  const listenTickRef = useRef<number | null>(null);
   const lastPositionSaveRef = useRef(0);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const notificationAskedRef = useRef(false);
   // 播放请求令牌：每次 playTracks 递增，异步解析完成后校验，丢弃过期请求，
   // 防止快速切歌时旧请求后完成覆盖新请求（"点了B却播A"的根因）
   const playRequestRef = useRef(0);
+  const lastRecordedRef = useRef<string | null>(null);
   const errorRetryRef = useRef<{
     trackId: string;
     at: number;
@@ -1358,95 +1298,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [status]);
 
-  const flushListenTick = useCallback(() => {
-    const event = listenEventRef.current;
-    const tick = listenTickRef.current;
-    if (!event || tick == null) {
-      return;
-    }
-    const now = Date.now();
-    const delta = now - tick;
-    listenTickRef.current = now;
-    if (delta > 0) {
-      recordListenTime(event.playedAt, delta);
-    }
-  }, [recordListenTime]);
-
-  // 记录播放历史，并按真实播放时间累计收听时长（每 10 秒落一次，暂停 / 切歌时结算）
-  useEffect(() => {
-    if (!currentTrack || status !== 'playing') {
-      if (listenTickRef.current != null) {
-        flushListenTick();
-      }
-      listenTickRef.current = null;
-      return;
-    }
-    if (lastRecordedRef.current !== currentTrack.id) {
-      if (listenTickRef.current != null) {
-        flushListenTick();
-      }
-      listenTickRef.current = null;
-      const playedAt = recordPlay(currentTrack);
-      listenEventRef.current = { trackId: currentTrack.id, playedAt };
-      lastRecordedRef.current = currentTrack.id;
-    } else if (
-      !listenEventRef.current ||
-      listenEventRef.current.trackId !== currentTrack.id
-    ) {
-      const playedAt = recordPlay(currentTrack);
-      listenEventRef.current = { trackId: currentTrack.id, playedAt };
-    }
-    if (listenTickRef.current == null) {
-      listenTickRef.current = Date.now();
-    }
-    const timer = setInterval(flushListenTick, 10000);
-    return () => {
-      clearInterval(timer);
-      flushListenTick();
-      listenTickRef.current = null;
-    };
-  }, [currentTrack, status, recordPlay, flushListenTick]);
-
-  // 睡眠定时：界面倒计时。
-  // 计时与到点停播都在原生 PlaybackService 里（Handler + AlarmManager），
-  // 这里只负责把剩余时间画出来，并兜底清理已过期的状态。
-  useEffect(() => {
-    if (!sleepTimer) {
-      setSleepRemainingMs(0);
-      return;
-    }
-    const tick = () => {
-      const remaining = sleepTimer.endsAt - Date.now();
-      if (remaining <= 0) {
-        setSleepRemainingMs(0);
-        setSleepTimer(null);
-        return;
-      }
-      setSleepRemainingMs(remaining);
-    };
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [sleepTimer]);
-
-  // 原生定时到点后会发 sleepTimerEnded：把界面状态收干净
-  useEffect(() => {
-    const sub = subscribeUiEvent(event => {
-      if (event !== 'sleepTimerEnded') {
-        return;
-      }
-      setSleepTimer(null);
-      setSleepRemainingMs(0);
-      showNotice('睡眠定时已结束');
-      if (
-        statusRef.current === 'playing' ||
-        statusRef.current === 'buffering'
-      ) {
-        applyStatus('paused');
-      }
-    });
-    return () => sub.remove();
-  }, [applyStatus, showNotice]);
+  useListenTimeTracking({
+    currentTrack,
+    status,
+    recordPlay,
+    recordListenTime,
+    lastRecordedRef,
+  });
+  useSleepTimerCountdown({
+    sleepTimer,
+    setSleepTimer,
+    setSleepRemainingMs,
+    statusRef,
+    applyStatus,
+    showNotice,
+  });
 
   const progress = useMemo<PlayerProgressValue>(
     () => ({ position, duration }),
@@ -1521,19 +1387,3 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function usePlayer(): PlayerContextValue {
-  const context = useContext(PlayerContext);
-  if (!context) {
-    throw new Error('usePlayer 必须在 PlayerProvider 内使用');
-  }
-  return context;
-}
-
-/** 单独订阅播放进度，避免 500ms 进度刷新触发整个页面树重渲染。 */
-export function usePlayerProgress(): PlayerProgressValue {
-  const context = useContext(PlayerProgressContext);
-  if (!context) {
-    throw new Error('usePlayerProgress 必须在 PlayerProvider 内使用');
-  }
-  return context;
-}

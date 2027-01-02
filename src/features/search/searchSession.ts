@@ -75,7 +75,11 @@ export function describeSourceFailure(rawError: string | null | undefined): {
       message: '网络不可用或连接超时，请检查网络后重试',
     };
   }
-  if (/403|412|429|rate|limit|风控|频繁|too many|blocked|forbidden/.test(compact)) {
+  if (
+    /403|412|429|rate|limit|风控|频繁|too many|blocked|forbidden|暂时繁忙|稍后再试|请求被拦截|触发限流/.test(
+      compact,
+    )
+  ) {
     return {
       kind: 'rateLimited',
       message: '音源暂时限制了请求频率（风控），稍等片刻或减少连续搜索即可恢复',

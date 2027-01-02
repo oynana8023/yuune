@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <a href="#-下载"><img src="https://img.shields.io/badge/下载-v0.93.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
+  <a href="#-下载"><img src="https://img.shields.io/badge/下载-v0.94.0-2563eb?style=for-the-badge&logo=android&logoColor=white" alt="下载" /></a>
   <a href="#-特性"><img src="https://img.shields.io/badge/Android-12%20~%2016-0ea5e9?style=for-the-badge" alt="Android" /></a>
-  <a href="#-特性"><img src="https://img.shields.io/badge/测试-563%20项全绿-10b981?style=for-the-badge" alt="测试" /></a>
+  <a href="#-特性"><img src="https://img.shields.io/badge/测试-575%20项全绿-10b981?style=for-the-badge" alt="测试" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/协议-AGPL--3.0-a78bfa?style=for-the-badge" alt="协议" /></a>
 </p>
 
@@ -65,10 +65,10 @@ Media3 / ExoPlayer 前台服务 + MediaSession：点歌 1~2 秒出声，后续�
 
 > 完整版与精简版功能、代码、arm64-v8a 架构完全一致，同一签名**可直接覆盖安装**（不丢数据）。区别仅在打包方式：完整版原生库不压缩存储（启动略快、下载略大），精简版压缩原生库（下载更小、安装时多一步解压）。
 
-**最新版本：** [GitHub Releases · v0.93.0](https://github.com/oynana8023/yuune/releases/latest)
+**最新版本：** [GitHub Releases · v0.94.0](https://github.com/oynana8023/yuune/releases/latest)
 
-- `yuune-v0.93.0-local.apk` — 完整版（约 22 MB）
-- `yuune-v0.93.0-local-lite.apk` — 精简版（约 13 MB，推荐手机安装）
+- `yuune-v0.94.0-local.apk` — 完整版（约 22 MB）
+- `yuune-v0.94.0-local-lite.apk` — 精简版（约 13 MB，推荐手机安装）
 
 免登录直链：[下载页](https://a9531e3e679ab1439.app.workbuddy.host/?sharecode=ELQVZ65W4U) · [酷我音源插件](https://a9531e3e679ab1439.app.workbuddy.host/yuune-kuwo-source.js?sharecode=ELQVZ65W4U)
 
@@ -81,7 +81,7 @@ Media3 / ExoPlayer 前台服务 + MediaSession：点歌 1~2 秒出声，后续�
 - **React Native 0.89 + React 19 + TypeScript**（New Architecture），Android 优先（minSdk 26），iOS 后置
 - **原生层**：Kotlin + Media3 1.5.1（ExoPlayer / MediaSessionService）+ MediaStore + AlarmManager + 前台服务保活
 - **视觉层**：react-native-svg 全量矢量图标、纯 View 绘制场景与粒子、封面取色、性能分级降载
-- **质量保障**：TypeScript 严格类型 + ESLint + Jest 563 项单测（播放窗口、匹配证据票、音源运行时、更新续传、行为与无障碍契约等）
+- **质量保障**：TypeScript 严格类型 + ESLint + Jest 575 项单测（播放窗口、匹配证据票、音源运行时、更新续传、行为与无障碍契约等）
 - **开源协议**：[AGPL-3.0](./LICENSE)
 
 ```
@@ -92,7 +92,7 @@ src/
   native/      原生桥接（播放控制、扫描、保活服务、更新下载）
 android/       原生工程（Media3 服务、通知栏、保活服务、品牌图标）
 plugins/       内置音源源码（同步生成 builtinSources.ts）
-__tests__/     单元测试（563 项）
+__tests__/     单元测试（575 项）
 .github/       CI 与 Android Build 工作流
 ```
 

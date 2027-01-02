@@ -8,7 +8,10 @@ const manifest = read('android/app/src/main/AndroidManifest.xml');
 const branding = read('android/app/src/main/java/com/yuune/app/Branding.kt');
 const playback = read('android/app/src/main/java/com/yuune/app/playback/PlaybackService.kt');
 const app = read('android/app/src/main/java/com/yuune/app/MainApplication.kt');
-const playerProvider = read('src/core/player/PlayerProvider.tsx');
+// v0.94.0 工具/常量外置到 playerUtils，契约检查覆盖主文件与工具模块
+const playerProvider =
+  read('src/core/player/PlayerProvider.tsx') +
+  read('src/core/player/playerUtils.ts');
 const rootNavigator = read('src/features/navigation/RootNavigator.tsx');
 
 describe('前台服务通知崩溃修复（setShowActionsInCompactView 越界）', () => {

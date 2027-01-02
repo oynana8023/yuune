@@ -981,5 +981,34 @@ v0.88.0 实机复核发现两处残留问题：① 竖屏普通/沉浸模式的�
 
 ### 29.4 自评
 
-本轮是纯减法净化：没有新增任何业务功能，只消除重复实现、死导出与错误发布路径。自查中曾把 `enrichment.ts` 的排序比较方向写反，被两项既有测试当场捕获，证明「先写规则中心、再让所有路径调用它」比「每处各自实现一份」更容易维护与验证。已知残余（匹配残差 2.2% 的 UGC 无标注翻唱、B站软限流识别、3 个 1400+ 行大文件、明文 HTTP 兼容取舍）均在评测报告中如实披露，不冒进改动。
+本轮是纯减法净化：没有新增任何业务功能，只消除重复实现、死导出与错误发布路径。自查中曾把 `enrichment.ts` 的排序比较方向写反，被两项既有测试当场捕获，证明「先写规则中心、再让所有路径调用它」比「每处各自实现一份」更容易维护与验证。已知残余（匹配残差 2.2% 的 UGC 无标注翻唱、B站软限流识别、3 个 1400+ 行大文件、明文 HTTP 兼容取舍）均在评测报告中如实披露，不冒进改动；其中 B站软限流识别与三个大文件已在 v0.94.0 继续落实（见第 30 节）。
+
+## 30. v0.94.0：残余项继续落实（软限流识别 + 结构净化）
+
+### 30.1 背景
+
+v0.93.0 评定报告第四章列出 5 项残余。逐项复核后：B站软限流被误报成「没有找到相关音乐」、三个 1400+ 行播放器文件属于可真实收敛的缺陷；匹配残差 2.2% 的 5 条为设计内 review 候选、明文 HTTP 为第三方音源兼容性受控取舍，均不冒进改动；交付目录历史 APK 遵循只读原则仅扫描不删除。
+
+### 30.2 B站软限流与空结果区分（真实缺陷修复）
+
+- `plugins/yuune-bilibili-source.js` 与由它同步生成的 `builtinSources.ts` 同步修改：`isRiskResponse` 增加拦截文案兜底（风控 / 请求被拦截 / 触发限流 / 访问过于频繁 / too many requests）；`fetchSearchPool` 在 HTTP 200 时检查业务码，非零码不再被当成 `result: []`，而是抛 `code: 'BIZ_ERROR'` 或风控错误，让上层归类为音源异常/限流。
+- `searchSession.ts` 的 `describeSourceFailure` 与 `yuuneRuntime.ts` 的 `YSP_RISK_ERROR_RE` 补入「暂时繁忙 / 稍后再试 / 请求被拦截 / 触发限流」，与 B站 `riskError()` 文案对齐；此前该文案会被误判为 `source` 并在播放解析时继续换档位重试，放大风控。顺手修正 `yuuneRuntime.ts` 中错位的 `YSP_QUALITIES` 注释。
+
+### 30.3 三个巨型文件拆分（零功能变化）
+
+延续 v0.90 舞台拆分模式，只提取纯数据、纯函数与独立 hook，不改动任何业务行为与对外导出：
+
+| 文件 | 拆分前 | 拆分后 | 外置模块 |
+|---|---:|---:|---|
+| `core/player/PlayerProvider.tsx` | 1539 | 1389 | `playerContext.ts`（Context / 类型 / hooks）、`playerUtils.ts`（风控正则与纯工具）、`playerSideEffects.ts`（听歌时长与睡眠定时两个副作用 hook） |
+| `features/player/PlayerLandscape.tsx` | 1448 | 1018 | `landscapeStyles.ts`（样式表）、`landscapePalette.ts`（常量 + `buildLandscapePalette` 纯函数） |
+| `features/player/PlayerStageThemes.tsx` | 1150 | 890 | `stageThemeStyles.ts`（样式表与共享色常量） |
+
+合计 4137 → 3297 行（-840 行，-20.3%）。`PlayerProvider` 剩余的 1389 行为高耦合播放状态机与原生队列窗口同步，继续硬拆会引入状态错位风险，本轮不冒进。
+
+### 30.4 测试（563 → 575）
+
+- `__tests__/v094RiskAndEmptyResult.test.ts`（7 项）：用 Node `vm` 在隔离沙箱真实执行内置 B站音源源码，注入可控 HTTP 响应，验证「code 0 空结果 → 返回空数组」「非零业务码 → 抛业务异常」「负风控码 / 新风控文案 → 抛风控错误」以及宿主失败分类与源码同步契约。
+- `__tests__/v094Structure.test.ts`（5 项）：锁定三大文件规模上限、拆分模块职责、对外 hooks 导出面不变、横屏四套色板纯函数输出合法、舞台字号字重规格仍在。
+- 既有源码契约测试 `designPolish.test.js` / `nativeBrandingAndPlayback.test.js` 的读取范围同步扩展到外置模块，断言强度不变；63 套件 / 575 项全绿。
 
