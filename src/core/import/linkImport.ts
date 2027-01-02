@@ -14,10 +14,8 @@
  */
 import { md5 } from './md5';
 import {
-  ARTIST_NEUTRAL_SIM,
+  compareEvaluations,
   evaluateCandidate,
-  hasArtistEvidence,
-  verdictRank,
   type HardFailReason,
   type MatchQueryInput,
   type MatchVerdict,
@@ -1039,25 +1037,6 @@ export interface MatchScore<T extends MatchCandidateInfo = MatchCandidateInfo> {
   nearMiss: boolean;
 }
 
-/** 兼容旧签名：歌手相似度（0 / 1 证据命中，或中性分） */
-export function artistSimilarity(
-  sharedArtist: string,
-  candArtist: string,
-  extraText: string,
-  sourceKind: SourceKind = 'ugc',
-): number {
-  if (!sharedArtist) {
-    return ARTIST_NEUTRAL_SIM;
-  }
-  return hasArtistEvidence(
-    sharedArtist,
-    { artist: candArtist, extra: extraText },
-    sourceKind,
-  )
-    ? 1
-    : ARTIST_NEUTRAL_SIM;
-}
-
 /** 对候选做统一判定并折算成排序分（判定规则全部来自 gate.evaluateCandidate） */
 export function scoreCandidate<T extends MatchCandidateInfo>(
   shared: MatchQueryInput,
@@ -1102,13 +1081,7 @@ export function matchSharedSong<T extends MatchCandidateInfo>(
   if (scored.length === 0) {
     return { best: null, score: 0, status: 'none', ranked: [] };
   }
-  const ranked = scored.sort((a, b) => {
-    const rank = verdictRank(b.verdict) - verdictRank(a.verdict);
-    if (rank !== 0) {
-      return rank;
-    }
-    return b.score - a.score;
-  });
+  const ranked = scored.sort((a, b) => compareEvaluations(a, b));
   const top = ranked[0];
   return {
     best: top.candidate,

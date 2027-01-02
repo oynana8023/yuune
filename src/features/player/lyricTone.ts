@@ -2,7 +2,6 @@ import {
   contrastRatio,
   mixHex,
   normalizeHex,
-  relativeLuminance,
   withAlpha,
 } from '../../design/color';
 
@@ -160,9 +159,4 @@ export function stageLyricBackground(
     return mixHex(mixHex(cover, '#FFFFFF', 0.68), fallback, 0.28);
   }
   return mixHex(mixHex(cover, '#0A0718', 0.38), fallback, 0.3);
-}
-
-/** 背景是浅色还是深色，供舞台决定辅助文字方向。 */
-export function isLightBackground(background: string): boolean {
-  return relativeLuminance(normalizeHex(background) ?? '#FFFFFF') > 0.45;
 }

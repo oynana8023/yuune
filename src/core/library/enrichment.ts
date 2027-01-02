@@ -1,9 +1,9 @@
 import type { Track } from '../types';
 import { candidateExtra } from '../import/linkImport';
 import {
+  compareEvaluations,
   evaluateCandidate,
   normalizeForMatch,
-  verdictRank,
   type CandidateEvaluation,
   type MatchCandidateInput,
   type MatchQueryInput,
@@ -236,15 +236,6 @@ function localCandidateInput(candidate: Track): MatchCandidateInput {
   };
 }
 
-/** 候选排序分（硬失败记 0，供外部排序用） */
-export function scoreLocalCandidate(local: Track, candidate: Track): number {
-  const evaluation: CandidateEvaluation = evaluateCandidate(
-    localQuery(local),
-    localCandidateInput(candidate),
-  );
-  return evaluation.verdict === 'reject' ? 0 : evaluation.score;
-}
-
 export function pickBestLocalMatch(
   local: Track,
   candidates: Track[],
@@ -258,12 +249,8 @@ export function pickBestLocalMatch(
     if (evaluation.verdict === 'reject') {
       continue;
     }
-    if (
-      !bestEvaluation ||
-      verdictRank(evaluation.verdict) > verdictRank(bestEvaluation.verdict) ||
-      (evaluation.verdict === bestEvaluation.verdict &&
-        evaluation.score > bestEvaluation.score)
-    ) {
+    // compareEvaluations 按 Array.sort 降序约定：a 优于 b 时返回负数
+    if (!bestEvaluation || compareEvaluations(evaluation, bestEvaluation) < 0) {
       best = candidate;
       bestEvaluation = evaluation;
     }

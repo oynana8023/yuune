@@ -1,10 +1,13 @@
 name: Android Build
 
+# 只做质量门禁与构建产物上传，不自动发布 Release：
+# CI 环境不持有 release 密钥库（build.gradle 会回退 debug 签名），且产物命名与
+# 应用内更新契约（yuune-v{version}-local.apk / -local-lite.apk + Release 说明里的 SHA-256）
+# 不一致；自动发布会产出用户无法覆盖安装、更新校验不通过的包。
+# 正式发布由持有 keystore.properties 的本地流程执行。
 on:
   push:
     branches: [main]
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       build_type:
@@ -17,7 +20,7 @@ on:
           - debug
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-build-${{ github.ref }}
@@ -84,9 +87,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish GitHub Release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*.apk
-          generate_release_notes: true

@@ -164,14 +164,6 @@ export function isMatchEligible(
   );
 }
 
-/** 批量执行统一候选闸门 */
-export function filterMatchEligible<T extends MatchEligibleInput>(
-  items: readonly T[],
-  referenceMs?: number,
-): T[] {
-  return items.filter(item => isMatchEligible(item, referenceMs));
-}
-
 // ─────────────────────────── 版本 / 衍生形态判定 ───────────────────────────
 
 export function extractVersionTags(title: string): string[] {
@@ -301,10 +293,6 @@ const VERDICT_RANK: Record<MatchVerdict, number> = {
   review: 1,
   reject: 0,
 };
-
-export function verdictRank(verdict: MatchVerdict): number {
-  return VERDICT_RANK[verdict];
-}
 
 function positive(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
@@ -519,8 +507,8 @@ export function evaluateCandidate(
 
 /** 一组合法候选里按 verdict 再按排序分取最优（auto 永远压过 review） */
 export function compareEvaluations(
-  a: CandidateEvaluation,
-  b: CandidateEvaluation,
+  a: Pick<CandidateEvaluation, 'verdict' | 'score'>,
+  b: Pick<CandidateEvaluation, 'verdict' | 'score'>,
 ): number {
   const rank = VERDICT_RANK[b.verdict] - VERDICT_RANK[a.verdict];
   if (rank !== 0) {

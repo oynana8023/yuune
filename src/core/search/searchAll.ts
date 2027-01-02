@@ -3,9 +3,9 @@ import { candidateExtra } from '../import/linkImport';
 import {
   FALLBACK_SOURCE_CANDIDATES,
   MAX_SOURCE_CANDIDATES,
+  compareEvaluations,
   evaluateCandidate,
   isNoiseCandidate,
-  verdictRank,
   type CandidateEvaluation,
 } from '../matching';
 
@@ -104,13 +104,7 @@ export function pickSourceCandidates(
     // 红线内，或 5~45 秒 near-miss（同曲不同版本，标注后留给用户点选）
     evaluated.push({ item, evaluation });
   }
-  evaluated.sort((a, b) => {
-    const rank = verdictRank(b.evaluation.verdict) - verdictRank(a.evaluation.verdict);
-    if (rank !== 0) {
-      return rank;
-    }
-    return b.evaluation.score - a.evaluation.score;
-  });
+  evaluated.sort((a, b) => compareEvaluations(a.evaluation, b.evaluation));
   const picked = evaluated.slice(0, MAX_SOURCE_CANDIDATES).map(entry => entry.item);
   if (picked.length > 0) {
     return picked;

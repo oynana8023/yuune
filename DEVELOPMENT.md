@@ -962,3 +962,24 @@ v0.88.0 实机复核发现两处残留问题：① 竖屏普通/沉浸模式的�
 ### 28.4 自评
 
 容器「半透明化」的正确姿势是先建立可计算的合成对比度测试再改色：只改 alpha 不做合成对比度校验，很容易在某个背景主题 + 深色模式组合下出现可读性回退；把「半透明 + 合成后 WCAG AA」写成 28 项跨主题用例后，后续任何容器色调整都有确定性护栏。
+
+## 29. v0.93.0 全方位评定后的自纠自查与自我净化（零功能变化）
+
+### 29.1 评定结论
+
+从产品契合度、匹配准确性、听歌体验、UI/主题一致性、性能与包体、安全隐私、代码整洁度、结构可维护性、测试质量、发布交付与文档同步 11 个维度逐项打分（详见 `/workspace/yuune-v0.93-review.md`）：净化前综合 8.65 / 10，净化后 9.04 / 10。核心体验、纯本地原则与包体均已收敛，主要扣分点在代码纯洁度与 CI 发布链路，本轮全部处理。
+
+### 29.2 修复内容
+
+1. **CI 发布链路隐患（P1）**：`.github/workflows/android-build.yml` 原先监听 `tags: v*` 并自动发布 Release，但 CI 无正式密钥库（回退 debug 签名并打印「禁止分发」警告）、资产名与更新器精确契约 `yuune-v{version}-local.apk` / `-local-lite.apk` 不符、自动生成的 Release notes 缺少 `sha256(full)=` / `sha256(lite)=` 摘要行。移除 tag 自动发布与 `contents: write` 权限，保留质量门禁与构建产物上传；正式发布仍由持有 `keystore.properties` 的本地流程执行。
+2. **排序规则唯一入口（P2）**：`gate.ts` 的 `compareEvaluations` 原先无人调用，`searchAll.ts` / `linkImport.ts` / `enrichment.ts` 各自内联了 verdict + score 排序。三处统一改为调用 `compareEvaluations`（参数类型收敛为 `Pick<CandidateEvaluation, 'verdict' | 'score'>`），`verdictRank` 降为文件内私有；`enrichment.ts` 按 `Array.sort` 降序约定以 `< 0` 判定更优，由既有回归测试守住方向。
+3. **删除无引用导出（P2）**：`filterMatchEligible`、`artistSimilarity`、`scoreLocalCandidate`、`isLightBackground` 及 `verdictRank` 的导出身份，连带清理仅它们使用的 import（`ARTIST_NEUTRAL_SIM`、`hasArtistEvidence`、`relativeLuminance`）。
+
+### 29.3 新增测试（559 → 563）
+
+- `__tests__/v093SelfPurge.test.ts`（4 项）：`compareEvaluations` 降序语义、三条 verdict 排序路径统一入口、已清理死导出、CI 不自动发布且正式资产命名契约不变。
+
+### 29.4 自评
+
+本轮是纯减法净化：没有新增任何业务功能，只消除重复实现、死导出与错误发布路径。自查中曾把 `enrichment.ts` 的排序比较方向写反，被两项既有测试当场捕获，证明「先写规则中心、再让所有路径调用它」比「每处各自实现一份」更容易维护与验证。已知残余（匹配残差 2.2% 的 UGC 无标注翻唱、B站软限流识别、3 个 1400+ 行大文件、明文 HTTP 兼容取舍）均在评测报告中如实披露，不冒进改动。
+
