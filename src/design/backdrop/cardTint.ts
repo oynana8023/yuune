@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useSettings } from '../../core/settings/SettingsProvider';
-import { mixHex } from '../color';
+import { mixHex, withAlpha } from '../color';
 import { useTheme } from '../theme';
 import type { ThemeMode } from '../tokens';
 import { dockTint, type DockBackdropTheme } from './dockTint';
@@ -19,11 +19,13 @@ export interface CardTint {
   decorAlt: string;
   /** 卡片洗底强度（0~1，供 stopOpacity 使用） */
   washOpacity: number;
-  /** 卡片整体淡洗底色（可直接作 backgroundColor） */
+  /** 卡片整体淡洗底色（实色，用于对比度计算与同源校验） */
   wash: string;
+  /** 卡片洗底的实际渲染色（半透明，可透出插画背景） */
+  washGlass: string;
   /** 卡片内小图标 / 强调文字色（保证可读） */
   ink: string;
-  /** 图标浅底 */
+  /** 图标/胶囊的浅底（半透明主题墨色，随背景融合而非一块固定白底） */
   inkSoft: string;
 }
 
@@ -37,16 +39,19 @@ export function cardTint(
     ? mixHex(tint.primary, '#FFFFFF', 0.42)
     : mixHex(tint.primary, '#201B17', 0.38);
   // 与 buildThemeColors 的 surface 同源，避免分组卡片与弹层/按钮出现色差
-  const wash = mode === 'dark'
+  const washSolid = mode === 'dark'
     ? mixHex(tint.veil, base, 0.58)
     : mixHex(tint.veil, base, 0.22);
   return {
     decor: tint.primary,
     decorAlt: tint.secondary,
     washOpacity: mode === 'dark' ? 0.16 : 0.11,
-    wash,
+    wash: washSolid,
+    // 半透明洗底：卡片叠在插画上时与背景融合，不再是独立的白块
+    washGlass: withAlpha(washSolid, mode === 'dark' ? 0.78 : 0.68),
     ink,
-    inkSoft: mixHex(wash, tint.primary, mode === 'dark' ? 0.18 : 0.12),
+    // 半透明墨色浅底：图标格、胶囊按钮不再有固定的白/粉底色
+    inkSoft: withAlpha(ink, mode === 'dark' ? 0.22 : 0.12),
   };
 }
 

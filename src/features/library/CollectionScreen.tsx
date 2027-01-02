@@ -116,7 +116,7 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
               style={[
                 styles.heroCard,
                 {
-                  backgroundColor: colors.surface,
+                  backgroundColor: colors.glass,
                   borderColor: colors.border,
                   shadowColor: colors.shadow,
                   ...shadowStyle,
@@ -135,7 +135,7 @@ export function CollectionScreen({ kind, value }: CollectionScreenProps) {
                 style={[
                   styles.heroCoverWrap,
                   {
-                    backgroundColor: colors.surface,
+                    backgroundColor: colors.glass,
                     shadowColor: colors.shadow,
                     shadowOpacity: mode === 'dark' ? 0.45 : 0.16,
                   },

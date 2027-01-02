@@ -158,7 +158,7 @@ export function PluginsScreen() {
         <View
           style={[
             styles.banner,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            { backgroundColor: colors.glass, borderColor: colors.border },
           ]}
         >
           <View style={styles.bannerHeader}>
@@ -203,7 +203,7 @@ export function PluginsScreen() {
                 style={[
                   styles.card,
                   {
-                    backgroundColor: colors.surface,
+                    backgroundColor: colors.glass,
                     borderColor: colors.border,
                   },
                 ]}

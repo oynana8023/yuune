@@ -487,7 +487,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
           style={[
             styles.pluginHint,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: colors.glass,
               borderColor: colors.border,
               shadowColor: colors.shadow,
               shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
@@ -565,7 +565,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
             style={[
               styles.searchBox,
               {
-                backgroundColor: colors.surface,
+                backgroundColor: colors.glass,
                 borderColor: colors.border,
                 shadowColor: colors.shadow,
                 shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
@@ -642,7 +642,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
                     style={({ pressed }) => [
                       styles.historyChip,
                       {
-                        backgroundColor: colors.surface,
+                        backgroundColor: colors.glass,
                         borderColor: colors.border,
                         opacity: pressed ? 0.7 : 1,
                       },
@@ -691,7 +691,7 @@ export function SearchScreen({ inStack = false }: { inStack?: boolean } = {}) {
               style={[
                 styles.loadingBox,
                 {
-                  backgroundColor: colors.surface,
+                  backgroundColor: colors.glass,
                   borderColor: colors.border,
                 },
               ]}

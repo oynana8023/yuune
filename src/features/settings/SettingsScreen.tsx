@@ -249,7 +249,7 @@ export function SettingsScreen() {
                     {
                       backgroundColor: active
                         ? withAlpha(cardTint.ink, mode === 'dark' ? 0.28 : 0.16)
-                        : colors.surfaceAlt,
+                        : colors.glassAlt,
                       borderColor: active ? cardTint.ink : 'transparent',
                     },
                   ]}
@@ -517,7 +517,7 @@ export function SettingsScreen() {
                     }}
                     style={[
                       styles.logoPickThumb,
-                      { backgroundColor: colors.surfaceAlt },
+                      { backgroundColor: colors.glassAlt },
                     ]}
                   />
                 ) : (
@@ -526,7 +526,7 @@ export function SettingsScreen() {
                       styles.logoPickThumb,
                       styles.logoPickPlaceholder,
                       {
-                        backgroundColor: colors.surfaceAlt,
+                        backgroundColor: colors.glassAlt,
                         borderColor: colors.border,
                       },
                     ]}
@@ -554,7 +554,7 @@ export function SettingsScreen() {
                     styles.logoPickThumb,
                     styles.logoPickPlaceholder,
                     {
-                      backgroundColor: colors.surfaceAlt,
+                      backgroundColor: colors.glassAlt,
                       borderColor: colors.border,
                     },
                   ]}
@@ -748,7 +748,7 @@ export function SettingsScreen() {
           <View
             style={[
               styles.entryIcon,
-              { backgroundColor: withAlpha(cardTint.ink, 0.16) },
+              { backgroundColor: cardTint.inkSoft },
             ]}
           >
             <Icon name="download" size={15} color={cardTint.ink} />
@@ -774,7 +774,7 @@ export function SettingsScreen() {
           <View
             style={[
               styles.entryIcon,
-              { backgroundColor: withAlpha(cardTint.ink, 0.16) },
+              { backgroundColor: cardTint.inkSoft },
             ]}
           >
             <Icon name="info" size={15} color={cardTint.ink} />

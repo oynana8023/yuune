@@ -237,7 +237,7 @@ export function RootNavigator() {
                   backgroundColor: active
                     ? colors.accentSoft
                     : pressed
-                    ? colors.surfaceAlt
+                    ? colors.glassAlt
                     : 'transparent',
                 },
               ]}

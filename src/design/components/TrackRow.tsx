@@ -118,7 +118,7 @@ function TrackRowImpl({
                 styles.badge,
                 {
                   backgroundColor: pending
-                    ? colors.surfaceAlt
+                    ? colors.glassAlt
                     : colors.accentSoft,
                 },
               ]}

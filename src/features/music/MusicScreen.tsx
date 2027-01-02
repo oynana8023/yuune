@@ -12,7 +12,6 @@ import { useLibrary } from '../../core/library/LibraryProvider';
 import { resolvePlaylistCover } from '../../core/library/playlistCover';
 import { usePlayer } from '../../core/player/PlayerProvider';
 import type { Track } from '../../core/types';
-import { withAlpha } from '../../design/color';
 import { floatingText } from '../../design/floatingText';
 import { useCardTint } from '../../design/backdrop/cardTint';
 import { BrandLogo } from '../../design/components/BrandLogo';
@@ -207,7 +206,7 @@ export function MusicScreen() {
                 style={[
                   styles.emptyIcon,
                   {
-                    backgroundColor: withAlpha(cardTint.ink, 0.16),
+                    backgroundColor: cardTint.inkSoft,
                     borderColor: colors.border,
                   },
                 ]}

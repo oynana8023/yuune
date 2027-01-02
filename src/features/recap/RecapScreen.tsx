@@ -3,7 +3,6 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLibrary } from '../../core/library/LibraryProvider';
 import { useCardTint } from '../../design/backdrop/cardTint';
-import { withAlpha } from '../../design/color';
 import { CardDecor } from '../../design/components/CardDecor';
 import { EmptyState } from '../../design/components/EmptyState';
 import { Icon, type IconName } from '../../design/components/Icon';
@@ -58,7 +57,7 @@ export function RecapScreen() {
                 style={[
                   styles.overviewCard,
                   {
-                    backgroundColor: cardTint.wash,
+                    backgroundColor: cardTint.washGlass,
                     borderColor: colors.border,
                   },
                 ]}
@@ -71,7 +70,7 @@ export function RecapScreen() {
                   <View
                     style={[
                       styles.overviewIcon,
-                      { backgroundColor: withAlpha(cardTint.ink, 0.16) },
+                      { backgroundColor: cardTint.inkSoft },
                     ]}
                   >
                     <Icon name={item.icon} size={18} color={cardTint.ink} />
@@ -92,7 +91,7 @@ export function RecapScreen() {
           <View
             style={[
               styles.chartCard,
-              { backgroundColor: cardTint.wash, borderColor: colors.border },
+              { backgroundColor: cardTint.washGlass, borderColor: colors.border },
             ]}
           >
             <CardDecor borderRadius={radius[24]} blobSize={150} wash={0.55} />
@@ -115,7 +114,7 @@ export function RecapScreen() {
                     <View
                       style={[
                         styles.chartBarTrack,
-                        { backgroundColor: colors.surfaceAlt },
+                        { backgroundColor: colors.glassAlt },
                       ]}
                     >
                       <View
@@ -146,7 +145,7 @@ export function RecapScreen() {
           <View
             style={[
               styles.listCard,
-              { backgroundColor: cardTint.wash, borderColor: colors.border },
+              { backgroundColor: cardTint.washGlass, borderColor: colors.border },
             ]}
           >
             <CardDecor borderRadius={radius[24]} blobSize={160} wash={0.55} />
@@ -164,7 +163,7 @@ export function RecapScreen() {
                     styles.rankBadge,
                     {
                       backgroundColor:
-                        index === 0 ? cardTint.ink : withAlpha(cardTint.ink, 0.16),
+                        index === 0 ? cardTint.ink : cardTint.inkSoft,
                     },
                   ]}
                 >
@@ -204,7 +203,7 @@ export function RecapScreen() {
           <View
             style={[
               styles.listCard,
-              { backgroundColor: cardTint.wash, borderColor: colors.border },
+              { backgroundColor: cardTint.washGlass, borderColor: colors.border },
             ]}
           >
             <CardDecor borderRadius={radius[24]} blobSize={160} wash={0.55} />
@@ -222,7 +221,7 @@ export function RecapScreen() {
                     styles.rankBadge,
                     {
                       backgroundColor:
-                        index === 0 ? cardTint.ink : withAlpha(cardTint.ink, 0.16),
+                        index === 0 ? cardTint.ink : cardTint.inkSoft,
                     },
                   ]}
                 >

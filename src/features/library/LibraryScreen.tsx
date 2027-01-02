@@ -108,7 +108,7 @@ export function LibraryScreen() {
               style={[
                 styles.sortPill,
                 {
-                  backgroundColor: active ? colors.accentSoft : colors.surface,
+                  backgroundColor: active ? colors.accentSoft : colors.glass,
                   borderColor: active ? colors.accent : colors.border,
                 },
               ]}
@@ -184,7 +184,7 @@ export function LibraryScreen() {
             style={[
               styles.groupCover,
               {
-                backgroundColor: colors.surface,
+                backgroundColor: colors.glass,
                 shadowColor: colors.shadow,
                 ...shadowStyle,
               },
@@ -212,7 +212,7 @@ export function LibraryScreen() {
             </Text>
           </View>
           <View
-            style={[styles.groupArrow, { backgroundColor: colors.surface }]}
+            style={[styles.groupArrow, { backgroundColor: colors.glass }]}
           >
             <Icon name="chevronRight" size={13} color={colors.textMuted} />
           </View>
@@ -248,7 +248,7 @@ export function LibraryScreen() {
             style={[
               styles.groupCover,
               {
-                backgroundColor: colors.surface,
+                backgroundColor: colors.glass,
                 shadowColor: colors.shadow,
                 ...shadowStyle,
               },
@@ -276,7 +276,7 @@ export function LibraryScreen() {
             </Text>
           </View>
           <View
-            style={[styles.groupArrow, { backgroundColor: colors.surface }]}
+            style={[styles.groupArrow, { backgroundColor: colors.glass }]}
           >
             <Icon name="chevronRight" size={13} color={colors.textMuted} />
           </View>
@@ -375,7 +375,7 @@ export function LibraryScreen() {
           style={[
             styles.segmentRow,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: colors.glass,
               borderColor: colors.border,
               shadowColor: colors.shadow,
               ...shadowStyle,

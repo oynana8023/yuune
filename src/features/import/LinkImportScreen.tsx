@@ -137,7 +137,7 @@ export function LinkImportScreen() {
           <View
             style={[
               styles.inputBox,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              { backgroundColor: colors.glass, borderColor: colors.border },
             ]}
           >
             <Icon name="search" size={18} color={colors.textMuted} />

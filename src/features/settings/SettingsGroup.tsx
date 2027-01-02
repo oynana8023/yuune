@@ -1,13 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import {
-  Animated,
-  Easing,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { withAlpha } from '../../design/color';
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useCardTint } from '../../design/backdrop/cardTint';
 import { haptic } from '../../design/haptics';
 import { space } from '../../design/tokens';
@@ -41,30 +33,6 @@ export function SettingsGroup({
 }: SettingsGroupProps) {
   const { colors } = useTheme();
   const cardTint = useCardTint();
-  const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
-  const fade = useRef(new Animated.Value(expanded ? 1 : 0)).current;
-
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(progress, {
-        toValue: expanded ? 1 : 0,
-        duration: 200,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(fade, {
-        toValue: expanded ? 1 : 0,
-        duration: expanded ? 220 : 120,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [expanded, progress, fade]);
-
-  const rotate = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '180deg'],
-  });
 
   return (
     <View style={styles.group}>
@@ -81,12 +49,7 @@ export function SettingsGroup({
           { opacity: pressed ? 0.7 : 1 },
         ]}
       >
-        <View
-          style={[
-            styles.icon,
-            { backgroundColor: withAlpha(cardTint.ink, 0.16) },
-          ]}
-        >
+        <View style={[styles.icon, { backgroundColor: cardTint.inkSoft }]}>
           <Icon name={icon} size={15} color={cardTint.ink} />
         </View>
         <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
@@ -99,23 +62,20 @@ export function SettingsGroup({
             {summary}
           </Text>
         ) : null}
-        <Animated.View style={[styles.chevron, { transform: [{ rotate }] }]}>
+        <View
+          style={[
+            styles.chevron,
+            { transform: [{ rotate: expanded ? '180deg' : '0deg' }] },
+          ]}
+        >
           <Icon name="chevronDown" size={18} color={colors.textMuted} />
-        </Animated.View>
+        </View>
       </Pressable>
 
       {expanded ? (
-        <Animated.View
-          style={[
-            styles.card,
-            {
-              borderTopColor: colors.border,
-              opacity: fade,
-            },
-          ]}
-        >
+        <View style={[styles.card, { borderTopColor: colors.border }]}>
           {children}
-        </Animated.View>
+        </View>
       ) : null}
     </View>
   );

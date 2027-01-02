@@ -145,7 +145,7 @@ export function DownloadManagerScreen() {
               style={[
                 styles.row,
                 {
-                  backgroundColor: colors.surface,
+                  backgroundColor: colors.glass,
                   borderColor: colors.border,
                 },
               ]}

@@ -201,7 +201,7 @@ export function LyricPickerScreen() {
             {
               backgroundColor: isBound
                 ? cardTint.inkSoft
-                : colors.surface,
+                : colors.glass,
               borderColor: isBound ? cardTint.ink : colors.border,
               opacity: pressed ? 0.72 : 1,
             },
@@ -253,7 +253,7 @@ export function LyricPickerScreen() {
           style={[
             styles.searchBox,
             {
-              backgroundColor: cardTint.wash,
+              backgroundColor: cardTint.washGlass,
               borderColor: colors.border,
             },
           ]}
@@ -373,7 +373,7 @@ export function LyricPickerScreen() {
             style={[
               styles.sheet,
               {
-                backgroundColor: cardTint.wash,
+                backgroundColor: cardTint.washGlass,
                 borderColor: colors.border,
                 paddingBottom: insets.bottom + space[16],
               },

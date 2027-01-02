@@ -39,7 +39,7 @@ export function EmptyState({
             style={[
               styles.orbInner,
               {
-                backgroundColor: colors.surface,
+                backgroundColor: colors.glass,
                 borderColor: colors.border,
                 shadowColor: colors.shadow,
               },

@@ -5,6 +5,9 @@ export const palette = {
     surface: '#FFFFFF',
     surfaceAlt: '#F4EEE7',
     surfaceGlass: 'rgba(255, 255, 255, 0.72)',
+    // 透明页面（透出插画背景）上的卡片/胶囊容器：半透明主题色，随背景融合
+    glass: 'rgba(255, 255, 255, 0.64)',
+    glassAlt: 'rgba(244, 238, 231, 0.56)',
     text: '#201B17',
     textMuted: '#7C7168',
     accent: '#FF8B5E',
@@ -25,6 +28,8 @@ export const palette = {
     surface: '#1C1916',
     surfaceAlt: '#26221E',
     surfaceGlass: 'rgba(34, 30, 26, 0.78)',
+    glass: 'rgba(34, 30, 26, 0.72)',
+    glassAlt: 'rgba(44, 38, 33, 0.66)',
     text: '#F5EFE7',
     textMuted: '#A79C91',
     accent: '#FF9E77',

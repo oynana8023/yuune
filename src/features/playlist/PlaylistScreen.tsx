@@ -300,7 +300,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
                   style={[
                     styles.heroCoverWrap,
                     {
-                      backgroundColor: colors.surface,
+                      backgroundColor: colors.glass,
                       shadowColor: colors.shadow,
                       shadowOpacity: mode === 'dark' ? 0.45 : 0.16,
                     },
@@ -341,7 +341,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
                   style={[
                     styles.matchCard,
                     {
-                      backgroundColor: colors.surface,
+                      backgroundColor: colors.glass,
                       borderColor: colors.border,
                     },
                   ]}
@@ -369,7 +369,7 @@ export function PlaylistScreen({ playlistId }: PlaylistScreenProps) {
                   <View
                     style={[
                       styles.progressTrack,
-                      { backgroundColor: colors.surfaceAlt },
+                      { backgroundColor: colors.glassAlt },
                     ]}
                   >
                     <View

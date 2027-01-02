@@ -47,6 +47,9 @@ export function buildThemeColors(
       isDark ? surface : tint.veil,
       isDark ? 0.82 : 0.72,
     ),
+    // 页面级卡片容器：保留主题洗底色相但降低不透明度，让插画背景透出而不是一块死白
+    glass: withAlpha(surface, isDark ? 0.72 : 0.64),
+    glassAlt: withAlpha(surfaceAlt, isDark ? 0.66 : 0.56),
     text: base.text,
     textMuted: isDark ? '#C2B8AD' : '#5F564E',
     accent,

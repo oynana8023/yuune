@@ -119,7 +119,7 @@ export function SourceCollectionScreen({ route }: { route: CollectionRoute }) {
       style={[
         styles.card,
         {
-          backgroundColor: colors.surface,
+          backgroundColor: colors.glass,
           borderColor: colors.border,
           shadowColor: colors.shadow,
           shadowOpacity: mode === 'dark' ? 0.4 : 0.1,
